@@ -1,0 +1,4 @@
+# Resolved relative to the repository root by core.paths.get_paths (T-004),
+# never via os.getcwd() (ADR-0022 consequence: Hydra's cwd behaviour must be
+# handled explicitly).
+root: .

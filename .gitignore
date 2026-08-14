@@ -1,6 +1,6 @@
-data/
-outputs/
-scratch/
+/data/
+/outputs/
+/scratch/
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints

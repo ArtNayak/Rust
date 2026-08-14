@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-002 DONE — next unblocked task is T-003
+**Current task:** T-003 DONE — next unblocked task is T-004
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -36,7 +36,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-001 Repository scaffolding | DONE | Narrow scope — see Task log and Decisions log |
 | T-002 Environment and tooling | DONE | See Task log |
-| T-003 Config system | TODO | |
+| T-003 Config system | DONE | See Task log |
 | T-004 Paths, logging, seeds | TODO | |
 | T-005 Types and exceptions | TODO | |
 | T-006 Caching and manifests | TODO | |
@@ -234,6 +234,61 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Follow-ups filed:** none beyond the observed issue below.
 
 - **Verification:** Universal checklist run in full — DoD items confirmed one by one (`uv sync` succeeds from the freshly generated lockfile; `pre-commit install` + `pre-commit run --all-files` all Passed; CI workflow's exact steps all pass locally, GitHub-hosted execution not observable this session, recorded as a limitation not a false claim). `ruff check` / `ruff format --check` / `mypy` all clean. No file created outside the declared structure (one amendment made, in the same commit, before creating the file it covers). No TODOs, no commented-out code, no data-contract artifacts touched, no magic numbers or unseeded randomness introduced. Leakage checklist and scientific-integrity checklist: **not applicable** — T-002 is Phase 0, both checklists are mandatory only for Phases 3–9 (leakage) and 5–9 (scientific integrity) per `WORKFLOW.md` Step 5.
+
+---
+
+### T-003 — Config system
+**Status:** IN_PROGRESS
+**Started:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/core/config.py` — `load_config(overrides: list[str] | None = None) -> DictConfig` (Hydra compose API, `hydra.initialize_config_dir` anchored on `Path(__file__).resolve()` — never `os.getcwd()`, per ADR-0022's consequence) and `config_hash(cfg: DictConfig) -> str` (12-char hex prefix of SHA-256 over a key-sorted canonical YAML serialization — `OmegaConf.to_container(resolve=True)` + `yaml.safe_dump(sort_keys=True)`).
+  - `configs/config.yaml` — root composition; `defaults:` list pulling one file from each of the 7 declared groups, plus a top-level `seed`.
+  - One file per group, minimum needed to prove composition/override/hash without fabricating domain content another task owns: `configs/paths/default.yaml`, `configs/region/primary.yaml`, `configs/data/sentinel1.yaml`, `configs/features/sar.yaml`, `configs/model/pact.yaml`, `configs/training/finetune.yaml`, `configs/split/r4_spatiotemporal.yaml`.
+  - `tests/unit/core/__init__.py`, `tests/unit/core/test_config.py` — mirrors `src/pact/core/` per `07-CONVENTIONS.md` §7 (no architecture-doc amendment needed; that mirroring rule is itself the declared home).
+
+- **Files modified:** `PROGRESS.md` only.
+
+- **Public API added/changed:** `pact.core.config.load_config`, `pact.core.config.config_hash` — both already specified in `02-MODULES.md` M01; no signature deviation.
+
+- **Contracts touched:** none — confirmed against `05-DATA-CONTRACTS.md`; config isn't a listed data artifact (C-01..C-14). `config_hash` output feeds `provenance_record` (C-14 `StageManifest`'s producer, T-006), but T-003 doesn't write that contract itself.
+
+- **Tests to add:**
+  - `test_load_config_composes_every_group` — all 7 groups present in the composed config (the literal DoD claim).
+  - `test_load_config_overrides_from_cli` — `load_config(["seed=999"])` changes the value (the literal DoD claim).
+  - `test_config_hash_stable_under_key_reordering` — two `DictConfig`s, same content, different key order → identical hash (the literal DoD claim).
+  - `test_config_hash_changes_with_content` — regression guard: hash must not be a constant that ignores content (this is the one that must fail without sorting/real hashing).
+  - `test_config_hash_is_12_chars` — contract-shape check matching the M01 API docstring ("stable 12-char hash").
+
+- **Risks / what could break:**
+  - **Judgment call, not ADR-covered: single-select vs. compose-all for the `data`/`features` groups.** The architecture doc lists 4 sibling files under `data/` (sentinel1, sentinel2, meteo, groundtruth) and 3 under `features/` (sar, optical, meteo) — a real PACT fusion run plausibly needs all of them simultaneously (compose-all, via Hydra package-override syntax), not a mutually-exclusive pick of one. Building that now would require fabricating placeholder content for files whose real values belong to T-011/T-022/T-027/T-032/T-035 etc. — working ahead of dependency-gated tasks (R4), same tension T-001 already resolved narrowly. **Decision:** treat every group uniformly as single-select for T-003 (one default file per group, like `model`/`split`), since none of T-003's three DoD claims ("composes from every group", "hash stable", "overrides work") requires compose-all semantics. Flagged, not escalated — reversible, not a scientific-claim decision. Whichever task first needs multiple simultaneous `data`/`features` sub-configs (T-022 is the first candidate) can restructure `config.yaml`'s defaults list at that point.
+  - Each of the 7 per-group yaml files is a **placeholder** (a couple of structural keys, explicitly commented with which future task owns real content) — not fabricated domain data. `region/primary.yaml`'s district list is empty (Q2: "selected data-driven in Phase 1, not chosen up front" — a real list would be a guess).
+  - `split/r4_spatiotemporal.yaml` chosen as the default (not `r1_random`, listed first) because `06-EXPERIMENT-PROTOCOL.md` §5 states R1 is "leakage demonstration only — never a headline number," and `CLAUDE.md`'s stated goal is beating the benchmark "under spatio-temporal blocking" (R4). This is grounded in the frozen protocol, not a guess.
+  - `config_hash(resolve=True)` will raise on an unresolved Hydra `???` mandatory value — intentional (fail loud, not hash a config that isn't actually complete), but means any future group file using `???` placeholders can't be hashed until filled in. Acceptable: hashing an incomplete config would be meaningless anyway.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply directly to config-tree structure itself. Q2 (districts) and the R4-as-headline-regime framing are already-decided/frozen elsewhere (Q2's own default; `06-EXPERIMENT-PROTOCOL.md`), applied here rather than re-decided.
+
+**Actual**
+
+- **What was built:** `src/pact/core/config.py` (`load_config`, `config_hash`, exactly as specified in `02-MODULES.md` M01), `configs/config.yaml` plus one placeholder file per group (`paths/default.yaml`, `region/primary.yaml`, `data/sentinel1.yaml`, `features/sar.yaml`, `model/pact.yaml`, `training/finetune.yaml`, `split/r4_spatiotemporal.yaml`), and `tests/unit/core/test_config.py` (6 tests: composition, CLI override × 2, hash stability under reordering, hash-changes-with-content regression guard, hash-shape contract).
+
+- **Deviations from plan:**
+  1. `mypy` failed on `import yaml` (`Library stubs not installed for "yaml"`) — added `types-PyYAML` to the `dev` optional group (`pyproject.toml`, `uv.lock`), not anticipated in the plan. Same pattern as `.pre-commit-config.yaml`'s existing `additional_dependencies: [types-PyYAML]` from T-002, just missing from the `uv sync --extra dev` environment itself.
+  4. **Bug found and fixed:** the root `.gitignore`'s unanchored `data/` pattern (from T-001) also matched `configs/data/`, silently excluding `configs/data/sentinel1.yaml` from every `git add`. Anchored `data/`, `outputs/`, `scratch/` to `/data/`, `/outputs/`, `/scratch/` in `.gitignore` so only the top-level directories are ignored. Fixed within T-003 rather than logged as an observed issue, since it directly blocked committing this task's own deliverable — not an unrelated pre-existing bug.
+  2. Added a fourth test beyond the plan's three (`test_load_config_default_seed_unaffected_by_other_overrides`) — a cheap edge case (unrelated override doesn't perturb the default) that fell out naturally while writing the override test.
+  3. Everything else matches the plan as written, including the single-select-for-every-group scope decision.
+
+- **Decisions taken:** the single-select-vs-compose-all judgment call for `data`/`features` was made in the plan (see Risks above) and implemented as planned — no further decision needed during implementation.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0022 already covers the Hydra/config-hash design; this task implements it, doesn't extend it.
+
+- **Follow-ups filed:** none new.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: composition test passes (all 7 groups present), hash-reordering test passes, CLI-override test passes. **Falsifiability check performed as instructed:** temporarily changed `sort_keys=True` → `sort_keys=False` in `config_hash` — `test_config_hash_stable_under_key_reordering` failed exactly as expected (two different hashes for reordered-but-identical content), `test_config_hash_changes_with_content` still passed (confirming it wasn't a mass failure) — then reverted and re-ran clean. Full suite (`uv run pytest`): 6 passed. `ruff check` / `ruff format --check` / `mypy`: all clean. `pre-commit run --all-files`: all hooks passed. No file created outside the declared structure (`configs/**` matches `01-ARCHITECTURE.md` §4 exactly; `tests/unit/core/` matches the "mirror `src/`" rule in `07-CONVENTIONS.md` §7). No TODOs, no commented-out code. No data contract touched (confirmed none apply). No magic numbers (the one literal, `seed=42`, is a documented, CLI-overridable config default, not embedded in code) and no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-003 is Phase 0, both are mandatory only for later phases per `WORKFLOW.md` Step 5.
 
 ---
 

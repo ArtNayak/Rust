@@ -1,0 +1,16 @@
+# Root Hydra composition — ADR-0022.
+# Each entry pulls the default option from its config group; override any of
+# them from the CLI, e.g. `model=b6_benchmark split=r1_random`.
+defaults:
+  - paths: default
+  - region: primary
+  - data: sentinel1
+  - features: sar
+  - model: pact
+  - training: finetune
+  - split: r4_spatiotemporal
+  - _self_
+
+# Single seed shared across Python/NumPy/Torch/CUDA (ADR-0023, T-004's
+# set_all_seeds). Overridden per run for the >=5-seed protocol (Q14).
+seed: 42

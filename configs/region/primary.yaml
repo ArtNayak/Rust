@@ -1,0 +1,5 @@
+# Punjab/Haryana districts. Selection is data-driven in Phase 1, not chosen
+# up front (08-OPEN-QUESTIONS.md Q2) — populated by T-014 (administrative
+# boundaries). Placeholder here proves config composition only.
+name: primary
+districts: []

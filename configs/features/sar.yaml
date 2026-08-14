@@ -1,0 +1,3 @@
+# Populated by T-027-T-029 (SAR calibration, terrain flattening, incidence
+# angle normalization). Placeholder here proves config composition only.
+modality: sar

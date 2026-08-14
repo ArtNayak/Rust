@@ -1,0 +1,3 @@
+# Populated by T-022 (STAC search) / T-023 (scene inventory). Placeholder
+# here proves config composition only.
+source: sentinel1
