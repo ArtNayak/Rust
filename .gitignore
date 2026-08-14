@@ -7,3 +7,7 @@ __pycache__/
 *.tif
 *.parquet
 *.pt
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

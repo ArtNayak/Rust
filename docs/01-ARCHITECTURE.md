@@ -84,6 +84,9 @@ pact/
 ├── uv.lock
 ├── .gitignore
 ├── .pre-commit-config.yaml
+├── .github/
+│   └── workflows/
+│       └── ci.yml              # tests, lint (ruff), type-check (mypy) — T-002, ADR-0001
 │
 ├── docs/
 │   ├── 00-PROJECT-BRIEF.md
