@@ -1,0 +1,732 @@
+# 02 — Module Specifications
+
+Each module below states: **Responsibility**, **Inputs**, **Outputs**, **Public API**, **Key decisions (ADRs)**, **Failure modes**, **Required tests**.
+
+Signatures are the contract. If implementation forces a change, that is a design change: record it in `PROGRESS.md` and update this file in the same commit.
+
+---
+
+## M01 — `core`
+
+**Responsibility.** Cross-cutting primitives. Everything else imports from here; this imports from nothing in the project.
+
+**Public API**
+
+```python
+# config.py
+def load_config(overrides: list[str] | None = None) -> DictConfig: ...
+def config_hash(cfg: DictConfig) -> str: ...          # stable 12-char hash
+
+# paths.py
+class Paths:                                           # all paths derived from cfg.paths.root
+    raw: Path; interim: Path; processed: Path
+    featurestore: Path; quarantine: Path; outputs: Path; runs: Path
+def get_paths(cfg: DictConfig) -> Paths: ...
+
+# seeds.py
+def set_all_seeds(seed: int, deterministic: bool = True) -> None: ...
+def seed_worker(worker_id: int) -> None: ...           # DataLoader worker seeding
+
+# types.py  — typed aliases and enums used across modules
+class Modality(StrEnum): SAR = "sar"; OPT = "opt"; MET = "met"
+class SeverityLevel(IntEnum): ABSENT=0; TRACE=1; LOW=2; MODERATE=3; SEVERE=4
+class PassDirection(StrEnum): ASCENDING="asc"; DESCENDING="desc"
+class SplitRegime(StrEnum): R1="r1_random"; R2="r2_spatial"; R3="r3_temporal"; R4="r4_spatiotemporal"; R5="r5_hardtransfer"
+class QualityFlag(IntEnum): CLEAN=0; PARTIAL=1; FALLBACK=2
+
+# exceptions.py
+class PactError(Exception): ...
+class DataContractViolation(PactError): ...
+class LeakageError(PactError): ...                     # raised by leakage guards
+class QuarantineError(PactError): ...                  # record quarantined, pipeline continues
+class MissingDataError(PactError): ...                 # never silently imputed — ADR-0028
+
+# caching.py
+def stage_is_stale(stage: str, inputs: list[Path], cfg: DictConfig) -> bool: ...
+def write_stage_manifest(stage: str, inputs: list[Path], outputs: list[Path], cfg: DictConfig) -> None: ...
+
+# manifest.py
+def hash_file(p: Path) -> str: ...
+def hash_dataset(paths: list[Path]) -> str: ...        # order-independent content hash
+def git_commit() -> str: ...
+def provenance_record(cfg: DictConfig) -> dict: ...    # config hash + data hash + commit + env
+
+# logging.py
+def get_logger(name: str) -> Logger: ...               # structured, run-id tagged
+```
+
+**Key decisions.** ADR-0001 (Python 3.11, uv), ADR-0022 (Hydra + MLflow), ADR-0023 (reproducibility), ADR-0026 (caching), ADR-0028 (failure policy).
+
+**Failure modes.** Config hash unstable across dict ordering → use canonical YAML serialization. Path resolution differing between CLI and test → always derive from `cfg.paths.root`, never `os.getcwd()`.
+
+**Required tests.** Config hash stability under key reordering; seed determinism across two runs of the same op; `stage_is_stale` correctly detects input, config, and code changes; provenance record contains all four identifiers.
+
+---
+
+## M02 — `groundtruth`
+
+**Responsibility.** Turn ICAR-IIWBR newsletters into a structured, geocoded, severity-normalized, machine-readable surveillance dataset; build labelled bags with matched negatives. **This is the highest-value and highest-risk module in the project** — everything downstream is bounded by its output quality.
+
+**Inputs.** ICAR-IIWBR Wheat Crop Health Newsletter PDFs (`data/raw/groundtruth/newsletters/`); RustTracker exports; administrative boundary shapefiles; state/KVK bulletins for non-rust stress labels.
+
+**Outputs.** `SurveillanceRecord` table, `Bag` table, `NegativePool` table — contracts C-01, C-02, C-03.
+
+**Public API**
+
+```python
+# extract.py
+def extract_newsletter(pdf: Path) -> list[RawObservation]: ...
+def extract_all(dir: Path, cfg) -> pd.DataFrame: ...   # → raw observation table
+def flag_low_confidence(df: pd.DataFrame) -> pd.DataFrame: ...  # needs manual review
+
+# severity.py
+SEVERITY_VOCAB: dict[str, SeverityLevel]               # documented mapping, ADR-0010
+def normalize_severity(raw: str, cobb_pct: float | None, host_response: str | None
+                       ) -> tuple[SeverityLevel, float]: ...   # (level, confidence)
+def parse_modified_cobb(s: str) -> tuple[float | None, str | None]: ...
+
+# geocode.py
+def geocode_survey_unit(state: str, district: str, block: str | None, village: str | None
+                        ) -> tuple[Polygon, GeocodePrecision]: ...
+def geocode_table(df: pd.DataFrame, boundaries: gpd.GeoDataFrame) -> gpd.GeoDataFrame: ...
+
+# crosscheck.py
+def crosscheck_rusttracker(records: gpd.GeoDataFrame, rt: pd.DataFrame) -> gpd.GeoDataFrame: ...
+def agreement_report(records: gpd.GeoDataFrame) -> dict: ...
+
+# negatives.py
+def build_matched_negatives(positives: gpd.GeoDataFrame, all_records: gpd.GeoDataFrame,
+                            cfg) -> gpd.GeoDataFrame: ...     # strict matching, ADR-0012
+def build_relaxed_negatives(...) -> gpd.GeoDataFrame: ...     # reported separately
+def matching_report(pos, neg) -> dict: ...                    # covariate balance table
+
+# bags.py
+def build_bags(records: gpd.GeoDataFrame, parcels: gpd.GeoDataFrame, cfg) -> pd.DataFrame: ...
+def label_budget_report(bags: pd.DataFrame) -> dict: ...      # drives Gate G1
+```
+
+**Key decisions.** ADR-0010 (severity scale), ADR-0012 (matched negatives), ADR-0009 (bag formulation).
+
+**Failure modes.**
+- PDF text extraction fails or newsletters use tables/images → per-issue extraction confidence; low-confidence issues routed to a manual-review CSV rather than dropped.
+- Severity vocabulary varies between issues → `SEVERITY_VOCAB` is explicit and versioned; unmapped terms raise, they do not default to ABSENT.
+- District boundaries change between years → use a fixed boundary vintage, record it; flag districts affected by reorganization.
+- **Absence of a report treated as absence of disease** → forbidden. Negatives must be explicitly "no rust observed", per ADR-0012.
+- Temporal validity: a survey is informative over a window, not an instant → every record carries `valid_from` / `valid_to`.
+
+**Required tests.** Severity parser against a table of ≥30 real newsletter strings including modified-Cobb forms; unmapped severity term raises; geocode precision recorded and never silently upgraded; matched-negative sampler produces covariate-balanced pools (assert balance on sowing window, orbit, district); bag construction never places one parcel in two bags for the same date.
+
+---
+
+## M03 — `acquisition`
+
+**Responsibility.** Find, inventory, and download Sentinel-1/2 scenes; compute actual revisit statistics.
+
+**Public API**
+
+```python
+# stac.py
+def search_s1(aoi: Polygon, start: date, end: date, cfg) -> list[SceneMeta]: ...
+def search_s2(aoi: Polygon, start: date, end: date, cfg) -> list[SceneMeta]: ...
+
+# inventory.py
+def build_inventory(scenes: list[SceneMeta]) -> pd.DataFrame: ...   # contract C-04
+def filter_inventory(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...   # orbit, mode, pol, cloud
+
+# download.py
+def download_scenes(inv: pd.DataFrame, dest: Path, cfg) -> pd.DataFrame: ...  # resumable, checksummed
+
+# revisit.py
+def revisit_statistics(inv: pd.DataFrame, by: list[str]) -> pd.DataFrame: ...
+def constellation_regime(d: date) -> str: ...   # "2sat_6day" | "1sat_12day" | "3sat_transition"
+def revisit_report(inv: pd.DataFrame) -> dict: ...   # Gate G2 input; feeds decimation experiment
+```
+
+**Key decisions.** ADR-0003 (CDSE STAC over GEE), ADR-0026 (resumable caching).
+
+**Failure modes.** CDSE rate limits and token expiry → exponential backoff, token refresh, resumable partial downloads with checksum verification. Scene present in catalogue but retrieval fails → quarantine with reason, continue. Mixing relative orbits within a district silently → orbit is a first-class inventory field and a stratification key (ADR-0012).
+
+**Required tests.** Inventory schema contract; `constellation_regime` correct at every documented boundary date; download resumption after simulated interruption; revisit statistics on a synthetic inventory with known gaps.
+
+---
+
+## M04 — `preprocess_sar`
+
+**Responsibility.** Sentinel-1 GRD → analysis-ready γ⁰ in a common CRS, terrain-flattened, angle-normalized.
+
+**Chain (order is fixed):** apply orbit file → thermal noise removal → border noise removal → radiometric calibration to β⁰ → terrain flattening to γ⁰ using DEM → geocoding (Range-Doppler terrain correction) → dB conversion → incidence-angle normalization.
+
+**Public API**
+
+```python
+# chain.py
+def process_scene(scene: Path, dem: Path, cfg) -> Path: ...           # → interim GeoTIFF
+def process_batch(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...
+
+# calibrate.py
+def apply_orbit(...), def thermal_noise_removal(...), def calibrate_beta0(...)
+
+# terrain.py
+def terrain_flatten(beta0: Array, dem: Array, geom: Geometry) -> Array: ...   # → gamma0
+def layover_shadow_mask(dem: Array, geom: Geometry) -> Array: ...             # critical for hills
+
+# speckle.py
+# NOTE: no spatial speckle filter is applied at pixel level — ADR-0004.
+# Speckle is suppressed by parcel-level aggregation in M08, which preserves
+# within-parcel heterogeneity as a feature rather than smoothing it away.
+def effective_looks(...) -> float: ...
+
+# angle_norm.py
+def normalize_incidence_angle(gamma0_db: Array, theta: Array, ref_theta: float,
+                              n: float) -> Array: ...    # cosine-power correction
+```
+
+**Key decisions.** ADR-0004 (chain and tooling), and specifically the decision **not** to apply a pixel-level speckle filter — parcel aggregation is the despeckler, and the retained within-parcel standard deviation is a disease feature (patchiness). A Lee/Refined-Lee filter would destroy exactly the signal L5 depends on.
+
+**Failure modes.** DEM voids → fill from a coarser DEM, flag affected parcels. Layover/shadow in the hills subset → mask and exclude, never silently include. Orbit file unavailable at processing time → retry window, then quarantine. Mixing ascending and descending without recording it → forbidden; pass direction is carried through to the feature store.
+
+**Required tests.** Chain is deterministic given the same inputs; angle normalization is identity when θ equals reference; layover mask non-empty on a synthetic steep-terrain fixture; γ⁰ values fall in a physically plausible dB range for vegetated land, else raise.
+
+---
+
+## M05 — `preprocess_optical`
+
+**Responsibility.** Sentinel-2 L2A → masked, resampled, index-augmented rasters.
+
+**Public API**
+
+```python
+# masking.py
+def scl_mask(scl: Array, cfg) -> Array: ...            # cloud, shadow, cirrus, snow, saturated
+def cloud_proximity(mask: Array, max_dist_px: int) -> Array: ...   # distance-to-cloud feature
+def valid_fraction(mask: Array, geom) -> float: ...
+
+# indices.py  — every index documented with its formula and source
+def ndvi(...), def evi2(...), def ndre(b_red_edge, b_nir), def redsi(...), def psri(...)
+def ari(...), def cire(...), def ndwi(...), def ndmi(...)
+INDEX_REGISTRY: dict[str, IndexSpec]                   # name → (bands, formula, valid range, source)
+
+# chain.py
+def process_scene(scene: Path, cfg) -> Path: ...
+def process_batch(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...
+
+# composites.py
+def seasonal_composite(scenes: list[Path], cfg) -> Path: ...
+# NOTE: composites are used ONLY for crop masking and parcel segmentation (M07).
+# They are NEVER used as model input — ADR-0008 forbids temporal compositing
+# in the modelling path.
+```
+
+**Key decisions.** ADR-0005 (band resampling to 10 m), ADR-0008 (no compositing in the model path — note the deliberate, narrow exception above).
+
+**Failure modes.** SCL mask is imperfect around thin cirrus → retain `cloud_proximity` and `valid_fraction` as features so the model can learn to distrust marginal observations. Index divide-by-zero → returns NaN with a flag, never 0. Bands at different native resolutions → resample explicitly and record the method; never rely on library defaults.
+
+**Required tests.** Every index against hand-computed values on a 3×3 fixture; index valid ranges enforced; masking removes known-cloudy pixels in a labelled fixture; `valid_fraction` correct on a partially masked parcel.
+
+---
+
+## M06 — `meteo`
+
+**Responsibility.** ERA5-Land → daily aggregates, GDD, and epidemiological conducive-hours.
+
+**Public API**
+
+```python
+# ingest.py
+def fetch_era5(aoi, start, end, cfg) -> Path: ...
+def to_daily(hourly: xr.Dataset) -> xr.Dataset: ...    # Tmin/Tmax/Tmean, RHmean/RHmax, precip, wind
+
+# gdd.py
+def daily_gdd(tmean: Array, t_base: float = 0.0, t_cap: float = 30.0) -> Array: ...
+def accumulate_gdd(daily: xr.DataArray, sowing_doy: Array) -> xr.DataArray: ...
+
+# conducive.py
+def conducive_hours(temp_hourly: Array, rh_hourly: Array,
+                    t_lo: float = 8.0, t_hi: float = 15.0, rh_thresh: float = 90.0) -> Array: ...
+def rolling_conducive(daily: xr.DataArray, windows_days: list[int]) -> xr.Dataset: ...
+def cumulative_conducive_since(anchor_doy: Array, daily: xr.DataArray) -> xr.DataArray: ...
+```
+
+**Key decisions.** ADR-0007 (thermal time definition, `t_base=0`, `t_cap=30` for wheat). The conducive-hours window (8–15 °C with RH>90%) encodes stripe-rust infection epidemiology as structure rather than making the network rediscover it from scarce labels — this is a deliberate inductive bias and is ablated in A8.
+
+**Failure modes.** ERA5-Land RH must be derived from dewpoint, not assumed present — implement and test the conversion. Grid cell coarser than a parcel → acceptable; record that met features are district-scale, not parcel-scale, and do not imply otherwise in the paper.
+
+**Required tests.** GDD against hand-computed sequences including cap and base clipping; conducive-hours on a synthetic diurnal cycle with a known answer; dewpoint→RH conversion against reference values.
+
+---
+
+## M07 — `parcels`
+
+**Responsibility.** Wheat mask, parcel polygons, geometry QC. **Fold-aware:** the mask classifier is refit per fold.
+
+**Public API**
+
+```python
+# cropmask.py
+def fit_wheat_classifier(composite: Path, labels: gpd.GeoDataFrame,
+                         fold_id: int, cfg) -> WheatClassifier: ...   # train-fold data only
+def predict_wheat_mask(clf: WheatClassifier, composite: Path) -> Array: ...
+def mask_accuracy_report(clf, holdout) -> dict: ...     # pipeline metric, reported in the paper
+
+# segment.py
+def segment_parcels(mask: Array, composite: Path, cfg) -> gpd.GeoDataFrame: ...
+    # superpixel/region-growing on a multi-date composite, min area 0.2 ha
+
+# geometry_qc.py
+def erode_edges(parcels: gpd.GeoDataFrame, px: int = 1) -> gpd.GeoDataFrame: ...
+def filter_geometry(parcels: gpd.GeoDataFrame, cfg) -> gpd.GeoDataFrame: ...
+    # min area, max elongation, validity, self-intersection
+def qc_report(parcels: gpd.GeoDataFrame) -> dict: ...
+```
+
+**Key decisions.** ADR-0005 (parcel = analysis unit; min 0.2 ha), ADR-0006 (masking approach).
+
+**Failure modes.** **Mask error propagates directly into label noise** — a non-wheat parcel inside a rust-positive bag is a mislabelled instance. Report mask accuracy explicitly. Refitting the classifier per fold is mandatory; fitting once on all data is leakage (`tests/test_leakage.py` asserts this). Very small or elongated parcels give unstable statistics → filtered, with the filtered count reported.
+
+**Required tests.** Segmentation produces no polygon below the minimum area; edge erosion reduces area monotonically; classifier fit is reproducible under a fixed seed; **leakage test asserting the classifier never sees non-train-fold labels**.
+
+---
+
+## M08 — `featurestore`
+
+**Responsibility.** Per-parcel, per-acquisition zonal statistics → validated, partitioned Parquet.
+
+**Public API**
+
+```python
+# zonal.py
+def zonal_stats(raster: Path, parcels: gpd.GeoDataFrame, stats: list[str],
+                cfg) -> pd.DataFrame: ...
+    # mean, median, std, p10, p90 — std and p90-p10 are FEATURES (patchiness), not diagnostics
+
+# schema.py
+PARCEL_OBS_SCHEMA: pa.Schema                            # contract C-05
+SAR_FEATURES: list[str]                                 # 14 columns, see 05-DATA-CONTRACTS
+OPT_FEATURES: list[str]                                 # 28 columns
+MET_FEATURES: list[str]                                 # 9 columns
+
+# writer.py
+def write_parcel_obs(df: pd.DataFrame, paths: Paths) -> None: ...   # Hive-partitioned
+# reader.py
+def read_parcel_obs(paths: Paths, districts=None, seasons=None,
+                    parcels=None) -> pd.DataFrame: ...  # partition-pruned
+# validate.py
+def validate_parcel_obs(df: pd.DataFrame) -> ValidationReport: ...
+def assert_valid(df: pd.DataFrame) -> None: ...          # raises DataContractViolation
+```
+
+**Key decisions.** ADR-0014 (Parquet, Hive partitioning by state/district/season — the natural partitioning for fold-blocked reads).
+
+**Failure modes.** Silent NaN propagation → validation asserts NaN only where the contract permits it, with an accompanying flag column. Column drift between writes → schema is a frozen constant, validated on every write. Partition explosion from too-fine partitioning → three levels only.
+
+**Required tests.** Round-trip write/read preserves dtypes and values; validation catches every deliberate contract violation in a fixture set; partition pruning actually reduces bytes read; zonal statistics against hand-computed values on a 5×5 raster with a known polygon.
+
+---
+
+## M09 — `phenology`
+
+**Responsibility.** Estimate sowing/heading, build the thermal-time axis. **Fold-aware.** This module implements **lever L2**.
+
+**Public API**
+
+```python
+# curvefit.py
+def fit_double_logistic(t: Array, ndvi: Array, cfg) -> CurveFit: ...
+def extract_phenophases(fit: CurveFit) -> Phenophases: ...   # greenup, peak, senescence
+
+# sowing.py
+def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg) -> tuple[date, float]: ...
+    # back-project from greenup using emergence GDD requirement; returns (date, uncertainty_days)
+
+# thermaltime.py
+def thermal_time_axis(sowing: date, daily_gdd: xr.DataArray) -> pd.Series: ...   # τ(t)
+def reindex_to_tau(obs: pd.DataFrame, tau: pd.Series) -> pd.DataFrame: ...
+def analysis_window_tau(cfg) -> tuple[float, float]: ...   # first node → late grain fill, in GDD
+
+# fallback.py
+def sar_phenology(vh_series: pd.DataFrame, cfg) -> CurveFit | None: ...   # fallback 1
+def district_modal_sowing(district: str, season: int, cfg) -> date: ...   # fallback 2
+def anchor_with_fallback(...) -> tuple[date, float, QualityFlag]: ...
+```
+
+**Key decisions.** ADR-0007 (thermal time as the temporal axis), ADR-0025 (fallback ladder for cloud-gapped parcels).
+
+**Failure modes.** Cloud-gapped optical series prevents curve fitting → fallback to SAR phenology (VH rises with canopy development), then district modal sowing with an **uncertainty flag fed to the model as an input feature**. Parcels using a fallback are **reported separately in results** — do not pool them silently. Poor fits (low R², implausible parameters) must be detected and routed to fallback, not accepted.
+
+**Required tests.** Curve fit recovers known parameters from synthetic NDVI with added noise; fit quality gate rejects a deliberately bad series; thermal-time axis is monotonic; `reindex_to_tau` preserves observation count; fallback ladder triggers in the right order on constructed cases; `QualityFlag` propagates to the feature table.
+
+---
+
+## M10 — `references`
+
+**Responsibility.** Peer and self reference residuals. **Fold-aware.** Implements **lever L5**.
+
+**Public API**
+
+```python
+# neighbours.py
+def build_neighbourhoods(parcels: gpd.GeoDataFrame, sowing: pd.Series, fold_id: int,
+                         k: int = 30, max_km: float = 10.0, sow_tol_days: int = 10,
+                         train_mask: Array) -> dict[int, list[int]]: ...
+    # LEAKAGE CRITICAL: neighbours restricted to train-fold parcels only
+
+# peer.py
+def peer_reference(obs: pd.DataFrame, neigh: dict, method: str = "healthy_quantile",
+                   q: float = 0.75) -> pd.DataFrame: ...
+    # method="median" | "healthy_quantile"; default is healthy_quantile per ADR-0013
+def peer_residual(obs: pd.DataFrame, ref: pd.DataFrame, cols: list[str]) -> pd.DataFrame: ...
+def prevalence_stratum(bag_id, records) -> str: ...    # "high" | "low" — for stratified reporting
+
+# selfref.py
+def fit_early_trajectory(obs: pd.DataFrame, tau_cutoff: float) -> TrajectoryFit: ...
+def self_residual(obs: pd.DataFrame, fit: TrajectoryFit) -> pd.DataFrame: ...
+```
+
+**Key decisions.** ADR-0013 (reference normalization and contamination handling).
+
+**Failure modes.**
+- **Peer contamination during a regional epidemic** — if the whole neighbourhood is diseased the median reference is diseased and residuals collapse, blinding the model exactly when it matters. Mitigations, all mandatory: (a) healthy-quantile reference (75th percentile by NDVI) rather than median; (b) absolute features **always** retained alongside residuals; (c) results reported separately for high- and low-prevalence bags.
+- **Neighbourhood leakage** — the single most dangerous leak in this project. A test parcel's features computed from training-fold parcels is subtle, real leakage. Guarded by an explicit `train_mask` argument and asserted in `tests/test_leakage.py`.
+- Insufficient neighbours within the radius → raise or flag, never silently shrink k without recording it.
+
+**Required tests.** Neighbourhood construction excludes non-train parcels (leakage test); residual is zero when a parcel equals its reference; healthy-quantile reference degrades more gracefully than median on a synthetic high-prevalence scenario; insufficient-neighbour case flags correctly.
+
+---
+
+## M11 — `datasets`
+
+**Responsibility.** Assemble bags, tokenize observations, augment, collate. **Fold-aware.** Implements **lever L1** (availability masking) at the data level.
+
+**Public API**
+
+```python
+# bagset.py
+class BagDataset(Dataset):
+    def __init__(self, bags: pd.DataFrame, obs: pd.DataFrame, fold_id: int,
+                 split: str, cfg): ...
+    def __getitem__(self, i) -> BagSample: ...   # instances + bag label + metadata
+
+# tokenize.py
+def tokenize_parcel(obs: pd.DataFrame, cfg) -> TokenSequence: ...
+    # one token per (modality, acquisition); carries tau, modality, quality flag, availability
+def pad_and_mask(seqs: list[TokenSequence], max_len: int = 128) -> tuple[Tensor, Tensor]: ...
+    # NO INTERPOLATION. Absent acquisitions are absent tokens with mask=False.
+
+# augment.py
+def speckle_perturb(sar: Tensor, looks: float, rng) -> Tensor: ...       # multiplicative gamma
+def radiometric_jitter(x: Tensor, sigma_db: float, rng) -> Tensor: ...
+def temporal_subsample(seq: TokenSequence, keep_frac: float, rng) -> TokenSequence: ...
+    # doubles as training-time exposure to sparse-revisit conditions
+def tau_jitter(seq: TokenSequence, sigma_gdd: float = 30.0, rng) -> TokenSequence: ...
+    # reflects sowing-date estimation error
+def modality_dropout(seq: TokenSequence, p: float = 0.15, rng) -> TokenSequence: ...
+
+# collate.py
+def collate_bags(samples: list[BagSample]) -> BagBatch: ...   # ragged bags → padded + mask
+```
+
+**Key decisions.** ADR-0008 (no gap-filling), ADR-0009 (bag structure), ADR-0016 (token-level fusion).
+
+**Failure modes.** Bags are variable-sized → padding plus mask, and every downstream reduction must respect the mask (a mean over padded entries is a silent bug). Very large bags → cap instances per bag with a documented sampling rule applied identically at train and eval. Augmentation applied at eval time → forbidden; assert `split == "train"`.
+
+**Required tests.** No interpolation occurs anywhere in tokenization (assert token count equals real acquisition count); padding mask correct for ragged bags; masked reductions equal unmasked reductions on unpadded input; augmentation is a no-op when `split != "train"`; augmentations are seed-reproducible.
+
+---
+
+## M12 — `splits`
+
+**Responsibility.** Generate the five split regimes; enforce leakage controls. Defines the fold structure everything else obeys.
+
+**Public API**
+
+```python
+# regimes.py
+def make_splits(bags: pd.DataFrame, regime: SplitRegime, cfg) -> list[Fold]: ...
+def r1_random(...), def r2_spatial(...), def r3_temporal(...)
+def r4_spatiotemporal(...), def r5_hardtransfer(...)
+
+# blocks.py
+def spatial_blocks(bags: gpd.GeoDataFrame, level: str = "district") -> pd.Series: ...
+def group_overlapping_windows(bags: pd.DataFrame) -> pd.Series: ...
+    # same parcel-season overlapping windows share a group and never split across folds
+
+# leakage.py
+def assert_no_parcel_overlap(folds: list[Fold]) -> None: ...
+def assert_no_group_split(folds: list[Fold]) -> None: ...
+def assert_neighbourhoods_within_fold(neigh: dict, fold: Fold) -> None: ...
+def assert_pseudolabels_in_domain(pl: pd.DataFrame, fold: Fold) -> None: ...
+def leakage_audit(fold: Fold, artifacts: dict) -> AuditReport: ...   # run at every gate
+```
+
+**Key decisions.** ADR-0018 (split regimes and leakage controls).
+
+**Failure modes.** The five documented leaks, all guarded: parcel appearing in two folds; overlapping windows from one parcel-season split across folds; peer neighbourhoods crossing fold boundaries; wheat mask or phenology fit once on all data; pseudo-labels drawn from held-out districts or seasons.
+
+**Required tests.** Each `assert_*` fails on a deliberately constructed violating fixture; folds are deterministic under a fixed seed; R4 test folds contain no district and no season present in the corresponding train fold; R5 train and test regions are disjoint.
+
+---
+
+## M13 — `models`
+
+**Responsibility.** Pure `nn.Module` definitions. No training loops, no optimizers, no data loading.
+
+### `models/pact/` — the proposed model
+
+```python
+# embedding.py
+class ModalityProjection(nn.Module):     # per-modality linear → d_model
+class ThermalTimeEncoding(nn.Module):    # Fourier features on tau; F=32; CONTINUOUS in tau
+class QualityEmbedding(nn.Module):       # clean / partial / fallback
+
+# attention.py
+class ContinuousTimeBias(nn.Module):     # 2-layer MLP: Δtau → per-head scalar bias    [L1]
+class ModalityPairBias(nn.Module):
+class MultiScaleAttention(nn.Module):    # 6 heads in 4 groups: short/medium/long/global
+                                         # windows in GDD-equivalents, not days         [L2]
+
+# encoder.py
+class IntraModalBlock(nn.Module):        # stage A, 2 blocks per branch
+class CrossModalBlock(nn.Module):        # stage B, 6 blocks, joint token sequence     [L1,L2]
+class PACTEncoder(nn.Module):
+
+# mil.py
+class GatedAttentionMIL(nn.Module):      # Ilse et al. 2018                            [L3]
+    # returns (bag_embedding, instance_attention) — attention IS the risk map
+
+# heads.py
+class CORNHead(nn.Module):               # rank-consistent ordinal, K-1=4 logits       [L4]
+class BinaryHead(nn.Module):             # for ablation A4
+class InstanceHead(nn.Module)
+class ForecastHead(nn.Module)            # 14-day auxiliary
+class ReconstructionHead(nn.Module)      # retained from pretraining
+
+# model.py
+class PACT(nn.Module):
+    def forward(self, batch: BagBatch) -> PACTOutput: ...
+    # PACTOutput: bag_logits, instance_logits, instance_attention,
+    #             forecast_logits, recon, embeddings
+```
+
+**Hyperparameters (ADR-0015):** `d_model=192`, depth 8 (2 intra + 6 cross), heads 6, FFN 4×, pre-LN, dropout 0.1, stochastic depth 0.1, max_len 128, ≈7.5M params.
+
+### `models/benchmark_b6.py` — the comparator
+
+```python
+class BenchmarkB6(nn.Module):
+    """RustMAE-class re-implementation. DELIBERATELY uses:
+       - fixed-grid temporal resampling with linear gap-fill
+       - calendar-day positional encoding
+       - hard label broadcast (no MIL), mean pooling
+       - binary classification head
+       - vanilla random-patch MAE pretraining
+       - multi-scale attention over 3/7/14 CALENDAR-day windows
+    These are not bugs. They are what B6 is. Do not 'improve' them.
+    Parameter count matched to PACT within ±15% — ADR-0019."""
+```
+
+### `models/baselines.py` and `models/shortcut.py`
+
+B1 NDVI threshold, B2 REDSI threshold, B3 XGBoost on temporal aggregates, B4 1D-CNN, B5 LSTM/GRU, B7 PACT optical-only, B8 PACT SAR-only. SC1 weather-only, SC2 geography-only, SC3 date-only, SC4 metadata-only.
+
+### `models/registry.py`
+
+`MODEL_REGISTRY: dict[str, Callable]` — name → constructor. A plain dict; no plugin system.
+
+**Key decisions.** ADR-0011 (ordinal head), ADR-0015 (scale), ADR-0016 (token-level early fusion), ADR-0019 (benchmark fidelity and fairness).
+
+**Failure modes.** Attention over padded tokens → every attention path must apply the availability mask; a missing mask silently attends to zeros. Continuous-time bias exploding at large Δτ → bounded MLP output, tested. Instance attention collapsing to uniform → entropy regularizer, and a test asserting non-uniformity on a discriminative fixture.
+
+**Required tests.** Forward pass shapes for ragged bags; masked attention equals attention on truncated input; `ContinuousTimeBias` is smooth and bounded; CORN head output is rank-monotonic by construction (property test); B6 parameter count within ±15% of PACT; every registry entry constructs; PACT with all ablation flags set reduces exactly to B6-like behaviour (structural sanity check).
+
+---
+
+## M14 — `training`
+
+**Responsibility.** Pretraining, fine-tuning, semi-supervised refinement, losses, masking strategies.
+
+**Public API**
+
+```python
+# masking.py — Stage 0 structured masking [L6]
+def random_token_mask(seq, rate=0.60, rng) -> Mask: ...
+def date_block_mask(seq, rate=0.25, run_len=(1,3), rng) -> Mask: ...    # simulates cloud/gaps
+def modality_mask(seq, rate=0.15, rng) -> Mask: ...                      # cross-modal inference
+def spectral_group_mask(seq, rate=0.20, rng) -> Mask: ...
+def compose_masks(...) -> Mask: ...
+
+# losses.py
+def corn_loss(logits, targets, K=5) -> Tensor: ...
+def focal_loss(logits, targets, gamma=2.0, alpha=None) -> Tensor: ...
+def consistency_loss(student, teacher, mask) -> Tensor: ...
+def reconstruction_loss(pred, target, mask) -> Tensor: ...
+def cross_modal_translation_loss(pred_opt_from_sar, target_opt, mask) -> Tensor: ...
+def attention_smoothness(att, adjacency) -> Tensor: ...
+def attention_entropy(att) -> Tensor: ...
+def total_loss(out: PACTOutput, batch, cfg) -> tuple[Tensor, dict]: ...
+
+# pretrain.py
+def pretrain(cfg, fold: Fold) -> PretrainResult: ...
+def linear_probe(encoder, fold, cfg) -> dict: ...    # Gate G6 criterion
+
+# finetune.py
+def finetune(cfg, fold: Fold, init: Path | None) -> FinetuneResult: ...
+def layerwise_lr_groups(model, decay: float = 0.75) -> list[dict]: ...
+
+# semisup.py
+def mean_teacher_refine(cfg, fold: Fold, init: Path) -> Result: ...
+def generate_pseudolabels(model, unlabelled, fold, cfg) -> pd.DataFrame: ...
+    # LEAKAGE CRITICAL: restricted to districts and seasons in the train fold
+```
+
+**Loss weights (starting values, tuned on validation folds only):** CORN 1.0, focal-instance 0.3, consistency 0.5 (ramped over 20 epochs), reconstruction 0.1, forecast 0.2, smoothness 1e-3, entropy 1e-4.
+
+**Schedules.** Pretrain: AdamW, lr 1.5e-4, 10-epoch warmup, cosine, batch 256, 300 epochs, wd 0.05. Finetune: layerwise LR decay 0.75, head 3e-4, backbone 3e-5, cosine, 60–100 epochs, batch 8–16 bags, early stop on val macro-F1 patience 15, EMA 0.999 for evaluation.
+
+**Key decisions.** ADR-0017 (structured cross-modal pretraining), ADR-0011 (CORN), ADR-0021 (tuning budget parity with B6).
+
+**Failure modes.** Pseudo-label leakage across folds (guarded and tested). Consistency weight ramped too fast destabilizing training. Class imbalance handled by naive oversampling — forbidden; use the balanced bag sampler, since duplicating parcels inflates apparent validation performance. Evaluating with non-EMA weights inconsistently across models.
+
+**Required tests.** CORN loss is minimized at the correct ordinal target; focal reduces to CE at γ=0; masking strategies produce the requested rates within tolerance; pseudo-label domain restriction (leakage test); layerwise LR groups cover every parameter exactly once; a training step on a fixture reduces the loss.
+
+---
+
+## M15 — `evaluation`
+
+**Responsibility.** Metrics, calibration, statistics. Operates on prediction arrays; does not import `models`.
+
+**Public API**
+
+```python
+# metrics.py
+def balanced_accuracy(y, yhat) -> float: ...           # PRIMARY
+def macro_f1(...), def pr_auc(...), def roc_auc(...), def mcc(...)
+def per_severity_recall(y, yhat, K=5) -> dict[int, float]: ...
+def confusion(y, yhat, K) -> np.ndarray: ...
+def generalization_gap(r1: float, r4: float) -> float: ...
+METRIC_REGISTRY: dict[str, Callable]                   # pre-registered set only — ADR-0020
+
+# calibration.py
+def expected_calibration_error(p, y, bins=15) -> float: ...
+def reliability_curve(p, y, bins=15) -> pd.DataFrame: ...
+def threshold_sweep(p, y, metric) -> pd.DataFrame: ...  # report the curve, not just the point
+
+# statistics.py
+def mcnemar(y, pred_a, pred_b, correction=True) -> TestResult: ...
+def paired_bootstrap_blocks(y, pred_a, pred_b, blocks, metric, n=10_000, seed=...) -> TestResult: ...
+def delong(y, score_a, score_b) -> TestResult: ...
+def holm_bonferroni(pvals: dict[str, float], alpha=0.05) -> dict[str, bool]: ...
+def minimum_detectable_effect(n_test: int, discordant_rate: float, alpha=0.05) -> float: ...
+    # MUST be reported alongside every significance test — ADR-0021
+
+# aggregate.py
+def aggregate_seeds(results: list[Result]) -> pd.DataFrame: ...   # mean ± sd, ≥5 seeds
+def pool_paired_decisions(folds: list[Result]) -> pd.DataFrame: ...  # for powered McNemar
+```
+
+**Key decisions.** ADR-0020 (metric set — balanced accuracy primary, bare accuracy never headline), ADR-0021 (statistics and power).
+
+**Failure modes.** Reporting a metric not in `METRIC_REGISTRY` → raises. Single-seed results reported as headline → `aggregate_seeds` raises below 5 seeds. Bootstrap resampling bags rather than blocks → inflates significance under spatial autocorrelation; the API takes `blocks` explicitly and has no bag-level fallback. Non-significant results reported as "no difference" when underpowered → `minimum_detectable_effect` is a required field of every `TestResult`.
+
+**Required tests.** Every metric against hand-computed small cases; balanced accuracy handles a fully-absent class; McNemar against a reference implementation; bootstrap CI covers the truth at the nominal rate on synthetic data; `aggregate_seeds` raises with 4 seeds; MDE matches the table in the protocol document.
+
+---
+
+## M16 — `experiments`
+
+**Responsibility.** Orchestrate the experimental matrix, ablations, audits, and the decimation study.
+
+**Public API**
+
+```python
+# runner.py
+def run_experiment(cfg) -> RunResult: ...              # one model × one regime × one seed
+def run_matrix(cfg) -> pd.DataFrame: ...               # full matrix, resumable
+
+# matrix.py
+EXPERIMENT_MATRIX: list[ExperimentSpec]                # models × regimes × seeds, from protocol
+def validate_matrix_complete(results) -> ValidationReport: ...
+
+# ablation.py
+ABLATIONS: dict[str, AblationSpec]                     # A1..A11, leave-one-out
+ADDITIVE_SEQUENCE: list[str]                           # B6 → +L1 → +L2 → ... → B9
+def run_leave_one_out(cfg) -> pd.DataFrame: ...
+def run_additive(cfg) -> pd.DataFrame: ...
+def interaction_term(loo: pd.DataFrame, additive: pd.DataFrame) -> float: ...
+    # sum of individual deltas minus total delta — reported explicitly
+
+# audit.py
+def run_shortcut_baselines(cfg) -> pd.DataFrame: ...   # SC1..SC4
+def audit_verdict(shortcut: pd.DataFrame, pact: float, margin: float = 3.0) -> AuditVerdict: ...
+    # FAILS if SC1 >= PACT - margin: remote-sensing contribution unsupported
+def attention_diagnostics(model, fold, cfg) -> dict: ...
+    # does attention concentrate in the epidemic tau-window and on red-edge/heterogeneity features?
+
+# decimation.py
+def decimate_observations(obs: pd.DataFrame, target_days: int, rng) -> pd.DataFrame: ...
+def run_decimation_study(cfg) -> pd.DataFrame: ...     # PACT vs B6 degradation curves
+def degradation_slope(curve: pd.DataFrame) -> tuple[float, float]: ...  # slope, CI
+```
+
+**Key decisions.** ADR-0027 (audit gates the headline result), ADR-0019 (fairness protocol), ADR-0021 (pre-registration).
+
+**Failure modes.** Matrix run partially and reported as complete → `validate_matrix_complete` must pass before any table is generated. Ablations reported selectively → Holm-Bonferroni across the whole family; the family is fixed in advance. Audit run after the headline result is written → forbidden by phase ordering.
+
+**Required tests.** Matrix enumeration matches the protocol exactly; runner is resumable and idempotent; `audit_verdict` fails on a constructed shortcut-dominant case; decimation reduces observation counts to the target density; interaction term correct on synthetic deltas.
+
+---
+
+## M17 — `inference`
+
+**Responsibility.** Produce risk maps with uncertainty and reliability masking.
+
+**Public API**
+
+```python
+# predict.py
+def predict_parcels(model, obs: pd.DataFrame, cfg) -> pd.DataFrame: ...
+# uncertainty.py
+def mc_dropout_uncertainty(model, batch, n=30) -> Tensor: ...
+def ensemble_uncertainty(models: list, batch) -> Tensor: ...
+# riskmap.py
+def build_risk_map(preds: pd.DataFrame, parcels: gpd.GeoDataFrame, cfg) -> gpd.GeoDataFrame: ...
+def reliability_mask(preds: pd.DataFrame, cfg) -> pd.Series: ...
+    # masks parcels with fallback phenology anchoring or too few valid observations
+def export_geotiff(rm: gpd.GeoDataFrame, path: Path) -> None: ...
+def export_geopackage(rm: gpd.GeoDataFrame, path: Path) -> None: ...
+```
+
+**Key decisions.** Every exported map carries per-parcel uncertainty and an explicit reliability mask. **A risk map that does not say where it is unreliable is a liability, not a deliverable** — export raises if the mask is absent.
+
+**Failure modes.** Exporting without uncertainty or reliability mask → raises. CRS mismatch on export → asserted.
+
+**Required tests.** Export raises without uncertainty; reliability mask excludes fallback-anchored parcels; GeoTIFF round-trips with correct CRS and nodata.
+
+---
+
+## M18 — `reporting`
+
+**Responsibility.** Generate every table and figure in the manuscript from results files. No manual transcription of numbers, ever.
+
+**Public API**
+
+```python
+# tables.py
+def table_main_results(results) -> pd.DataFrame: ...       # models × regimes, mean ± sd
+def table_ablation(loo, additive) -> pd.DataFrame: ...
+def table_severity_bands(results) -> pd.DataFrame: ...
+def table_shortcut_audit(audit) -> pd.DataFrame: ...
+def table_significance(tests) -> pd.DataFrame: ...          # includes MDE column
+def to_latex(df, path) -> None: ...
+
+# figures.py
+def fig_decimation_curves(...), def fig_reliability(...), def fig_confusion(...)
+def fig_attention_tau(...), def fig_lever_contributions(...), def fig_riskmap_example(...)
+
+# export.py
+def export_all(cfg) -> None: ...        # every table and figure, from results on disk
+def provenance_appendix(cfg) -> str: ...  # config hashes, data hashes, commit, seeds
+```
+
+**Failure modes.** A number in the manuscript not traceable to a results file → forbidden. `export_all` must regenerate everything from disk with no manual steps.
+
+**Required tests.** Every table function runs on a fixture results file; LaTeX export is valid; provenance appendix contains all four identifiers per run.

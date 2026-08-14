@@ -1,0 +1,214 @@
+# Data ADRs
+
+---
+
+## ADR-0003 — Copernicus Data Space STAC as the primary data source, not GEE
+
+**Status:** Accepted · **Affects:** M03
+
+**Context.** Sentinel-1/2 can be accessed via CDSE (raw products, we run the preprocessing) or Google Earth Engine (preprocessed, server-side). GEE is far faster to prototype with. But a deliverable is a **reusable, reproducible pipeline**, and GEE's preprocessing is a versioned black box that requires an account to reproduce.
+
+**Decision.** CDSE STAC/OData is the primary source for the core pipeline. We run our own SAR chain. **Narrow exception:** GEE is permitted for rapid prototyping on a district subset in Phase 2 if SAR preprocessing throughput becomes the blocker, and any result derived from it is **explicitly marked provisional** and never reported as final.
+
+**Alternatives rejected.**
+- *GEE as primary* — reviewer cannot reproduce without an account; GEE's S1 preprocessing details change without notice; and we would lose control of the angle normalization and terrain flattening choices that ADR-0004 depends on.
+- *AWS Open Data* — viable, but CDSE is authoritative and free with no egress cost.
+
+**Consequences.** We own the SAR preprocessing, which is the critical path (ADR-0004). Accepted, because owning it is also what makes the pipeline a deliverable.
+
+**Verification.** A live STAC query in Phase 0; scene inventory contract satisfied.
+
+---
+
+## ADR-0004 — SAR chain with terrain flattening and no pixel-level speckle filter
+
+**Status:** Accepted · **Affects:** M04, M08
+
+**Context.** The standard Sentinel-1 chain includes a spatial speckle filter (Lee, Refined Lee, or similar). But this project treats **within-parcel heterogeneity as a disease feature** — rust develops in patches, so the standard deviation and inter-percentile range of backscatter within a parcel carry signal. A spatial speckle filter destroys exactly that.
+
+**Decision.** Chain, in fixed order: apply orbit file → thermal noise removal → border noise removal → radiometric calibration to β⁰ → terrain flattening to γ⁰ using the DEM → Range-Doppler terrain correction (geocoding) → dB conversion → incidence-angle normalization by cosine-power correction to a reference angle.
+
+**No pixel-level speckle filter is applied.** Speckle is suppressed by parcel-level aggregation in M08 (mean and median over hundreds of pixels), which reduces variance without smoothing away the spatial pattern. The retained `*_std_db` and `*_p90_p10_db` columns are features.
+
+γ⁰ (terrain-flattened) rather than σ⁰, because γ⁰ is less sensitive to local terrain — necessary for the hills generalization set.
+
+Ascending and descending passes are **never mixed without recording it**; `pass_direction` and `relative_orbit` are carried to the feature store as covariates and stratification keys.
+
+**Alternatives rejected.**
+- *Refined Lee filtering* — destroys the heterogeneity signal that L5 depends on. This is the decision most likely to be second-guessed; it is deliberate.
+- *σ⁰ without terrain flattening* — inadequate for the hills subset.
+- *Skipping angle normalization* — incidence angle correlates with relative orbit, which correlates with acquisition geometry, which can correlate with sampling design. Unnormalized, this is a shortcut feature waiting to be exploited (see SC4).
+
+**Consequences.** Parcels smaller than ~0.2 ha have too few pixels for stable statistics — hence the minimum area in ADR-0005. Layover/shadow must be masked in the hills, not silently included.
+
+**Verification.** Angle normalization is identity at the reference angle; γ⁰ within a physically plausible dB range or raises; layover mask non-empty on a steep-terrain fixture.
+
+---
+
+## ADR-0005 — Parcel-season as the analysis unit; 0.2 ha minimum
+
+**Status:** Accepted · **Affects:** M07, M08, M11
+
+**Context.** The unit of analysis could be pixel, parcel, or district. Pixels are noisy under speckle and cannot be honestly labelled from village-level surveillance. Districts are too coarse to produce a useful map. Parcels are the unit a farmer and an extension officer actually think in.
+
+**Decision.** The **parcel-season-window** is the analysis unit. A parcel is a contiguous wheat field polygon from segmentation of the wheat mask, minimum **0.2 ha** (~20 Sentinel-2 pixels at 10 m), with 1–2 pixel edge erosion. Per-parcel statistics are mean, median, std, p10, p90 — with std and p90−p10 retained as **features**, not diagnostics.
+
+This decision is what makes MIL (ADR-0009) possible: parcels are the instances, survey units are the bags.
+
+**Alternatives rejected.**
+- *Pixel-level* — speckle-dominated; forces a per-pixel label the ground truth cannot support.
+- *Fixed grid cells* — cuts across field boundaries, mixing managed units with different varieties and sowing dates, which breaks the phenology anchoring in ADR-0007.
+- *District-level* — no map, and far too few samples.
+
+**Consequences.** Segmentation quality bounds everything downstream — hence the geometry QC and the reported filtered-parcel count. Smallholder plots below 0.2 ha are excluded; this is a stated limitation, and it biases the study toward larger farms.
+
+**Verification.** No polygon below the minimum area; segmentation deterministic under a fixed seed; erosion reduces area monotonically.
+
+---
+
+## ADR-0006 — Per-fold supervised wheat masking from Sentinel-2 phenology
+
+**Status:** Accepted · **Affects:** M07
+
+**Context.** Wheat must be separated from mustard, gram, and fallow. Wheat has a distinctive Rabi phenology curve that separates cleanly on a multi-date Sentinel-2 composite. But the mask classifier is a **fitted statistic** — fitting it once on all data and using it across folds is leakage.
+
+**Decision.** A supervised classifier on a multi-date Sentinel-2 seasonal composite, **refit per fold on train-fold labels only**. `fit_wheat_classifier` takes `fold_id` as a required argument. Mask accuracy is reported per district-season as a pipeline metric in the paper. `mask_fold_id` is carried on every parcel record for after-the-fact leakage traceability.
+
+**Alternatives rejected.**
+- *Fit once on all data* — leakage; and it is the kind of leakage nobody notices because the mask feels like "preprocessing" rather than "modelling".
+- *Public crop map only* — used where available and cross-checked, but coverage across all eight seasons and districts is not guaranteed.
+- *Unsupervised clustering* — no accuracy guarantee, and no way to report mask quality.
+
+**Consequences.** The mask is refit five times per regime, which costs compute. Accepted. Mask error propagates directly into label noise — a non-wheat parcel inside a rust-positive bag is a mislabelled instance — so mask accuracy is a reported number, not an internal detail.
+
+**Verification.** Leakage test asserts the classifier never sees non-train-fold labels, and fails on a violating fixture.
+
+---
+
+## ADR-0007 — Thermal time (GDD since sowing) as the temporal axis
+
+**Status:** Accepted · **Affects:** M06, M09, M13 · **Implements:** Lever L2
+
+**Context.** Sowing dates in the Indo-Gangetic plains vary by four to six weeks across districts and years, and there is a strong west-to-east phenology gradient. Rust progression tracks crop growth stage and accumulated heat, not the Gregorian calendar. A model on a calendar axis compares a heading field in Punjab against a tillering field in eastern UP on the same date, and has to learn around that.
+
+**Decision.** The temporal coordinate is
+
+  τ(t) = Σ from sowing to t of max(0, min(T_mean, 30 °C) − 0 °C)
+
+with `t_base = 0 °C` and `t_cap = 30 °C` for wheat. Every observation is re-indexed by τ. The analysis window is defined in τ (first node → late grain fill) so it covers the same physiological interval everywhere. Multi-scale attention windows are specified in **GDD-equivalents** corresponding to roughly 3, 7, and 14 days at typical late-Rabi temperatures.
+
+Sowing date is estimated by fitting a double-logistic curve to the Sentinel-2 NDVI/EVI2 series, extracting green-up, and back-projecting via an emergence GDD requirement. An uncertainty in days is returned and carried forward.
+
+**Alternatives rejected.**
+- *Calendar days* — this is exactly what B6 does, and what L2 is testing against.
+- *Days since sowing* — better than calendar, but ignores that a warm February advances the crop faster than a cool one. Retained in the feature store as `days_since_sowing` for inspection only, **never as a model input**.
+- *Growth stage classification (Zadoks)* — would be ideal, but requires labels we do not have.
+
+**Consequences.** Everything now depends on sowing-date estimation, which fails on cloud-gapped parcels — hence the fallback ladder in ADR-0025. τ is not comparable across crops, which is fine since this is wheat-only.
+
+**Verification.** τ monotonic; `reindex_to_tau` preserves observation count exactly; analysis window covers the same physiological interval across districts (verified by comparing calendar spans); GDD tested against hand-computed sequences including base and cap clipping.
+
+---
+
+## ADR-0010 — Five-level ordinal severity scale from ICAR-IIWBR vocabulary
+
+**Status:** Accepted · **Affects:** M02, M13 · **Implements:** Lever L4 (label side)
+
+**Context.** ICAR-IIWBR newsletters report severity in varied forms across issues: descriptive terms, modified Cobb percentages with host-response letters, and occasionally free text. Collapsing all of this to rust/no-rust discards ordering information that the ordinal head (ADR-0011) can use.
+
+**Decision.** A five-level ordinal scale: `0 ABSENT, 1 TRACE, 2 LOW, 3 MODERATE, 4 SEVERE`. Binary "moderate-or-above" is `severity_level >= 3`, used only at reporting time.
+
+`SEVERITY_VOCAB` is an **explicit, versioned dictionary** from source vocabulary to level, documented and tested against ≥30 real newsletter strings. Modified Cobb percentage and host response are parsed and stored separately in addition to the mapped level. A parser confidence is recorded per record.
+
+**An unmapped severity term raises. It never defaults to ABSENT.** Defaulting an unrecognized term to "no disease" would systematically manufacture false negatives.
+
+**Alternatives rejected.**
+- *Binary only* — discards the ordering; contradicts L4.
+- *Continuous Cobb percentage regression* — not reported consistently enough across issues.
+- *Fuzzy string matching to the vocabulary* — silently wrong on the cases that matter.
+
+**Consequences.** The vocabulary must be extended as new phrasings are encountered, and each extension is a documented change. Levels 1 and 2 will be sparse; the primary claim is bounded to moderate-and-severe.
+
+**Verification.** Parser tested against a table of ≥30 real strings; unmapped term raises.
+
+---
+
+## ADR-0012 — Matched negative sampling; absence of report is not absence of disease
+
+**Status:** Accepted · **Affects:** M02 · **Gates:** SC4
+
+**Context.** The choice of negatives determines the difficulty of the task, and it is the most common hidden source of inflated accuracy in this literature. If negatives come from different districts, different seasons, or different orbits than positives, the model learns geography or acquisition geometry and reports high accuracy for doing so.
+
+**Decision.** Negatives are drawn under **strict matching**:
+
+- Same season and same reporting window as the positive.
+- Same district, or an adjacent district with similar agroclimatic classification.
+- Estimated sowing window within ±10 days.
+- Same Sentinel-1 relative orbit and pass direction where possible; where not possible, incidence angle is normalized and orbit is recorded as a covariate.
+- **Explicitly reported "no rust observed" in the same or an adjacent newsletter issue.** Absence of a report is *not* evidence of absence of disease.
+
+Where strictly matched negatives are insufficient, a second **relaxed** pool is built and **results are reported separately for both pools**, so the effect of matching on the headline number is visible.
+
+A covariate balance report (contract C-03) is produced with standardized mean differences; |SMD| > 0.25 on any covariate is flagged.
+
+**Alternatives rejected.**
+- *All unreported field-dates as negatives* — the easiest way to manufacture a misleading number. Explicitly rejected.
+- *Random negatives from other districts* — the model learns district, which SC2 would then expose.
+- *Relaxed matching only* — inflates the headline; hence dual reporting.
+
+**Consequences.** Fewer usable negatives, which tightens the Gate G1 label budget. The absolute accuracy number will be lower than an unmatched design would produce — and it will be real. **The reported number may be lower than published work that did not match. That is a feature of this study, not a deficiency, and must be stated in the paper.**
+
+**Verification.** Balance report produced; SMD computed for every continuous covariate; SC4 (metadata-only) scoring above chance means the matching failed and the design must be fixed.
+
+---
+
+## ADR-0013 — Peer and self reference normalization with healthy-quantile reference
+
+**Status:** Accepted · **Affects:** M10 · **Implements:** Lever L5
+
+**Context.** Absolute backscatter and reflectance vary with atmosphere, calibration drift, weather, and phenological stage — none of which is disease. Comparing a parcel against its matched neighbours cancels all of these at once, because the neighbours experience them equally. It is the cheapest confound removal available.
+
+**Decision.** Two residual views, both computed **per fold** with an explicit train mask:
+
+1. **Peer reference.** For parcel *p* at thermal time τ, take the k=30 nearest parcels within 10 km whose estimated sowing date is within ±10 days. Compute the residual against the **75th-percentile-healthiest peers by NDVI**, not the median.
+2. **Self reference.** Fit the parcel's own trajectory over the early, pre-symptomatic part of the window; the residual is the deviation of later observations from the extrapolated healthy trajectory.
+
+**Absolute features are always retained alongside residuals.**
+
+**The contamination problem, and why the quantile.** If rust is widespread across the whole neighbourhood, the peer *median* is itself diseased, the residual collapses toward zero, and the model goes blind exactly during a regional epidemic — the case that matters most. Three mandatory mitigations: (a) healthy-quantile reference rather than median; (b) absolute features always retained so an absolute channel remains; (c) results reported separately for high- and low-prevalence bags, since this failure mode is prevalence-dependent by construction.
+
+**Alternatives rejected.**
+- *Median reference* — the contamination failure above. Kept as an ablation option only.
+- *Global normalization* — cancels calibration but not phenology or weather.
+- *No referencing* — this is ablation A5.
+
+**Consequences.** Neighbourhood construction is the subtlest leakage risk in the project: a test parcel's features computed from training-fold parcels is real leakage that no metric would reveal. Guarded by a required `train_mask` argument and asserted in `tests/test_leakage.py`.
+
+**Verification.** Residual zero when a parcel equals its reference; healthy-quantile degrades more gracefully than median on a synthetic high-prevalence scenario; neighbourhood leakage test fails on a violating fixture.
+
+---
+
+## ADR-0025 — Phenology fallback ladder, and the fusion-vs-SAR-only config flag
+
+**Status:** Accepted · **Affects:** M09, M13 · **Relates to:** Open question Q1
+
+**Context, part 1 — fallbacks.** ADR-0007 makes everything depend on sowing-date estimation from optical phenology. Cloud-gapped parcels cannot be fitted. Silently accepting a bad fit is worse than admitting we do not know.
+
+**Decision, part 1.** A three-step ladder:
+1. **Optical fit** — double-logistic on Sentinel-2 NDVI/EVI2, subject to a fit-quality gate (R², parameter plausibility). Bad fits are rejected, not accepted.
+2. **SAR fit** — VH backscatter rises with canopy development; fit phenology from the SAR series.
+3. **District modal sowing** — the district-season modal sowing date, with an uncertainty flag.
+
+`anchor_method` and `anchor_quality` are recorded per parcel. `quality_flag` is **fed to the model as an input feature**, so the model can learn to distrust fallback-anchored parcels. Fallback-anchored parcels are **reported separately in results and never pooled silently**. If the fallback rate exceeds 40% in a district-season, that district-season is excluded and the exclusion is recorded.
+
+**Context, part 2 — the mentor directive.** The v3 proposal contains an unresolved contradiction: parts of it describe Sentinel-2 as a model input (fusion), and parts commit to SAR-only with Sentinel-2 used solely for validation. Both cannot be true, and the achievable accuracy ceiling differs substantially between them.
+
+**Decision, part 2.** This is **a config flag, not a code fork.** `cfg.model.modalities` ∈ `{["sar","opt","met"], ["sar","met"]}`. Configuration B8 (PACT SAR-only) is a first-class member of the experimental matrix, so a SAR-only directive is a **supported fallback rather than a restart**.
+
+**Default while unresolved:** fusion permitted (`["sar","opt","met"]`). Recorded as a default, not an assumption.
+
+Note that under a strict SAR-only reading, Sentinel-2 use for **crop masking and phenology anchoring** would also need confirmation, since those are arguably "inputs". If that stricter reading is confirmed, masking falls back to a public crop map and anchoring falls back to steps 2–3 of the ladder above. This is why the ladder exists independent of the directive.
+
+**Consequences.** Under SAR-only the primary signal channel is removed, the accuracy ceiling drops materially, and the appropriate primary claim becomes *"how far can SAR-only get, and where exactly does it fail relative to fusion?"* — a legitimate detection-limits study, but a different paper. The experimental matrix supports either outcome without rework.
+
+**Verification.** Both modality configurations run end to end; fallback ladder triggers in the correct order on constructed cases; `quality_flag` reaches the feature table and the model input.

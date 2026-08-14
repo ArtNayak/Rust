@@ -1,0 +1,548 @@
+# 04 — Task Breakdown
+
+Every task has an **ID**, **module**, **dependencies**, **description**, **Definition of Done**, and **ADR references**. Work tasks in dependency order. Do not start a task whose dependencies are not `DONE` in `PROGRESS.md`.
+
+**Universal DoD** — implied for every task, in addition to its specific DoD:
+tests written and passing · `ruff` and `mypy` clean · no undeclared files created · data contracts honoured · `PROGRESS.md` updated with plan and actual · committed per `07-CONVENTIONS.md` · relevant checklist in `WORKFLOW.md` Step 5 run.
+
+---
+
+## Phase P0 — Foundation
+
+### T-001 · Repository scaffolding · M01 · deps: —
+Create the full directory tree from `01-ARCHITECTURE.md` §4 with `__init__.py` files, `.gitignore` (data/, outputs/, scratch/, `__pycache__`, `.ipynb_checkpoints`, `*.tif`, `*.parquet`, `*.pt`), `README.md`, `notebooks/README.md` stating that notebooks are never imported by `src/`.
+**DoD:** Tree matches the architecture doc exactly, file for file. No extra files. `PROGRESS.md` initialized from the template in `07-CONVENTIONS.md`.
+**ADR:** 0002
+
+### T-002 · Environment and tooling · M01 · deps: T-001
+`pyproject.toml` with pinned dependencies; `uv.lock`; `.pre-commit-config.yaml` with ruff (lint + format) and mypy; GitHub Actions (or equivalent) running tests, lint, and type-check.
+**DoD:** `uv sync` reproduces the env from a clean checkout. Pre-commit hooks installed and passing. CI green.
+**ADR:** 0001
+
+### T-003 · Config system · M01 · deps: T-002
+Hydra config tree per `01-ARCHITECTURE.md` §4. `load_config`, `config_hash` (canonical YAML serialization so hash is stable under key reordering).
+**DoD:** Config composes from every group. Hash stable across reordering (tested). Overrides work from CLI.
+**ADR:** 0022
+
+### T-004 · Paths, logging, seeds · M01 · deps: T-003
+`Paths` derived entirely from `cfg.paths.root` — never `os.getcwd()`. Structured logger tagged with run id. `set_all_seeds` covering Python, NumPy, Torch, CUDA; `seed_worker` for DataLoaders.
+**DoD:** Two runs with the same seed produce byte-identical output on a stochastic fixture op. Paths resolve identically from CLI and pytest.
+**ADR:** 0023
+
+### T-005 · Types and exceptions · M01 · deps: T-003
+All enums and typed aliases from `02-MODULES.md` M01. Exception hierarchy rooted at `PactError`.
+**DoD:** Every enum in the module spec exists with the specified members. Exceptions carry structured context (stage, record id, reason code).
+**ADR:** 0028
+
+### T-006 · Caching and manifests · M01 · deps: T-004
+`stage_is_stale`, `write_stage_manifest`, content hashing, `provenance_record` (config hash + data hash + git commit + env).
+**DoD:** Staleness detected correctly on input change, config change, and code change; not triggered when nothing changed. Dataset hash is order-independent.
+**ADR:** 0026, 0023
+
+### T-007 · Test harness and fixture generator · M01 · deps: T-005
+`tests/conftest.py`; `tests/fixtures/generate.py` producing small synthetic rasters, parcels, observation tables, and bags with a fixed seed.
+**DoD:** Fixtures regenerate identically. Fixtures are small enough to commit (<5 MB total). No test touches the network.
+**ADR:** 0024
+
+### T-008 · Import-rule enforcement · M01 · deps: T-007
+`tests/unit/test_import_rules.py` asserting the dependency rules in `01-ARCHITECTURE.md` §6.
+**DoD:** Test fails when a deliberate violating import is introduced. All rules covered: core imports nothing; M02–M08 never import `splits`/`datasets`/`training`/`experiments`; `models` never imports `training`; `evaluation` never imports `models`; `src` never imports `notebooks`.
+**ADR:** 0002
+
+### T-009 · CDSE credentials and connectivity · M03 · deps: T-003
+Register CDSE account; store credentials via environment variables (never committed); verify with a live STAC query.
+**DoD:** Credentials load from env. Live query returns scenes for a test AOI. Failure to authenticate raises a clear, actionable error.
+**ADR:** 0003
+
+### T-010 · Mentor clarification (BLOCKING) · — · deps: —
+Obtain a written answer to `08-OPEN-QUESTIONS.md` Q1: is Sentinel-2 permitted as a model input, or only for masking/phenology/validation?
+**DoD:** Answer recorded in `PROGRESS.md` with date. If unanswered by end of P0, proceed on the default (fusion permitted) and record that decision explicitly.
+**ADR:** 0025
+
+**→ GATE G0**
+
+---
+
+## Phase P1 — Ground truth
+
+### T-011 · Newsletter collection · M02 · deps: T-006
+Collect all retrievable ICAR-IIWBR Wheat Crop Health Newsletters 2018–2026 into `data/raw/groundtruth/newsletters/` with a source manifest (issue date, volume, URL, retrieval date, checksum).
+**DoD:** Manifest complete. Coverage gaps by season explicitly listed. No PDF present without a manifest entry.
+
+### T-012 · Newsletter extractor · M02 · deps: T-011
+`extract_newsletter` and `extract_all`. Per-issue extraction confidence. Low-confidence issues routed to a manual-review CSV rather than dropped.
+**DoD:** Runs over the full corpus. Extraction confidence recorded per issue. Manual-review CSV produced. Tested against ≥5 issues with hand-verified expected output.
+
+### T-013 · Severity normalization · M02 · deps: T-012
+`SEVERITY_VOCAB` (explicit, versioned), `normalize_severity`, `parse_modified_cobb`.
+**DoD:** Tested against ≥30 real newsletter severity strings including modified-Cobb forms with host-response letters. **An unmapped term raises; it never defaults to ABSENT.** Mapping documented in the ADR.
+**ADR:** 0010
+
+### T-014 · Administrative boundaries · M02 · deps: T-011
+Acquire boundary shapefiles at state/district/block level from a single fixed vintage. Record the vintage. Flag districts affected by reorganization during the study period.
+**DoD:** Boundaries load, are valid geometries, and are in a recorded CRS. Reorganization-affected districts listed.
+
+### T-015 · Geocoding · M02 · deps: T-013, T-014
+`geocode_survey_unit`, `geocode_table`, with `GeocodePrecision` recorded per record.
+**DoD:** Every record carries a precision level. A district centroid is **never** treated as a point observation. Unmatched names go to a review list, not to a nearest-match guess.
+
+### T-016 · Temporal validity windows · M02 · deps: T-015
+Assign `valid_from` / `valid_to` per record rather than a single instant.
+**DoD:** Every record has a window. Window derivation rule documented. Tested on issues with ambiguous survey dating.
+
+### T-017 · RustTracker cross-check · M02 · deps: T-015
+`crosscheck_rusttracker`, `agreement_report`.
+**DoD:** Agreement rate computed per season and district. Disagreements listed with both sources' values. Cross-check never overwrites the primary label — it is recorded alongside.
+
+### T-018 · Matched negative sampling · M02 · deps: T-016
+`build_matched_negatives` (strict), `build_relaxed_negatives`, `matching_report`.
+**DoD:** Strict pool satisfies every matching criterion in ADR-0012: same season, same/adjacent district, sowing window ±10 days, same relative orbit where possible, and **explicitly reported "no rust observed"**. Covariate balance table produced. Relaxed pool built and kept separate.
+**ADR:** 0012
+
+### T-019 · Non-rust stress labels · M02 · deps: T-011
+Search state agriculture department and KVK bulletins for recorded non-rust stress events (lodging, terminal heat, aphid, nitrogen deficiency) at district-date resolution.
+**DoD:** Availability assessed and recorded. If usable, a `stressed_non_rust` class is built. If not, the finding is recorded and the limitation is registered for the write-up. **This cannot be retrofitted after P2 — it must be attempted now.**
+**ADR:** 0027
+
+### T-020 · Bag construction · M02 · deps: T-018
+`build_bags` and `label_budget_report`. (Parcel intersection completes after T-041; build against a placeholder parcel set and re-run.)
+**DoD:** Bags conform to contract C-02. No parcel in two bags for the same date. Budget report gives counts by severity, season, district, and negative pool.
+**ADR:** 0009
+
+### T-021 · Label budget analysis and MDE · M02 · deps: T-020
+Compute minimum detectable effect for the actual bag count using `minimum_detectable_effect`; compare against the ≥5-point target.
+**DoD:** MDE reported for per-fold and pooled test sizes. Gate G1 criteria evaluated explicitly with numbers. If failing, the fallback ladder decision is recorded with reasoning.
+**ADR:** 0021
+
+**→ GATE G1 (CRITICAL)**
+
+---
+
+## Phase P2 — Acquisition and preprocessing
+
+### T-022 · STAC search · M03 · deps: T-009
+`search_s1`, `search_s2` against CDSE.
+**DoD:** Returns scenes for a test AOI and date range. Handles pagination. Rate limits and token expiry handled with backoff and refresh.
+**ADR:** 0003
+
+### T-023 · Scene inventory · M03 · deps: T-022
+`build_inventory`, `filter_inventory`. Orbit, pass direction, mode, polarization, cloud cover are all first-class fields.
+**DoD:** Inventory validates against contract C-04. Filtering is config-driven. Relative orbit is never dropped.
+
+### T-024 · Revisit statistics · M03 · deps: T-023
+`revisit_statistics`, `constellation_regime`, `revisit_report`.
+**DoD:** `constellation_regime` correct at every documented boundary (2-sat 6-day pre-Dec 2021; 1-sat 12-day Dec 2021–May 2025; 2-sat restored; 3-sat transition Apr–Jun 2026; C/D final). Per-district-season observation-count distributions produced. **This report is a paper result and an input to the decimation study.**
+
+### T-025 · Resumable downloader · M03 · deps: T-023
+`download_scenes` with checksum verification, partial-download resumption, and quarantine on failure.
+**DoD:** Resumes correctly after simulated interruption. Corrupt download detected by checksum and re-fetched. Failed scenes quarantined with a reason code, pipeline continues.
+**ADR:** 0026, 0028
+
+### T-026 · DEM acquisition · M04 · deps: T-022
+Copernicus DEM 30 m for all AOIs; void detection and fill from a coarser source with affected areas flagged.
+**DoD:** DEM covers every AOI. Voids identified and filled; filled regions flagged and propagated to parcel-level quality flags.
+
+### T-027 · SAR chain: calibration · M04 · deps: T-025, T-026
+Apply orbit file, thermal noise removal, border noise removal, radiometric calibration to β⁰.
+**DoD:** Deterministic given identical inputs. Missing orbit file handled by retry window then quarantine.
+**ADR:** 0004
+
+### T-028 · SAR chain: terrain flattening and geocoding · M04 · deps: T-027
+β⁰ → γ⁰ with DEM; Range-Doppler terrain correction; layover/shadow masking.
+**DoD:** γ⁰ falls in a physically plausible dB range for vegetated land, else raises. Layover mask non-empty on a steep-terrain fixture. Output CRS recorded and consistent.
+
+### T-029 · Incidence angle normalization · M04 · deps: T-028
+Cosine-power correction to a reference angle.
+**DoD:** Identity when θ equals reference (tested). Reference angle and exponent are config values with a documented source. Local incidence angle retained as a feature.
+
+### T-030 · SAR batch runner · M04 · deps: T-029
+`process_batch` with process-pool parallelism and manifest-based caching.
+**DoD:** Resumable. Idempotent. Throughput measured and recorded (this is the critical path). Quarantined scenes reviewable.
+
+### T-031 · Optical masking · M05 · deps: T-025
+`scl_mask`, `cloud_proximity`, `valid_fraction`.
+**DoD:** Removes known-cloudy pixels on a labelled fixture. `cloud_proximity` and `valid_fraction` produced as retained features so the model can learn to distrust marginal observations.
+
+### T-032 · Optical indices · M05 · deps: T-031
+`INDEX_REGISTRY` and every index in `02-MODULES.md` M05, each with formula, band list, valid range, and literature source.
+**DoD:** **Every index tested against hand-computed values on a 3×3 fixture.** Divide-by-zero returns NaN with a flag, never 0. Values outside the valid range raise.
+
+### T-033 · Optical batch runner · M05 · deps: T-032
+`process_scene`, `process_batch`, explicit band resampling to 10 m with the method recorded.
+**DoD:** Resampling method explicit, never a library default. Resumable and idempotent.
+**ADR:** 0005
+
+### T-034 · Seasonal composites · M05 · deps: T-033
+`seasonal_composite`, **used only for crop masking and parcel segmentation**.
+**DoD:** A module-level comment and a test assert composites never enter the modelling path.
+**ADR:** 0008
+
+### T-035 · ERA5-Land ingest · M06 · deps: T-006
+`fetch_era5`, `to_daily`, including dewpoint→RH conversion.
+**DoD:** Dewpoint→RH tested against reference values. Daily aggregates cover the full study period and AOI. Grid resolution recorded (met features are district-scale, not parcel-scale — this must be stated in the paper).
+
+### T-036 · GDD computation · M06 · deps: T-035
+`daily_gdd`, `accumulate_gdd` with `t_base=0`, `t_cap=30`.
+**DoD:** Tested against hand-computed sequences including base and cap clipping. Parameters config-driven with a documented source.
+**ADR:** 0007
+
+### T-037 · Conducive-hours features · M06 · deps: T-035
+`conducive_hours` (8–15 °C with RH>90%), `rolling_conducive`, `cumulative_conducive_since`.
+**DoD:** Tested on a synthetic diurnal cycle with a known answer. Thresholds config-driven with an epidemiological source cited. **Ablated in A8** — registered as such.
+
+### T-038 · Wheat mask training labels · M07 · deps: T-034
+Assemble a small per-season labelled set for the wheat mask classifier (public crop map where available, else manual labelling).
+**DoD:** Labels exist for every season. Source recorded per season. Held-out portion reserved for the accuracy report.
+**ADR:** 0006
+
+### T-039 · Wheat mask classifier (fold-aware) · M07 · deps: T-038
+`fit_wheat_classifier(..., fold_id, ...)`, `predict_wheat_mask`, `mask_accuracy_report`.
+**DoD:** **Signature takes `fold_id` and uses train-fold labels only.** Refit-per-fold path implemented and tested — not just refit-once. Accuracy reported per district-season (a paper metric). Leakage test asserts the classifier never sees non-train-fold labels.
+
+### T-040 · Parcel segmentation · M07 · deps: T-039
+`segment_parcels` on a multi-date composite, minimum 0.2 ha.
+**DoD:** No polygon below the minimum area. Deterministic under a fixed seed. Parcel counts per district-season reported.
+**ADR:** 0005
+
+### T-041 · Geometry QC · M07 · deps: T-040
+`erode_edges` (1–2 px), `filter_geometry` (area, elongation, validity, self-intersection), `qc_report`.
+**DoD:** Erosion reduces area monotonically. Filtered parcel count reported, not silently dropped. All output geometries valid.
+
+**→ GATE G2** · *(re-run T-020 bag construction against the real parcel set)*
+
+---
+
+## Phase P3 — Feature store, phenology, references
+
+### T-042 · Feature store schema · M08 · deps: T-041
+`PARCEL_OBS_SCHEMA` and the frozen `SAR_FEATURES` (14), `OPT_FEATURES` (28), `MET_FEATURES` (9) lists.
+**DoD:** Matches contract C-05 exactly, column for column. Schema is a frozen constant validated on every write.
+**ADR:** 0014
+
+### T-043 · Zonal statistics · M08 · deps: T-042
+`zonal_stats` producing mean, median, std, p10, p90. **std and p90−p10 are retained as features (patchiness), not diagnostics.**
+**DoD:** Tested against hand-computed values on a 5×5 raster with a known polygon. Partial-pixel weighting used at parcel edges. Heterogeneity columns present in the output schema.
+
+### T-044 · Feature store writer/reader · M08 · deps: T-043
+Hive-partitioned Parquet by state/district/season; `write_parcel_obs`, `read_parcel_obs` with partition pruning.
+**DoD:** Round-trip preserves dtypes and values. Partition pruning measurably reduces bytes read. Three partition levels only.
+**ADR:** 0014
+
+### T-045 · Feature store validation · M08 · deps: T-044
+`validate_parcel_obs`, `assert_valid`.
+**DoD:** Catches every deliberate contract violation in a fixture set. **NaN permitted only where the contract allows, and always accompanied by a flag column.** Raises `DataContractViolation` with the offending column and row count.
+
+### T-046 · Phenology curve fitting · M09 · deps: T-045
+`fit_double_logistic`, `extract_phenophases`, plus a fit-quality gate (R², parameter plausibility).
+**DoD:** Recovers known parameters from synthetic NDVI with added noise. **Fit-quality gate rejects a deliberately bad series and routes it to fallback** — bad fits are never accepted.
+**ADR:** 0007
+
+### T-047 · Sowing date estimation · M09 · deps: T-046
+`estimate_sowing_date` back-projecting from green-up via an emergence GDD requirement; returns an uncertainty in days.
+**DoD:** Uncertainty returned and non-trivial. Validated against any available reference (district records, literature ranges) and the comparison recorded.
+
+### T-048 · Thermal-time axis (L2) · M09 · deps: T-047, T-036
+`thermal_time_axis`, `reindex_to_tau`, `analysis_window_tau`.
+**DoD:** τ monotonic. `reindex_to_tau` preserves observation count exactly (no observation created or lost). Analysis window covers the same physiological interval across districts — verified by comparing calendar spans.
+**ADR:** 0007
+
+### T-049 · Phenology fallback ladder · M09 · deps: T-048
+`sar_phenology`, `district_modal_sowing`, `anchor_with_fallback`, with `QualityFlag` propagation.
+**DoD:** Fallbacks trigger in the correct order on constructed cases. `QualityFlag` reaches the feature table and is **fed to the model as an input feature**. Fallback rate reported per district-season.
+**ADR:** 0025
+
+### T-050 · Peer neighbourhoods (LEAKAGE CRITICAL) · M10 · deps: T-048
+`build_neighbourhoods` with an explicit `train_mask`; k=30, ≤10 km, sowing ±10 days.
+**DoD:** **Leakage test asserts neighbourhoods contain no non-train-fold parcel and fails on a violating fixture.** Insufficient-neighbour case flags rather than silently shrinking k.
+**ADR:** 0013, 0018
+
+### T-051 · Peer reference and residuals (L5) · M10 · deps: T-050
+`peer_reference` with `method="healthy_quantile"` (q=0.75) as default, `peer_residual`, `prevalence_stratum`.
+**DoD:** Residual is zero when a parcel equals its reference. **Healthy-quantile degrades more gracefully than median on a synthetic high-prevalence scenario** (tested). Absolute features retained alongside residuals — asserted in the schema.
+**ADR:** 0013
+
+### T-052 · Self reference · M10 · deps: T-048
+`fit_early_trajectory`, `self_residual`.
+**DoD:** Early-window cutoff is config-driven and documented. Residual zero for a parcel following its fitted trajectory.
+
+**→ GATE G3**
+
+---
+
+## Phase P4 — Datasets and splits
+
+### T-053 · Split regimes · M12 · deps: T-020, T-045
+`make_splits` and all five regimes R1–R5.
+**DoD:** Deterministic under a fixed seed. R4 test folds share no district and no season with train. R5 train/test regions fully disjoint. Fold definitions written to disk and hashed.
+**ADR:** 0018
+
+### T-054 · Blocking and grouping · M12 · deps: T-053
+`spatial_blocks`, `group_overlapping_windows`.
+**DoD:** Overlapping windows from one parcel-season always share a group and are never split across folds (tested on a constructed overlap case).
+
+### T-055 · Leakage guards · M12 · deps: T-054
+All `assert_*` functions and `leakage_audit`.
+**DoD:** **Every guard fails on its own deliberately violating fixture.** A guard that never fails is not a guard — this must be demonstrated, not assumed.
+**ADR:** 0018
+
+### T-056 · Cross-cutting leakage test suite · M12 · deps: T-055, T-050, T-039
+`tests/test_leakage.py` covering all five documented leaks: parcel in two folds; group split; neighbourhood crossing folds; mask/phenology fit once on all data; pseudo-labels from held-out domains.
+**DoD:** All five covered, each with a violating fixture that the test catches. Runs in CI.
+
+### T-057 · Tokenization (L1) · M11 · deps: T-051, T-052
+`tokenize_parcel`, `pad_and_mask`. One token per (modality, acquisition), carrying τ, modality, quality flag, availability.
+**DoD:** **Test asserts token count equals real acquisition count — no interpolation, no fabricated observations anywhere in the path.** Padding mask correct for ragged sequences.
+**ADR:** 0008
+
+### T-058 · Bag dataset · M11 · deps: T-057, T-053
+`BagDataset` returning instances, bag label, and metadata. Instance cap per bag with a documented sampling rule applied identically at train and eval.
+**DoD:** Ragged bags handled. Instance cap rule identical across splits (tested). Fold and split are constructor arguments, not globals.
+**ADR:** 0009
+
+### T-059 · Augmentation · M11 · deps: T-058
+`speckle_perturb`, `radiometric_jitter`, `temporal_subsample`, `tau_jitter`, `modality_dropout`.
+**DoD:** **Verified no-op when `split != "train"`.** All augmentations seed-reproducible. Speckle perturbation statistically consistent with the effective number of looks.
+
+### T-060 · Collation · M11 · deps: T-058
+`collate_bags` for ragged bags.
+**DoD:** **Masked reductions equal unmasked reductions on unpadded input** — a mean over padded entries is a silent bug and this test catches it.
+
+**→ GATE G4 (CRITICAL)**
+
+---
+
+## Phase P5 — Baselines and benchmark
+
+### T-061 · Metrics · M15 · deps: T-060
+Every metric in `02-MODULES.md` M15; `METRIC_REGISTRY`.
+**DoD:** Each tested against hand-computed small cases. Balanced accuracy handles a fully-absent class. **A metric not in the registry raises** when requested.
+**ADR:** 0020
+
+### T-062 · Calibration · M15 · deps: T-061
+`expected_calibration_error`, `reliability_curve`, `threshold_sweep`.
+**DoD:** ECE correct on a synthetic perfectly-calibrated set (≈0) and a miscalibrated set. Threshold sweep returns the full curve, not just the argmax.
+
+### T-063 · Statistics · M15 · deps: T-061
+`mcnemar`, `paired_bootstrap_blocks`, `delong`, `holm_bonferroni`, `minimum_detectable_effect`.
+**DoD:** McNemar matches a reference implementation. Bootstrap CI achieves nominal coverage on synthetic data. **Bootstrap resamples blocks, with no bag-level fallback available.** `TestResult` includes MDE as a required field. MDE matches the table in `06-EXPERIMENT-PROTOCOL.md`.
+**ADR:** 0021
+
+### T-064 · Seed aggregation · M15 · deps: T-063
+`aggregate_seeds`, `pool_paired_decisions`.
+**DoD:** **Raises below 5 seeds.** Pooling produces paired decisions across folds correctly for a powered McNemar.
+
+### T-065 · B1/B2 index baselines · M13 · deps: T-061
+NDVI and REDSI threshold classifiers with thresholds fit on train folds only.
+**DoD:** Thresholds fit per fold on training data. Evaluated across R1–R5 × ≥5 seeds.
+
+### T-066 · B3 XGBoost baseline · M13 · deps: T-065
+Temporal-aggregate features into gradient boosting.
+**DoD:** Feature aggregation documented. Hyperparameter search under the standard budget. Evaluated across all regimes and seeds.
+
+### T-067 · B4/B5 deep baselines · M13 · deps: T-066
+1D-CNN and LSTM/GRU on regularly resampled per-parcel series.
+**DoD:** Resampling documented (these baselines *do* resample — that is what they are). Evaluated across all regimes and seeds.
+
+### T-068 · B6 benchmark re-implementation · M13 · deps: T-067
+`BenchmarkB6` per `02-MODULES.md`: fixed-grid resampling with linear gap-fill, calendar positional encoding, hard label broadcast + mean pooling, binary head, vanilla random-patch MAE, 3/7/14 calendar-day multi-scale attention.
+**DoD:** Faithful to the published description. **Every ambiguity documented with the resolution chosen in B6's favour.** Parameter count recorded. These are not bugs to fix — they are what B6 is.
+**ADR:** 0019
+
+### T-069 · B6 training and tuning · M13/M14 · deps: T-068
+Full hyperparameter search under the declared budget (the same trial count PACT will receive).
+**DoD:** Budget executed in full and recorded. Search space and algorithm documented. Results across R1–R5 × ≥5 seeds.
+**ADR:** 0019
+
+### T-070 · Pre-registration freeze · M16 · deps: T-069, T-064
+Complete the pre-registration checklist in `06-EXPERIMENT-PROTOCOL.md` Appendix.
+**DoD:** Every item checked. Committed and **tagged `benchmark-locked`**. Primary metric, splits, success threshold, seed count, tests, and correction method are now frozen.
+**ADR:** 0021
+
+**→ GATE G5 (CRITICAL)**
+
+---
+
+## Phase P6 — Pretraining
+
+### T-071 · Unlabelled corpus · M14 · deps: T-057
+Assemble ≥10⁵ parcel-seasons, fold-restricted, using input features only — no labels involved.
+**DoD:** Corpus size verified. Fold restriction tested. No label column reachable from the pretraining path.
+
+### T-072 · Structured masking (L6) · M14 · deps: T-071
+`random_token_mask` (60%), `date_block_mask` (25%, runs 1–3), `modality_mask` (15%), `spectral_group_mask` (20%), `compose_masks`.
+**DoD:** Each produces its target rate within tolerance (tested). Date-block masking produces contiguous runs, not scattered tokens.
+**ADR:** 0017
+
+### T-073 · Pretraining objectives · M14 · deps: T-072
+Masked reconstruction, cross-modal translation (SAR→optical and optical→SAR at co-observed τ), contrastive term between absolute and residual views.
+**DoD:** Each loss decreases on a fixture. Cross-modal translation predictions correlate with truth on held-out data.
+**ADR:** 0017
+
+### T-074 · Pretraining loop · M14 · deps: T-073
+`pretrain` with the documented schedule (AdamW, lr 1.5e-4, warmup 10, cosine, batch 256, 300 epochs, wd 0.05).
+**DoD:** Converges. Checkpoints resumable. Losses tracked in MLflow. Wall-clock recorded.
+
+### T-075 · Linear probe · M14 · deps: T-074
+`linear_probe` on a held-out validation fold.
+**DoD:** Compared against the from-scratch fine-tuned model. **Gate G6 criterion evaluated explicitly with numbers.** If it fails, the negative result is recorded and L6 is dropped.
+
+**→ GATE G6**
+
+---
+
+## Phase P7 — PACT training
+
+### T-076 · Embeddings · M13 · deps: T-060
+`ModalityProjection`, `ThermalTimeEncoding` (Fourier, F=32, continuous in τ), `QualityEmbedding`.
+**DoD:** Thermal-time encoding is a continuous function of τ — defined at arbitrary irregular times, verified by evaluating at non-grid values. Shapes correct.
+**ADR:** 0015
+
+### T-077 · Continuous-time attention bias (L1) · M13 · deps: T-076
+`ContinuousTimeBias` (2-layer MLP: Δτ → per-head scalar), `ModalityPairBias`.
+**DoD:** **Smooth and bounded over the full Δτ range** (tested — an exploding bias at large gaps is a real failure mode). Per-head outputs distinct.
+**ADR:** 0008
+
+### T-078 · Multi-scale attention (L2) · M13 · deps: T-077
+`MultiScaleAttention` — 6 heads in 4 groups (short/medium/long/global), windows in **GDD-equivalents**, availability mask applied.
+**DoD:** **Masked attention equals attention on truncated input** (tested — a missing mask silently attends to zeros). Window boundaries in GDD, not days.
+
+### T-079 · Encoder · M13 · deps: T-078
+`IntraModalBlock` (×2 per branch), `CrossModalBlock` (×6, joint sequence), `PACTEncoder`, modality dropout p=0.15.
+**DoD:** Forward pass correct for ragged bags. Parameter count ≈7.5M and **within ±15% of B6**. Pre-LN, dropout 0.1, stochastic depth 0.1 as specified.
+**ADR:** 0015, 0016
+
+### T-080 · Gated-attention MIL (L3) · M13 · deps: T-079
+`GatedAttentionMIL` returning bag embedding and instance attention.
+**DoD:** Attention sums to 1 over real instances only (padding excluded). **Non-uniform on a discriminative fixture** — collapse to uniform is a real failure mode and is tested for.
+**ADR:** 0009
+
+### T-081 · CORN ordinal head (L4) · M13 · deps: T-080
+`CORNHead` (K−1=4 conditional logits), plus `BinaryHead` for ablation A4.
+**DoD:** **Rank monotonicity holds by construction — verified as a property test over random inputs.** Binary head available and interchangeable via config.
+**ADR:** 0011
+
+### T-082 · Auxiliary heads · M13 · deps: T-081
+`InstanceHead`, `ForecastHead` (14-day), `ReconstructionHead`.
+**DoD:** Shapes correct. Each independently disableable via config for ablation.
+
+### T-083 · Loss composition · M14 · deps: T-082
+`corn_loss`, `focal_loss`, `consistency_loss`, `reconstruction_loss`, `cross_modal_translation_loss`, `attention_smoothness`, `attention_entropy`, `total_loss`.
+**DoD:** CORN minimized at the correct ordinal target. Focal reduces to CE at γ=0. Weights from config with the documented starting values. `total_loss` returns a per-term breakdown for logging.
+**ADR:** 0011
+
+### T-084 · Fine-tuning loop · M14 · deps: T-083, T-075
+`finetune`, `layerwise_lr_groups` (decay 0.75), EMA 0.999, early stop on val macro-F1 patience 15.
+**DoD:** **LR groups cover every parameter exactly once** (tested). A training step reduces the loss on a fixture. EMA weights used for evaluation, consistently across all models.
+
+### T-085 · Semi-supervised refinement · M14 · deps: T-084
+`mean_teacher_refine`, `generate_pseudolabels` with domain restriction.
+**DoD:** **Pseudo-labels confined to districts and seasons present in the train fold** — leakage test passes and fails on a violating fixture. Consistency weight ramped over 20 epochs.
+**ADR:** 0018
+
+### T-086 · PACT hyperparameter search · M14 · deps: T-085
+Search under the budget **identical to B6's** (same trial count, same algorithm, same search-space size).
+**DoD:** Budget recorded and equal to T-069's. Search on validation folds only — **no test-fold result observed.**
+**ADR:** 0019
+
+### T-087 · PACT validation evaluation · M15 · deps: T-086
+Evaluate across R1–R5 on **validation folds**, ≥5 seeds.
+**DoD:** Gate G7 evaluated explicitly with numbers. **Test folds remain unopened** — asserted by a check on the evaluation path.
+
+**→ GATE G7**
+
+---
+
+## Phase P8 — Ablations and audit
+
+### T-088 · Experiment runner · M16 · deps: T-087
+`run_experiment`, `run_matrix`, resumable and idempotent.
+**DoD:** Matrix enumeration matches the protocol exactly. Resumes correctly after interruption. `validate_matrix_complete` implemented.
+
+### T-089 · Leave-one-out ablations · M16 · deps: T-088
+A1–A11 per `06-EXPERIMENT-PROTOCOL.md`, ≥5 seeds each.
+**DoD:** All 11 complete. Each ablation is a config flag, not a code fork. Per-lever delta with CI.
+
+### T-090 · Additive ablation sequence · M16 · deps: T-089
+B6 → +L1 → +L2 → +L3 → +L4 → +L5 → +L6 → B9.
+**DoD:** Cumulative curve produced. `interaction_term` computed and **reported explicitly** — the gap between the sum of individual deltas and the total gap.
+
+### T-091 · Revisit decimation study · M16 · deps: T-088, T-024
+`decimate_observations`, `run_decimation_study`, `degradation_slope`. Both the observed-regime split and controlled decimation.
+**DoD:** Decimation reaches target densities (tested). Degradation curves for PACT and B6 with slope CIs. Observed-regime comparison controls for district and severity distribution.
+
+### T-092 · Shortcut baselines · M16 · deps: T-088
+SC1 weather-only, SC2 geography-only, SC3 date-only, SC4 metadata-only.
+**DoD:** All four evaluated across R1–R5 × ≥5 seeds. `audit_verdict` implemented and **failing on a constructed shortcut-dominant case**.
+**ADR:** 0027
+
+### T-093 · Attention diagnostics · M16 · deps: T-092
+`attention_diagnostics` — does attention concentrate in the epidemic τ-window and on red-edge / heterogeneity features?
+**DoD:** Reported with an explicit pass/fail reading, not as decoration. Concentration on metadata or early-season observations is flagged as shortcut evidence the metrics missed.
+**ADR:** 0027
+
+### T-094 · Stratified reporting · M16 · deps: T-092
+Results split by: matched vs relaxed negatives; high vs low prevalence; fallback-anchored vs cleanly-anchored parcels; per severity band.
+**DoD:** Every stratum reported. **Fallback-anchored parcels never pooled silently with cleanly-anchored ones.**
+
+**→ GATE G8 (CRITICAL)**
+
+---
+
+## Phase P9 — Statistics, inference, reporting
+
+### T-095 · Significance testing · M15 · deps: T-094
+Run every pre-registered test; apply Holm–Bonferroni across the ablation family.
+**DoD:** Correction applied across the whole pre-declared family. MDE reported alongside every test. **Non-significant results at low power labelled "underpowered", never "no difference".**
+**ADR:** 0021
+
+### T-096 · Calibration analysis · M15 · deps: T-095
+ECE, reliability diagrams, threshold sweeps for PACT and B6.
+**DoD:** Diagrams produced for both. Operating threshold selected on validation, with the sensitivity curve reported.
+
+### T-097 · Prediction and uncertainty · M17 · deps: T-095
+`predict_parcels`, `mc_dropout_uncertainty`, `ensemble_uncertainty`.
+**DoD:** Uncertainty produced for every parcel. Method documented and config-selectable.
+
+### T-098 · Risk map generation · M17 · deps: T-097
+`build_risk_map`, `reliability_mask`, GeoTIFF and GeoPackage export.
+**DoD:** **Export raises without uncertainty or reliability mask.** Reliability mask excludes fallback-anchored parcels and parcels with too few valid observations. CRS asserted on export.
+
+### T-099 · Tables · M18 · deps: T-095
+Every table function in `02-MODULES.md` M18, with LaTeX export.
+**DoD:** Every table generated from results files on disk. **No number transcribed by hand.** Significance table includes an MDE column.
+
+### T-100 · Figures · M18 · deps: T-099
+Decimation curves, reliability diagrams, confusion matrices, attention-vs-τ, lever contributions, example risk map.
+**DoD:** All generated from results files. Consistent style. Readable in greyscale.
+
+### T-101 · Provenance appendix · M18 · deps: T-099
+`provenance_appendix` — config hash, data hash, git commit, seeds for every run.
+**DoD:** All four identifiers present for every run in the results package.
+
+### T-102 · Reproduction script · M18 · deps: T-100, T-101
+`scripts/reproduce_all.sh`.
+**DoD:** **Runs end to end from a clean checkout.** Documented runtime and hardware requirements. Tested on a fresh environment.
+
+### T-103 · Limitations section · M18 · deps: T-094
+Written limitations covering: severity floor; stress non-specificity (§10.3 outcome); label granularity; revisit heterogeneity; fallback-anchored parcels; peer contamination during epidemics; met features being district-scale not parcel-scale; wheat mask error; and any case where PACT did not beat B6.
+**DoD:** Every item addressed with the actual measured evidence, not generic hedging.
+
+**→ GATE G9**
+
+---
+
+## Task dependency summary
+
+```
+P0: 001→002→003→004→005→006→007→008 ; 009 ; 010(blocking, parallel)
+P1: 011→012→013→(014)→015→016→017→018→020→021 ; 019 (parallel, must not be deferred)
+P2: 022→023→024 ; 023→025→(026)→027→028→029→030 ; 025→031→032→033→034
+    035→036,037 ; 034→038→039→040→041
+P3: 041→042→043→044→045→046→047→048→049 ; 048→050→051 ; 048→052
+P4: 020,045→053→054→055→056 ; 051,052→057→058→059,060
+P5: 060→061→062,063→064 ; 061→065→066→067→068→069→070
+P6: 057→071→072→073→074→075
+P7: 060→076→077→078→079→080→081→082→083→084→085→086→087
+P8: 087→088→089→090 ; 088,024→091 ; 088→092→093,094
+P9: 094→095→096,097→098 ; 095→099→100,101→102 ; 094→103
+```

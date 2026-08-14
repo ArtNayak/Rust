@@ -1,0 +1,9 @@
+data/
+outputs/
+scratch/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints
+*.tif
+*.parquet
+*.pt

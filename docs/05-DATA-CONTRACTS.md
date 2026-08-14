@@ -1,0 +1,350 @@
+# 05 — Data Contracts
+
+Every artifact crossing a module boundary has a contract. **Read the contract before reading or writing the artifact.** Validation is enforced in code (`featurestore/validate.py` and per-module validators), not by convention.
+
+**Universal rules**
+
+- Column names are `snake_case`. Units are in the name or the schema comment — always.
+- All geometries carry an explicit CRS. Storage CRS is **EPSG:4326**; analysis CRS is the appropriate UTM zone (**EPSG:32643** for Punjab/Haryana), recorded per file.
+- **NaN is permitted only where the contract says so, and always with a companion flag column.** Silent NaN is a defect (ADR-0028).
+- Dates are `date`; timestamps are timezone-aware UTC `datetime`.
+- Every table has a stable primary key. Duplicated keys raise.
+- Adding a column is a contract change: update this file in the same commit.
+
+---
+
+## C-01 — `SurveillanceRecord`
+
+Module M02. Format: GeoParquet. Path: `data/processed/groundtruth/surveillance_records.parquet`.
+
+| Column | Type | Null? | Description |
+|---|---|---|---|
+| `record_id` | str | no | **PK.** `{issue_id}_{seq}` |
+| `issue_id` | str | no | Newsletter issue identifier |
+| `source` | str | no | `iiwbr` \| `rusttracker` \| `kvk` \| `state_dept` |
+| `state` | str | no | |
+| `district` | str | no | Normalized district name |
+| `block` | str | yes | |
+| `village` | str | yes | |
+| `geometry` | Polygon | no | Survey unit boundary, EPSG:4326 |
+| `geocode_precision` | enum | no | `village` \| `block` \| `district` \| `state` |
+| `survey_date` | date | yes | As reported |
+| `valid_from` | date | no | Start of temporal validity window |
+| `valid_to` | date | no | End of temporal validity window |
+| `season` | int | no | Rabi season start year (2018-19 → `2018`) |
+| `rust_type` | enum | no | `yellow` \| `brown` \| `black` \| `mixed` \| `none` |
+| `severity_raw` | str | yes | Verbatim text from source |
+| `severity_level` | int | no | 0–4 per `SeverityLevel` |
+| `severity_confidence` | float | no | 0–1, from the parser |
+| `cobb_pct` | float | yes | Modified Cobb percentage where reported |
+| `host_response` | str | yes | R/MR/MS/S where reported |
+| `variety` | str | yes | |
+| `extraction_confidence` | float | no | 0–1, per-issue |
+| `needs_review` | bool | no | Routed to manual review |
+
+**Invariants.** `valid_from ≤ valid_to`. `severity_level == 0` iff `rust_type == 'none'`. Every `severity_raw` maps through `SEVERITY_VOCAB` or the record raises — **never defaults to 0**. `geocode_precision == 'district'` does not permit treating the centroid as a point observation.
+
+---
+
+## C-02 — `Bag`
+
+Module M02. Format: Parquet. Path: `data/processed/groundtruth/bags.parquet`.
+
+| Column | Type | Null? | Description |
+|---|---|---|---|
+| `bag_id` | str | no | **PK.** `{record_id}_{window_idx}` |
+| `record_id` | str | no | FK → C-01 |
+| `state`, `district` | str | no | Partition and blocking keys |
+| `season` | int | no | Blocking key |
+| `tau_start`, `tau_end` | float | no | Observation window in GDD |
+| `date_start`, `date_end` | date | no | Calendar equivalent, for inspection only |
+| `label_severity` | int | no | 0–4 |
+| `label_binary` | bool | no | `label_severity >= 3` (moderate+) |
+| `is_positive` | bool | no | |
+| `negative_pool` | enum | yes | `matched` \| `relaxed` \| null for positives |
+| `n_instances` | int | no | Parcels in the bag; ≥1 |
+| `parcel_ids` | list[str] | no | FK → C-06 |
+| `group_id` | str | no | **Grouping key — bags sharing this never split across folds** |
+| `prevalence_stratum` | enum | no | `high` \| `low` |
+| `has_fallback_anchor` | bool | no | Any instance used fallback phenology |
+
+**Invariants.** `n_instances == len(parcel_ids)`. No parcel appears in two bags with overlapping `[tau_start, tau_end]` for the same season. `label_binary == (label_severity >= 3)`. Every negative has a non-null `negative_pool`.
+
+---
+
+## C-03 — `NegativeMatchReport`
+
+Module M02. Format: JSON. Path: `outputs/reports/negative_matching.json`.
+
+Covariate balance between positive and negative pools for: sowing DOY (mean, sd, standardized mean difference), relative orbit distribution, pass direction distribution, district distribution, season distribution, observation-count distribution. Plus counts by pool and the strict-matching criteria actually achievable.
+
+**Invariant.** Standardized mean difference reported for every continuous covariate. A |SMD| > 0.25 on any covariate is flagged in the report, not hidden.
+
+---
+
+## C-04 — `SceneInventory`
+
+Module M03. Format: Parquet. Path: `data/raw/{sentinel1,sentinel2}/inventory.parquet`.
+
+| Column | Type | Null? | Description |
+|---|---|---|---|
+| `scene_id` | str | no | **PK.** Provider product identifier |
+| `platform` | str | no | `S1A` \| `S1C` \| `S1D` \| `S2A` \| `S2B` \| `S2C` |
+| `sensor` | enum | no | `sar` \| `optical` |
+| `acquisition_time` | datetime | no | UTC |
+| `relative_orbit` | int | no | **Never dropped — a stratification key (ADR-0012)** |
+| `pass_direction` | enum | yes | `asc` \| `desc`; SAR only |
+| `mode` | str | yes | `IW`; SAR only |
+| `polarizations` | list[str] | yes | `["VV","VH"]`; SAR only |
+| `tile_id` | str | yes | MGRS tile; optical only |
+| `cloud_cover_pct` | float | yes | Optical only |
+| `footprint` | Polygon | no | EPSG:4326 |
+| `constellation_regime` | str | no | `2sat_6day` \| `1sat_12day` \| `3sat_transition` \| `cd_6day` |
+| `download_status` | enum | no | `pending` \| `done` \| `quarantined` |
+| `checksum` | str | yes | Set once downloaded |
+| `quarantine_reason` | str | yes | Set iff quarantined |
+
+**Invariant.** `constellation_regime` derived from `acquisition_time` via `constellation_regime()`, never hand-set. `quarantine_reason` non-null iff `download_status == 'quarantined'`.
+
+---
+
+## C-05 — `ParcelObservation` (the central artifact)
+
+Module M08. Format: Hive-partitioned Parquet.
+Path: `data/featurestore/parcel_obs/state=<S>/district=<D>/season=<Y>/part-*.parquet`.
+
+### Keys and metadata
+
+| Column | Type | Null? | Description |
+|---|---|---|---|
+| `obs_id` | str | no | **PK.** `{parcel_id}_{modality}_{acquisition_time}` |
+| `parcel_id` | str | no | FK → C-06 |
+| `state`, `district`, `season` | str/str/int | no | Partition keys |
+| `modality` | enum | no | `sar` \| `opt` \| `met` |
+| `acquisition_time` | datetime | no | UTC |
+| `tau_gdd` | float | yes | Thermal time since sowing; null before anchoring |
+| `days_since_sowing` | int | yes | For inspection only — **never a model input** |
+| `quality_flag` | int | no | 0 clean, 1 partial, 2 fallback-anchored |
+| `is_available` | bool | no | **Always True in the store. Absence is absence of a row, not a row of nulls.** |
+
+### SAR features (14) — `modality == 'sar'`
+
+`gamma0_vv_db`, `gamma0_vh_db`, `vh_vv_ratio`, `rvi`, `dpsvi`, `gamma0_vv_std_db`, `gamma0_vh_std_db`, `gamma0_vv_p90_p10_db`, `local_incidence_angle_deg`, `pass_direction_code`, `relative_orbit`, `layover_shadow_frac`, `peer_resid_gamma0_vv_db`, `peer_resid_gamma0_vh_db`
+
+### Optical features (28) — `modality == 'opt'`
+
+Bands (10): `b02`, `b03`, `b04`, `b05`, `b06`, `b07`, `b08`, `b8a`, `b11`, `b12` — surface reflectance, scaled 0–1, float32
+Indices (10): `ndvi`, `evi2`, `cire`, `ndre1`, `ndre2`, `redsi`, `psri`, `ari`, `ndwi`, `ndmi`
+Heterogeneity (3): `ndvi_std`, `ndre_std`, `ndvi_p90_p10`
+Quality (2): `valid_pixel_frac`, `cloud_proximity_px`
+Residuals (3): `peer_resid_ndvi`, `peer_resid_ndre`, `self_resid_ndvi`
+
+### Meteorological features (9) — `modality == 'met'`
+
+`t_min_c`, `t_max_c`, `t_mean_c`, `rh_mean_pct`, `rh_max_pct`, `precip_mm`, `gdd_daily`, `conducive_hours`, `conducive_hours_cum`
+
+**Invariants.**
+- Column set is **frozen** in `featurestore/schema.py` and validated on every write.
+- A row exists only for a real acquisition. **No interpolated, composited, or gap-filled row ever enters this store** (ADR-0008).
+- NaN permitted only in: `tau_gdd` (pre-anchoring), residual columns (insufficient neighbours), `dpsvi`, and any index whose denominator was zero — each accompanied by `quality_flag > 0` or an explicit per-column flag.
+- `gamma0_*_db` within [−35, 5] dB, else raises.
+- Reflectance bands within [0, 1.6] (values above 1 occur for bright targets), else raises.
+- `valid_pixel_frac` within [0, 1].
+- Heterogeneity columns are **features**, never dropped as diagnostics.
+- Meteorological rows are **district-scale**, not parcel-scale — the same values repeat across parcels in a district. This must be stated in the paper.
+
+---
+
+## C-06 — `Parcel`
+
+Module M07. Format: GeoParquet. Path: `data/processed/parcels/parcels.parquet`.
+
+| Column | Type | Null? | Description |
+|---|---|---|---|
+| `parcel_id` | str | no | **PK.** |
+| `state`, `district`, `season` | str/str/int | no | |
+| `geometry` | Polygon | no | Post-erosion, EPSG:4326 |
+| `area_ha` | float | no | ≥ 0.2 |
+| `centroid_lon`, `centroid_lat` | float | no | EPSG:4326 |
+| `elevation_m`, `slope_deg` | float | no | From DEM |
+| `wheat_prob` | float | no | Mask classifier confidence, 0–1 |
+| `mask_fold_id` | int | no | **Which fold's classifier produced this** — leakage traceability |
+| `sowing_date_est` | date | yes | From M09 |
+| `sowing_uncertainty_days` | float | yes | |
+| `heading_date_est` | date | yes | |
+| `anchor_method` | enum | no | `optical_fit` \| `sar_fit` \| `district_modal` |
+| `anchor_quality` | int | no | 0 clean, 1 partial, 2 fallback |
+| `n_obs_sar`, `n_obs_opt` | int | no | Valid observation counts in the analysis window |
+
+**Invariants.** `area_ha >= 0.2`. Geometry valid and non-self-intersecting. `anchor_quality == 2` iff `anchor_method == 'district_modal'`. `mask_fold_id` present so any leakage can be traced after the fact.
+
+---
+
+## C-07 — `Fold`
+
+Module M12. Format: JSON. Path: `data/processed/splits/{regime}/fold_{k}.json`.
+
+```json
+{
+  "regime": "r4_spatiotemporal",
+  "fold_id": 0,
+  "seed": 42,
+  "train_bag_ids": ["..."],
+  "val_bag_ids":   ["..."],
+  "test_bag_ids":  ["..."],
+  "train_districts": ["..."], "test_districts": ["..."],
+  "train_seasons": [2018, 2019], "test_seasons": [2022],
+  "train_parcel_ids": ["..."],
+  "group_assignment": {"bag_id": "group_id"},
+  "created_at": "...", "config_hash": "...", "data_hash": "..."
+}
+```
+
+**Invariants.** Train / val / test bag sets are pairwise disjoint. No parcel appears in more than one of the three. No `group_id` spans two of the three. For R4: `train_districts ∩ test_districts == ∅` **and** `train_seasons ∩ test_seasons == ∅`. For R5: train and test regions fully disjoint. `train_parcel_ids` is present specifically so `references` and `parcels` can enforce the train mask.
+
+---
+
+## C-08 — `Neighbourhood`
+
+Module M10. Format: Parquet. Path: `data/processed/references/{regime}/fold_{k}/neighbourhoods.parquet`.
+
+| Column | Type | Description |
+|---|---|---|
+| `parcel_id` | str | **PK** (with `fold_id`) |
+| `fold_id` | int | |
+| `neighbour_ids` | list[str] | **All must be in `Fold.train_parcel_ids`** |
+| `n_neighbours` | int | ≤ k=30 |
+| `max_distance_km` | float | ≤ 10.0 |
+| `insufficient` | bool | True when `n_neighbours < k_min` |
+
+**Invariant — LEAKAGE CRITICAL.** `set(neighbour_ids) ⊆ set(Fold.train_parcel_ids)` for every row. Asserted in `tests/test_leakage.py`. This is the subtlest and most dangerous leak in the project.
+
+---
+
+## C-09 — `TokenSequence` (in-memory)
+
+Module M11. Not persisted.
+
+```python
+@dataclass
+class TokenSequence:
+    features:  Tensor  # [n_tokens, d_max]  — zero-padded across modalities
+    modality:  Tensor  # [n_tokens]         — Modality codes
+    tau:       Tensor  # [n_tokens]         — thermal time, float
+    quality:   Tensor  # [n_tokens]         — QualityFlag codes
+    available: Tensor  # [n_tokens]         — bool; False only for PADDING
+    parcel_id: str
+```
+
+**Invariants.** `n_tokens == number of real acquisitions` for this parcel — **no interpolation** (asserted in tests). `available` is False only for padding, never to mark a "missing observation" — missing observations are absent tokens, not present-but-flagged tokens. `tau` strictly increasing within a modality.
+
+---
+
+## C-10 — `BagBatch` (in-memory)
+
+Module M11. Not persisted.
+
+```python
+@dataclass
+class BagBatch:
+    features:      Tensor  # [B, I, T, d]
+    modality:      Tensor  # [B, I, T]
+    tau:           Tensor  # [B, I, T]
+    quality:       Tensor  # [B, I, T]
+    token_mask:    Tensor  # [B, I, T]  bool — real tokens
+    instance_mask: Tensor  # [B, I]     bool — real instances
+    label:         Tensor  # [B]        int 0–4
+    bag_id:        list[str]
+    parcel_ids:    list[list[str]]
+```
+
+**Invariant.** Every reduction over `I` or `T` must apply the corresponding mask. A mean over padded entries is a silent bug — tested by `test_masked_reductions`.
+
+---
+
+## C-11 — `RunResult`
+
+Modules M14/M16. Format: JSON. Path: `outputs/runs/{run_id}/result.json`.
+
+```json
+{
+  "run_id": "...", "model": "pact", "regime": "r4_spatiotemporal",
+  "fold_id": 0, "seed": 42, "ablation": null,
+  "metrics": {"balanced_accuracy": 0.0, "macro_f1": 0.0, "pr_auc": 0.0,
+              "roc_auc": 0.0, "mcc": 0.0, "ece": 0.0,
+              "recall_by_severity": {"0":0.0,"1":0.0,"2":0.0,"3":0.0,"4":0.0}},
+  "predictions_path": "...", "confusion": [[0]],
+  "n_train": 0, "n_val": 0, "n_test": 0,
+  "provenance": {"config_hash": "...", "data_hash": "...",
+                 "git_commit": "...", "seed": 42, "env_hash": "..."},
+  "wall_clock_s": 0, "param_count": 0
+}
+```
+
+**Invariants.** Every metric key must exist in `METRIC_REGISTRY`. `provenance` complete — all five fields. `predictions_path` points to a per-bag prediction file so paired tests can be run later without retraining.
+
+---
+
+## C-12 — `Predictions`
+
+Module M15/M16. Format: Parquet. Path: `outputs/runs/{run_id}/predictions.parquet`.
+
+| Column | Type | Description |
+|---|---|---|
+| `bag_id` | str | **PK** |
+| `y_true` | int | 0–4 |
+| `y_pred` | int | 0–4 |
+| `p_ge_1` … `p_ge_4` | float | CORN cumulative probabilities |
+| `p_binary` | float | `p_ge_3` |
+| `block_id` | str | **Spatial block — required for block-level paired bootstrap** |
+| `prevalence_stratum` | enum | `high` \| `low` |
+| `negative_pool` | enum | `matched` \| `relaxed` \| null |
+| `has_fallback_anchor` | bool | |
+
+**Invariant.** `block_id` present on every row — the paired bootstrap resamples blocks and has no bag-level fallback (ADR-0021).
+
+---
+
+## C-13 — `RiskMap`
+
+Module M17. Format: GeoPackage + GeoTIFF. Path: `outputs/riskmaps/{district}_{season}.gpkg`.
+
+| Column | Type | Description |
+|---|---|---|
+| `parcel_id` | str | **PK** |
+| `geometry` | Polygon | |
+| `p_moderate_plus` | float | Calibrated probability |
+| `severity_pred` | int | 0–4 |
+| `uncertainty` | float | MC-dropout or ensemble sd |
+| `reliable` | bool | False for fallback anchoring or too few observations |
+| `n_obs_sar`, `n_obs_opt` | int | |
+| `anchor_method` | enum | |
+
+**Invariant.** Export **raises** if `uncertainty` or `reliable` is absent. A risk map that does not say where it is unreliable is a liability, not a deliverable.
+
+---
+
+## C-14 — `StageManifest`
+
+Module M01. Format: JSON. Path: `data/<stage>/.manifest.json`.
+
+```json
+{"stage": "...", "input_hash": "...", "config_hash": "...",
+ "code_version": "...", "outputs": ["..."], "created_at": "...",
+ "n_records": 0, "n_quarantined": 0}
+```
+
+**Invariant.** A stage re-runs iff any of `input_hash`, `config_hash`, or `code_version` differs from the manifest.
+
+---
+
+## Contract change procedure
+
+1. Update the contract in this file.
+2. Update the schema constant in code.
+3. Update the validator.
+4. Update every affected test.
+5. Note the change in `PROGRESS.md`.
+6. If artifacts already exist under the old contract, they are **invalid** — regenerate or version them. Never mix contract versions in one store.
+
+All six steps in one commit.
