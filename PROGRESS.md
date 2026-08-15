@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-007 DONE — next unblocked task is T-008
+**Current task:** T-008 DONE — next unblocked task is T-009
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -41,7 +41,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-005 Types and exceptions | DONE | See Task log |
 | T-006 Caching and manifests | DONE | See Task log |
 | T-007 Test harness and fixtures | DONE | See Task log |
-| T-008 Import-rule enforcement | TODO | |
+| T-008 Import-rule enforcement | DONE | See Task log |
 | T-009 CDSE credentials | TODO | |
 | T-010 Mentor clarification | TODO | **BLOCKING** — Q1 |
 
@@ -513,6 +513,51 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Follow-ups filed:** none new — the DLL-order issue was fixed within this task (conftest.py is exactly the file that needed the fix), not deferred.
 
 - **Verification:** Universal checklist run in full. DoD confirmed item by item: `test_regeneration_is_deterministic` passes (content-level equality — GeoTIFF/GeoParquet embed creation timestamps in file metadata, so byte-identity was the wrong bar, noted in the plan); `test_fixtures_total_size_under_5mb` passes (133 KB actual, ≪ 5 MB); no test opens a network connection (grepped — none of `generate.py`/`conftest.py`/`test_fixtures.py` import `requests`/`urllib`/`pystac_client` or similar). **Falsifiability check performed as instructed:** temporarily made `generate_raster`'s RNG unseeded (`np.random.default_rng()` instead of `np.random.default_rng(FIXTURE_SEED)`) — `test_regeneration_is_deterministic` failed exactly as expected (two different rasters), the other 6 tests in `test_fixtures.py` still passed, then reverted, regenerated the committed fixtures, and reran the full suite clean. Full suite (`uv run pytest`): 49 passed (7 new + 42 from T-002–T-006). `ruff check` / `ruff format --check` / `mypy`: all clean (mypy scopes to `src/pact` per `pyproject.toml`, unchanged this task). No file created outside the declared structure (`tests/conftest.py`, `tests/fixtures/generate.py`, `tests/fixtures/*.tif`/`*.parquet` all listed in `01-ARCHITECTURE.md` §4's `tests/` tree; `tests/test_fixtures.py` is the one judgment-call placement, flagged in the plan and here). No TODOs, no commented-out code. Contracts C-06/C-05/C-02 honoured (column sets asserted exactly equal in `test_fixtures.py`, all three pass). No magic numbers beyond documented fixture constants (`FIXTURE_SEED = 42`, a named module constant with a docstring, not embedded). Seeding: `FIXTURE_SEED` used consistently; no unseeded randomness in committed output. Leakage checklist and scientific-integrity checklist: **not applicable** — T-007 is Phase 0.
+
+### T-008 — Import-rule enforcement
+**Status:** IN_PROGRESS
+**Started:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `tests/unit/test_import_rules.py` — location literally named by T-008's own description, no judgment call. AST-based (stdlib `ast`, no new dependency) checker over `src/pact/**/*.py`, scoped to **absolute** `pact.*` imports only — the established convention in every module written so far (T-003–T-007 all use `from pact.core.x import y`; grepped, zero relative imports anywhere in `src/`). Functions: `_imported_top_modules(py_file) -> set[str]` (top-level `pact.<module>` names a file imports); `_imports_of_module(pact_root, module) -> set[str]` (union across a module's files, self-import excluded). Rule tests, each asserting against the **real** `src/pact/` tree:
+    - `test_core_imports_nothing_from_project` — `_imports_of_module(.., "core") == set()`.
+    - `test_fold_agnostic_modules_do_not_import_fold_aware` — parametrized over M02–M08 (`groundtruth, acquisition, preprocess_sar, preprocess_optical, meteo, parcels, featurestore`), asserts none imports `{splits, datasets, training, experiments}`.
+    - `test_models_does_not_import_training`, `test_evaluation_does_not_import_models`.
+    - `test_src_never_imports_notebooks` — scans the whole `src/pact` tree for any import referencing `notebooks`.
+    - `test_checker_detects_violation_synthetic_fixture` — builds a tiny synthetic `pact_root` under `tmp_path` (a fold-agnostic-style module with a file containing `import pact.training`) and asserts `_imports_of_module` flags it. This is the DoD's "test fails when a deliberate violating import is introduced" made into a **permanent regression test of the checker itself**, not just a one-time manual falsifiability check on the currently-clean real tree — same principle ADR-0024 states for leakage guards ("a guard that never fails is not a guard"), applied here since ADR-0002's own Verification line makes the same claim about this exact test file.
+
+- **Files modified:** `PROGRESS.md` only.
+
+- **Public API added/changed:** none — this is a test-only task, no `src/pact` change.
+
+- **Contracts touched:** none.
+
+- **Tests to add:** as listed above (7 total: 4 real-tree rule checks — one parametrized over 7 modules counts as one test function — plus the synthetic self-test). No property/edge-case tests apply (this isn't a numerical transform).
+
+- **Risks / what could break:**
+  - **Scope: absolute imports only, no relative-import resolution.** Every module beyond `core` is currently an empty `__init__.py` (T-001), so there is no real relative-import usage to test against yet, and none exists in the codebase today. If a later task introduces `from . import x` inside a module, this checker won't see it. Flagged, not built for speculatively — matches the actual codebase convention (absolute imports throughout M01), and building relative-import AST resolution now would be untested, unused code. A later task that introduces relative imports should extend this checker in the same commit.
+  - `scripts/ contains no logic` (01-ARCHITECTURE.md §6) is **not** in T-008's own DoD's enumerated rule list ("core imports nothing; M02–M08 never import splits/datasets/training/experiments; models never imports training; evaluation never imports models; src never imports notebooks") — 5 items, all covered above. Not building a scripts-logic checker; out of scope for this task, and `scripts/` is currently empty anyway (T-001).
+  - Nested `models/pact/` (T-001's tree) is still under the top-level `models` module for rule purposes — `_own_module`/`_imports_of_module` key off the first path segment under `src/pact/`, so `models/pact/*.py` correctly counts as module `models`.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply (checked — no entry covers import-rule enforcement).
+
+**Actual**
+
+- **What was built:** `tests/unit/test_import_rules.py` — `_imported_top_modules`, `_imports_of_module` (AST-based, absolute `pact.*` imports), 12 tests: `test_core_imports_nothing_from_project`, `test_fold_agnostic_modules_do_not_import_fold_aware` (parametrized × 7), `test_models_does_not_import_training`, `test_evaluation_does_not_import_models`, `test_src_never_imports_notebooks`, `test_checker_detects_violation_synthetic_fixture`.
+
+- **Deviations from plan:** none — built exactly as planned.
+
+- **Decisions taken:** the two flagged in the plan (absolute-imports-only scope; `scripts/` no-logic rule out of T-008's enumerated DoD) held with no further judgment calls during implementation.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0002 already covers the dependency-direction design; this task implements its stated verification.
+
+- **Follow-ups filed:** none new.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: all 5 enumerated rules covered by a passing test against the real `src/pact/` tree (currently clean — only `core` has real content). **Falsifiability check performed as instructed, on real code (not just the synthetic self-test):** temporarily appended `import pact.training` to `src/pact/core/paths.py` — `test_core_imports_nothing_from_project` failed exactly as expected (`{'training'} == set()`), the other 11 tests in the file still passed, then reverted via `git checkout` and reran clean. The synthetic-fixture test (`test_checker_detects_violation_synthetic_fixture`) additionally makes this a permanent regression test of the checker mechanism itself, not a one-time manual check. Full suite (`uv run pytest`): 61 passed (12 new + 49 from T-002–T-007). `ruff check` / `ruff format --check` / `mypy`: all clean (mypy scopes to `src/pact`, unchanged this task). No file created outside the declared structure (`tests/unit/test_import_rules.py` is the exact path T-008's own description names). No TODOs, no commented-out code. No data contract touched. No magic numbers (module-name sets are named constants with source comments pointing at `01-ARCHITECTURE.md` §6), no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-008 is Phase 0.
 
 ### T-001 — Repository scaffolding
 **Status:** DONE
