@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-005 DONE — next unblocked task is T-006
+**Current task:** T-006 DONE — next unblocked task is T-007
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -39,7 +39,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-003 Config system | DONE | See Task log |
 | T-004 Paths, logging, seeds | DONE | See Task log |
 | T-005 Types and exceptions | DONE | See Task log |
-| T-006 Caching and manifests | TODO | |
+| T-006 Caching and manifests | DONE | See Task log |
 | T-007 Test harness and fixtures | TODO | |
 | T-008 Import-rule enforcement | TODO | |
 | T-009 CDSE credentials | TODO | |
@@ -395,6 +395,57 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Follow-ups filed:** none new.
 
 - **Verification:** Universal checklist run in full. DoD confirmed item by item: all 5 enums' `{name: value}` sets match `02-MODULES.md` exactly (`test_*_members`); `PactError` context readable back as attributes and shown in `str()` (`test_pact_error_carries_structured_context`). **Falsifiability check performed as instructed:** hardcoded `self.stage/record_id/reason_code = None` in `PactError.__init__` — `test_pact_error_carries_structured_context` failed exactly as expected, rest of the suite (5/6 in that file) still passed, then reverted and reran clean. Full suite (`uv run pytest`): 29 passed (12 new + 17 from T-002/T-003/T-004). `ruff check` / `ruff format --check` / `mypy`: all clean. No file created outside the declared structure (`types.py`, `exceptions.py` both listed under `core/` in `01-ARCHITECTURE.md` §4). No TODOs, no commented-out code. No data contract touched. No magic numbers, no unseeded randomness (none of this task's logic is stochastic). Leakage checklist and scientific-integrity checklist: **not applicable** — T-005 is Phase 0.
+
+---
+
+### T-006 — Caching and manifests
+**Status:** DONE
+**Started:** 2026-08-15   **Completed:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/core/manifest.py` — `hash_file(p) -> str` (SHA-256 hex of file contents, streamed); `hash_dataset(paths: list[Path]) -> str` (order-independent: per-file `"path:hash"` strings sorted before the final digest — 12-char hex, same convention as `config_hash`); `git_commit() -> str` (`git rev-parse --short HEAD`, subprocess; `"unknown"` if not in a repo or no commits, matching ADR-0028's fail-loud-but-not-here spirit — a missing git commit isn't a data-integrity failure); `provenance_record(cfg) -> dict` — the 5 fields C-11's `RunResult.provenance` invariant requires (`config_hash, data_hash, git_commit, seed, env_hash`) — `data_hash` = `hash_dataset` over every file currently under `get_paths(cfg).featurestore` (the dataset a run actually trains on); `env_hash` = `hash_file(uv.lock)` (every dependency pinned, ADR-0001 — the most complete, already-committed proxy for "environment").
+  - `src/pact/core/caching.py` — `stage_is_stale(stage, inputs, cfg) -> bool` and `write_stage_manifest(stage, inputs, outputs, cfg) -> None`, implementing C-14's `StageManifest` contract (`data/<stage>/.manifest.json`) and its invariant ("re-runs iff `input_hash`, `config_hash`, or `code_version` differs").
+  - `tests/unit/core/test_manifest.py`, `tests/unit/core/test_caching.py`.
+
+- **Files modified:** `PROGRESS.md` only.
+
+- **Public API added/changed:** `pact.core.manifest.{hash_file, hash_dataset, git_commit, provenance_record}`, `pact.core.caching.{stage_is_stale, write_stage_manifest}` — exactly as specified in `02-MODULES.md` M01.
+
+- **Contracts touched:** C-14 `StageManifest` (write path — `write_stage_manifest` is the only producer). C-11 `RunResult.provenance` is a *consumer* of `provenance_record`'s output shape, not written by this task (M14/M16, much later phase) — implementing `provenance_record` now only because M01 owns it; not fabricating C-11's other fields.
+
+- **Tests to add:**
+  - `hash_file` — same content → same hash; different content → different hash.
+  - `hash_dataset` — order-independence (`[a,b]` vs `[b,a]` → identical) — literal T-006 DoD; changes when any file's content changes (regression guard); empty list doesn't crash.
+  - `git_commit` — returns either a 7-char hex string or `"unknown"`, never raises (this repo has real commits, so exercises the real path).
+  - `provenance_record` — returns exactly the 5 keys C-11 requires; `seed` matches `cfg.seed`.
+  - `stage_is_stale` — no manifest yet → stale; unchanged inputs/config/code after a write → not stale (literal DoD: "not triggered when nothing changed"); input file content change → stale; config change → stale; code version change → stale (via monkeypatching `git_commit` to a different value, since this test can't create real commits).
+  - `write_stage_manifest` — written JSON has exactly C-14's key set.
+
+- **Risks / what could break:**
+  - **Judgment call — `n_records`/`n_quarantined` in `write_stage_manifest`.** C-14's schema shows these as integer fields, but M01's `write_stage_manifest(stage, inputs, outputs, cfg)` signature has no parameter to supply them — no task has landed yet that actually counts records. Writing a fabricated `0` would misreport an unknown count as "definitely none quarantined," which is exactly what ADR-0028 forbids ("never impute silently" — a false zero is still a fabrication). **Decision:** write `null` for both fields; the stage task that eventually knows real counts is responsible for updating them (not yet in scope for any landed task). Flagged, not escalated — reversible, infra-only, not a scientific-claim decision.
+  - **Judgment call — `provenance_record`'s `data_hash` scope.** The M01 signature takes only `cfg`, no file list, so "data hash" can't mean "this stage's inputs" the way `stage_is_stale`'s does. Chosen: hash of everything currently in the feature store (`get_paths(cfg).featurestore`) — the closest match to ADR-0023's "data hash... of input files" read as "the data a *run* (not a stage) consumes." At Phase 0 the feature store is empty, so this only returns a real hash starting once T-042+ lands; the function itself is correct now regardless.
+  - **Judgment call — `env_hash` definition.** No ADR pins this down beyond the phrase "environment hash." Chosen `hash_file(uv.lock)` over e.g. hashing `platform.platform()` + Python version, because `uv.lock` is the actual, already-committed, fully-pinned dependency graph (ADR-0001) — more complete and more useful to a reviewer than a platform string.
+  - `code_version` staleness test needs to simulate a code change without a real commit — will `monkeypatch.setattr("pact.core.caching.git_commit", ...)` rather than making throwaway commits in the test repo.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply (checked — no entry covers manifest field completeness or environment-hash definition).
+
+**Actual**
+
+- **What was built:** `src/pact/core/manifest.py` (`hash_file`, `hash_dataset`, `git_commit`, `provenance_record`), `src/pact/core/caching.py` (`stage_is_stale`, `write_stage_manifest`), both exactly matching M01's public API. `tests/unit/core/test_manifest.py` (7 tests), `tests/unit/core/test_caching.py` (6 tests).
+
+- **Deviations from plan:** none — built exactly as planned, including all three flagged judgment calls (`null` for unknown record counts, feature-store-scoped `data_hash`, `uv.lock`-based `env_hash`).
+
+- **Decisions taken:** the three judgment calls from the plan (record-count nulls, `data_hash` scope, `env_hash` definition) were implemented as planned — no further decisions arose during implementation.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0023/ADR-0026 already cover the provenance/caching design; this task implements it.
+
+- **Follow-ups filed:** none new.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: `hash_dataset` order-independent (`test_hash_dataset_order_independent`); `stage_is_stale` correctly stale on no-manifest, input change, config change, and code change (via `monkeypatch` on `git_commit` — no real second commit needed), and correctly *not* stale when nothing changed. **Falsifiability check performed as instructed:** un-sorted `hash_dataset`'s per-file list (removed the `sorted(...)` call) — `test_hash_dataset_order_independent` failed exactly as expected, the other 6 tests in that file still passed, then reverted and reran clean. Full suite (`uv run pytest`): 42 passed (13 new + 29 from T-002–T-005). `ruff check` / `ruff format --check` / `mypy`: all clean. No file created outside the declared structure (`manifest.py`, `caching.py` both listed under `core/` in `01-ARCHITECTURE.md` §4). No TODOs, no commented-out code. Contract C-14 honoured (`write_stage_manifest`'s JSON output has exactly C-14's key set, tested directly). No magic numbers, no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-006 is Phase 0.
 
 ---
 
