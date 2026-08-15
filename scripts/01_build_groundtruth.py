@@ -25,8 +25,13 @@ def main() -> None:
     manifest = collect_newsletters(cfg)
     logger.info("Collected %d newsletter issues.", len(manifest))
 
+    # coverage_report measures Wheat Crop Health Newsletter coverage
+    # specifically (Q3) — exclude supplementary sources added by hand
+    # (e.g. "mehtaensis", a different six-monthly series; see PROGRESS.md
+    # T-011 addendum) so they don't distort the season counts.
+    newsletter_rows = manifest[manifest["source"] != "mehtaensis"]
     report = coverage_report(
-        manifest,
+        newsletter_rows,
         season_start=cfg.data.seasons.start,
         season_end=cfg.data.seasons.end,
         min_fraction=cfg.data.min_coverage_fraction,

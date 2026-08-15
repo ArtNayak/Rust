@@ -230,6 +230,49 @@ def test_collect_newsletters_no_pdf_without_manifest_entry(
     assert len(pdf_files) == 3
 
 
+def test_collect_newsletters_carries_over_hand_added_files_not_rediscovered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression guard: a manually-added manifest row (e.g. the Mehtaensis
+    files added by hand in T-011) must survive a re-run even though
+    discover_issues never finds it — a prior version of collect_newsletters
+    overwrote the manifest with only this run's discoveries, stranding it.
+    """
+    dest_dir = tmp_path / "data" / "raw" / "groundtruth" / "newsletters"
+    dest_dir.mkdir(parents=True)
+    hand_added = dest_dir / "Mehtaensis-39-2-July-19.pdf"
+    hand_added.write_bytes(b"hand added pdf")
+    import hashlib
+
+    manifest_path = dest_dir / "manifest.csv"
+    pd.DataFrame(
+        [
+            {
+                "issue_id": "Mehtaensis-39-2-July-19.pdf",
+                "source": "mehtaensis",
+                "issue_date": "2019-07-01",
+                "volume": "39(2)",
+                "season": 2018,
+                "url": "user-provided",
+                "retrieved_url": "user-provided",
+                "retrieval_date": "2026-08-16",
+                "checksum_sha256": hashlib.sha256(b"hand added pdf").hexdigest(),
+                "local_path": str(hand_added),
+                "bytes": len(b"hand added pdf"),
+            }
+        ]
+    ).to_csv(manifest_path, index=False)
+
+    monkeypatch.setattr("pact.groundtruth.collect.discover_issues", lambda cfg: [])
+    cfg = OmegaConf.create({"paths": {"root": str(tmp_path)}})
+    manifest = collect_newsletters(cfg)
+
+    assert "Mehtaensis-39-2-July-19.pdf" in set(manifest["issue_id"])
+    pdf_files = sorted(p.name for p in dest_dir.glob("*.pdf"))
+    manifest_files = sorted(Path(p).name for p in manifest["local_path"])
+    assert pdf_files == manifest_files  # still holds with the carried-over row
+
+
 def test_collect_newsletters_skips_failed_downloads_without_raising(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

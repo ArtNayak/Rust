@@ -303,11 +303,16 @@ def download_issue(
 def collect_newsletters(cfg: DictConfig) -> pd.DataFrame:
     """Discover, download, and inventory every retrievable newsletter issue.
 
-    Writes/overwrites `data/raw/groundtruth/newsletters/manifest.csv`.
-    Idempotent re-runs (unchanged files are not re-downloaded). Individual
-    issue-download failures are logged and skipped, not raised — the DoD is
-    a best-effort, honestly-reported manifest, not an all-or-nothing batch
-    (ADR-0028).
+    Writes `data/raw/groundtruth/newsletters/manifest.csv`. Idempotent
+    re-runs (unchanged files are not re-downloaded). Individual issue-download
+    failures are logged and skipped, not raised — the DoD is a best-effort,
+    honestly-reported manifest, not an all-or-nothing batch (ADR-0028).
+
+    Any existing manifest row whose `local_path` file is still present but
+    wasn't rediscovered this run (e.g. added by hand — see T-011's Mehtaensis
+    addendum in PROGRESS.md — or from a source page that was briefly
+    unreachable) is carried over rather than dropped: this function must
+    never silently strand a PDF without a manifest row.
 
     Args:
         cfg: Composed config with `paths.root` and `data.newsletter_sources`
@@ -331,6 +336,11 @@ def collect_newsletters(cfg: DictConfig) -> pd.DataFrame:
             logger.warning("Skipping newsletter issue: %s", e)
 
     manifest = pd.DataFrame(rows, columns=_MANIFEST_COLUMNS)
+    if existing is not None and not existing.empty:
+        still_on_disk = existing[existing["local_path"].apply(lambda p: Path(p).exists())]
+        carried_over = still_on_disk[~still_on_disk["issue_id"].isin(manifest["issue_id"])]
+        if not carried_over.empty:
+            manifest = pd.concat([manifest, carried_over], ignore_index=True)
     manifest = manifest.sort_values("issue_date", na_position="last").reset_index(drop=True)
     dest_dir.mkdir(parents=True, exist_ok=True)
     manifest.to_csv(manifest_path, index=False)

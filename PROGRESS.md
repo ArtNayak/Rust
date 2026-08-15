@@ -786,6 +786,25 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 - **Post-DONE addendum (2026-08-16):** operator hand-supplied `Mehtaensis-39-2-July-19.pdf` — a real, verified ICAR-IIWBR document (Regional Station, Flowerdale, Shimla), confirmed genuine by cross-checking its ResearchGate listing before accepting it. **Different publication series from the Wheat Crop Health Newsletter** collected above: six-monthly retrospective (not monthly in-season), season-end summary prose rather than dated monthly survey entries. Added to `data/raw/groundtruth/newsletters/` with a manifest row (`source: mehtaensis`, real SHA-256 checksum, `season: 2018` — **hand-assigned from the document's own stated "crop year 2018-19", not run through `parse_issue_metadata`'s July-publication-date convention**, which would have wrongly inferred season 2019). Deliberately **not** counted in `coverage_report`'s per-season numbers above — those measure Wheat Crop Health Newsletter coverage specifically, and mixing series would misrepresent that metric. Manifest invariant re-verified: 28 PDFs on disk == 28 manifest rows. Contains real, usable northern-India rust incidence for season 2018-19 (small yellow-rust patches: Roopnagar & Pathankot, Punjab; 40S severity at Sudhelgarh/RS Pura/Jangi Chowk, Kathua, J&K; 60–80S at Nangal Chowk, HP) — narrative form, for T-012 (or a follow-up task) to decide how/whether to extract structurally; not retrofitted into C-01 here. **Falsifiability check performed as instructed:** temporarily inserted an extra PDF write with no corresponding manifest row in `download_issue` — `test_collect_newsletters_no_pdf_without_manifest_entry` failed exactly as expected (caught the planted violation), the other 18 new tests still passed, then reverted and reran clean. Full suite (`uv run pytest`): **84 passed** (19 new + 65 from T-002–T-010). `ruff check` / `ruff format --check` / `mypy` (`src/pact`, 30 files): all clean. No file created outside the declared structure (amendment made before creation, matching T-002's precedent). No TODOs, no commented-out code. No data contract touched (confirmed — raw-stage manifest, scoped like raw S1/S2 downloads). No magic numbers (season-boundary month=7 and the two regex constants are documented inline, not tunables; genuine tunables — source URLs, season range, coverage threshold — are in `configs/data/groundtruth.yaml`). No unseeded randomness (nothing stochastic in this task). Leakage checklist and scientific-integrity checklist: **not applicable** — T-011 is Phase 1 ingestion, not one of the leakage-relevant phases (3–9) or scientific-integrity phases (5–9) per `WORKFLOW.md` Step 5.
 
+- **Post-DONE addendum #2 (2026-08-16):** operator hand-supplied 16 further real PDFs (verified by content, not just filename — 7 of them read via `pdftotext` this session since their content wasn't pasted, confirming volume/issue/month on every cover page before trusting them; two, `Mehtaensis-41-2-July-21.pdf` and a file misleadingly named "...Jan20223.pdf", would have been mis-dated or mis-identified from filename alone without that check — it's Vol 27(3), January 2022, not "2023"). 10 were genuinely new issues (6 Wheat Crop Health Newsletter — Nov19, Jan20, Nov20, Dec20, Jan22, Feb22, Dec22, Feb23 — plus `Mehtaensis-40-2` and `-41-2`, both season-hand-assigned from their own stated crop year, same reasoning as addendum #1); 6 were duplicates of issues already in the manifest (skipped by issue-date dedup via a one-off script reusing `parse_issue_metadata`/`hash_file` — manual-source ingestion, not new pipeline code). Manifest re-verified: **38 PDFs on disk == 38 manifest rows.**
+
+  **Bug found and fixed in the same pass:** `collect_newsletters` overwrote `manifest.csv` from `discover_issues`'s results alone every run — a future re-run of `scripts/01_build_groundtruth.py` would have silently stranded every hand-added row (Mehtaensis, these 10) while their PDFs stayed on disk, violating this task's own "no PDF without a manifest entry" invariant the moment anyone re-ran the collector. Fixed: `collect_newsletters` now carries over any existing manifest row whose file is still on disk but wasn't rediscovered this run. New regression test (`test_collect_newsletters_carries_over_hand_added_files_not_rediscovered`) added and falsifiability-checked (temporarily reverted the fix — test failed exactly as expected, reverted back, reran clean). Also found and fixed: `coverage_report` counts every row in whatever manifest slice it's given, so feeding it the full manifest silently folded Mehtaensis into the Wheat Crop Health Newsletter season counts — `scripts/01_build_groundtruth.py` now filters to `source != "mehtaensis"` before calling it, with a comment explaining why.
+
+  **Real, corrected coverage result:**
+
+  | Season | Issues | Coverage | Drop? |
+  |---|---|---|---|
+  | 2018-19 | 0 | 0% | **yes** (Mehtaensis-39-2 exists for this season but isn't a Newsletter issue, correctly excluded from this count) |
+  | 2019-20 | 5 | 100% | no |
+  | 2020-21 | 5 | 100% | no |
+  | 2021-22 | 4 | 80% | no |
+  | 2022-23 | 3 | 60% | no |
+  | 2023-24 | 5 | 100% | no |
+  | 2024-25 | 5 | 100% | no |
+  | 2025-26 | 4 | 80% | no |
+
+  **Only season 2018-19 remains dropped** — down from 5 dropped seasons in the original automated-only run. Full suite re-verified: **85 passed.** `ruff`/`mypy` clean.
+
 ---
 
 ## Blocked
@@ -814,7 +833,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 | Question | Default taken | Date | Reversible? | Notes |
 |---|---|---|---|---|
-| Q3 — Which Rabi seasons? | Target 2018-19 → 2025-26; drop any season below 50% newsletter coverage, record the drop. | 2026-08-16 | Yes — re-run T-011 if more of the older archive ever surfaces | T-011: real coverage found only for 2023-24 → 2025-26 (seasons 2018-19 → 2022-23 dropped, 0-40% coverage each). See T-011 Task log. |
+| Q3 — Which Rabi seasons? | Target 2018-19 → 2025-26; drop any season below 50% newsletter coverage, record the drop. | 2026-08-16 | Yes — re-run T-011 if more of the older archive ever surfaces | T-011: after operator-supplied PDFs (addenda #1/#2), only season 2018-19 remains dropped (0% coverage, exhaustively checked); 2019-20 → 2025-26 all pass. See T-011 Task log. |
 
 ---
 
