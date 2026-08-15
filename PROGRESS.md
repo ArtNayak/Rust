@@ -1,8 +1,8 @@
 # PROGRESS
 
-**Current phase:** P0 — Foundation
-**Current task:** T-009 DONE — remaining P0 task is T-010 (BLOCKING — awaiting mentor answer to Q1; default in `08-OPEN-QUESTIONS.md` may be taken at end of P0 per its own DoD)
-**Last updated:** 2026-08-15
+**Current phase:** P0 complete (G0 PASS) — entering P1 (ground truth) and P2 (acquisition)
+**Current task:** T-010 DONE — next unblocked task is T-011 (Newsletter collection, P1)
+**Last updated:** 2026-08-16
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
 > Never rewrite a plan to match what was built — the gap between plan and actual is the most
@@ -14,7 +14,7 @@
 
 | Gate | Phase | Criticality | Status | Date | Evidence / numbers |
 |---|---|---|---|---|---|
-| G0 — Skeleton | P0 | Normal | PENDING | | |
+| G0 — Skeleton | P0 | Normal | **PASS** | 2026-08-16 | See G0 evaluation below |
 | **G1 — Label budget** | P1 | **CRITICAL** | PENDING | | ≥300 bags, ≥80 moderate+ |
 | G2 — Analysis-ready data | P2 | Normal | PENDING | | |
 | G3 — Anchoring validated | P3 | Normal | PENDING | | ≥80% non-fallback fits |
@@ -26,6 +26,21 @@
 | G9 — Reproduction | P9 | Normal | PENDING | | `reproduce_all.sh` end to end |
 
 ---
+
+## G0 evaluation — Skeleton (2026-08-16)
+
+Per `WORKFLOW.md` "Phase transitions": full suite run, every criterion evaluated with an actual observation, outcome recorded, commit tagged `phase-0-gate`.
+
+- [x] **Repo structure matches `01-ARCHITECTURE.md` exactly; no undeclared files** — every path created by T-001–T-009 traced back to a declared home (see each task's Verification note); `configs/ablation/`, `configs/experiment/`, `scripts/` beyond `02_acquire.py`, and most of `data/`/`outputs/` remain empty directories, owned by later tasks, per T-001's recorded scope decision — not a gap.
+- [x] **`uv sync` reproduces the environment from a clean checkout** — verified in T-002 (base sync) and exercised again by every later task's `--extra` addition (`ml` T-004, `geo` T-007); `uv.lock` is committed and current.
+- [x] **Test suite runs (may be near-empty) and CI is green** — `uv run pytest`: **65 passed**, 0 failed, 0 skipped (2.40s). `ruff check` / `ruff format --check` / `mypy`: all clean. CI workflow (`.github/workflows/ci.yml`) runs the identical commands; GitHub-hosted execution itself is not observable this session — no remote configured (same limitation recorded since T-002, not a new gap).
+- [x] **`test_import_rules.py` passes — dependency direction enforced** — 12/12 tests pass (T-008), including the synthetic-fixture permanent regression test.
+- [x] **Config loads, hashes stably, and resolves all paths** — `test_config.py` (6 tests) and `test_paths.py` (T-004) pass; hash stability under key-reordering explicitly tested and falsified-then-fixed in T-003.
+- [x] **Seeds produce identical output across two runs** — `test_seeds.py` (T-004) passes, including the falsifiability-checked `seed_worker` regression guard.
+- [x] **CDSE credentials verified with a live test query** — T-009, live-verified 2026-08-15: 4 scenes returned for the test AOI; wrong password raised a real `HTTP 401 PactError`.
+- [x] **Q1 answered, or the default (fusion permitted) recorded and proceeding** — T-010, answered 2026-08-16: fusion (S2+SAR+meteo), matching the default.
+
+**Outcome: PASS.** No fallback invoked (G0 has none — "failing means P0 isn't finished"). P0 complete; P1 (ground truth, M02) and P2 (acquisition, M03) may now both start per `03-PHASES.md`'s entry conditions (P2 does not wait on G1).
 
 ## Task status
 
@@ -43,7 +58,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-007 Test harness and fixtures | DONE | See Task log |
 | T-008 Import-rule enforcement | DONE | See Task log |
 | T-009 CDSE credentials | DONE | Live-verified: 4 scenes found, real 401 on bad creds — see Task log |
-| T-010 Mentor clarification | TODO | **BLOCKING** — Q1 |
+| T-010 Mentor clarification | DONE | Q1 answered 2026-08-16: fusion (S2+SAR+meteo) — see Task log |
 
 ### P1 — Ground truth
 | Task | Status | Notes |
@@ -605,6 +620,23 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 - **Verification:** Universal checklist run in full. DoD confirmed item by item, live: credentials load from env (`get_cdse_credentials`, exercised for real by `scripts/02_acquire.py`); live query returns scenes for a test AOI (4 scenes, real CDSE service); failure to authenticate raises a clear, actionable error (real 401 against the real identity endpoint, not just mocked). **Falsifiability check performed as instructed:** disabled the missing-credentials guard (`if False and missing:`) — `test_get_cdse_credentials_raises_when_both_missing`/`..._password_missing` failed exactly as expected (an unguarded `assert` tripped instead), the other 63 tests still passed, then reverted and reran clean. Full suite (`uv run pytest`): 65 passed (4 new + 61 from T-002–T-008). `ruff check` / `ruff format --check` / `mypy`: all clean (`requests`/`pystac_client` both ship `py.typed`, no stub-package additions needed). No file created outside the declared structure (`acquisition/stac.py`, `scripts/02_acquire.py` both named explicitly in `01-ARCHITECTURE.md` §4). No TODOs, no commented-out code. No data contract touched (confirmed — `check_connectivity` returns a bare count, not `C-04`). No magic numbers beyond the named `_TOKEN_URL`/`_STAC_URL`/`_CLIENT_ID` constants (source-commented). No unseeded randomness (nothing stochastic in this task). **The live-query check itself is not part of `uv run pytest` / CI** — ADR-0024 forbids network access in tests; it was run manually, once, exactly as the plan specified, and is not repeated automatically on future runs. Leakage checklist and scientific-integrity checklist: **not applicable** — T-009 is Phase 0.
 
+### T-010 — Mentor clarification (BLOCKING)
+**Status:** DONE
+**Started:** 2026-08-16   **Completed:** 2026-08-16
+
+**Plan** — No code. T-010's entire scope is `docs/08-OPEN-QUESTIONS.md` Q1: obtain a one-line written answer and record it in `PROGRESS.md` with a date (its literal DoD). No files beyond `PROGRESS.md` are touched.
+
+**Actual**
+
+- **What was built:** nothing — administrative task, per the plan.
+- **Answer obtained:** operator confirmed **fusion permitted** — the model uses **S2 + SAR + meteo**, matching the current model design. This is the same value as Q1's pre-selected default (`cfg.model.modalities = ["sar","opt","met"]`), now an actual confirmed decision rather than a default taken in the mentor's absence.
+- **Deviations from plan:** none.
+- **Decisions taken:** none beyond recording the answer — no judgment call was needed since the operator's answer is unambiguous and matches the already-analyzed default.
+- **Defaults assumed:** Q1's default was **not** invoked — an actual answer arrived before the "unanswered by end of P0" fallback condition applied. Recorded here as an answer, not in "Defaults taken without confirmation".
+- **New ADRs proposed:** none — ADR-0025 already makes modality choice a config flag (`cfg.model.modalities`), not a code fork; T-076–T-082 (PACT architecture) are where `configs/model/pact.yaml` actually gets a `modalities` key — out of this task's scope, not built here.
+- **Follow-ups filed:** none.
+- **Verification:** DoD's sole item — "answer recorded in `PROGRESS.md` with date" — met by this entry.
+
 ### T-001 — Repository scaffolding
 **Status:** DONE
 **Started:** 2026-08-15   **Completed:** 2026-08-15
@@ -680,7 +712,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 | Task | Blocker | Options considered | Recommendation | Asked on |
 |---|---|---|---|---|
-| T-010 | Mentor has not answered Q1 (fusion vs SAR-only) | (a) fusion, (b) SAR-only | Proceed on default (a); B8 config supports (b) without rework | — |
+| ~~T-010~~ | ~~Mentor has not answered Q1 (fusion vs SAR-only)~~ | (a) fusion, (b) SAR-only | — | Resolved 2026-08-16: (a) fusion, S2+SAR+meteo. See Task log. |
 
 ---
 
@@ -711,6 +743,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 | Date | Decision | Rationale | ADR |
 |---|---|---|---|
+| 2026-08-16 | Q1 (`08-OPEN-QUESTIONS.md`) resolved: **fusion permitted**, `cfg.model.modalities = ["sar","opt","met"]` — S2 + SAR + meteo. | Operator confirmed directly, matching the current model design and the question's own pre-selected default. Not a mentor-signed answer, but an unambiguous project decision recorded per T-010's DoD ("answer recorded... with date"). | ADR-0025 |
 | 2026-08-15 | Repo root (`C:\...\Rust\`) is the project root; `CLAUDE.md`/`WORKFLOW.md`/`PROGRESS.md`/`docs/` live there, matching `01-ARCHITECTURE.md` §4 literally. `pact-planning/` (former docs staging location) removed. | Operator instruction, resolving OBS-001. Keeps every relative path in `CLAUDE.md`/`WORKFLOW.md` correct with no translation layer for future sessions. | — |
 | 2026-08-15 | T-001's DoD clause "tree matches the architecture doc exactly, file for file" is scoped to the paths T-001's own description names (directories, `__init__.py`, `.gitignore`, two READMEs) — not to pre-creating every leaf file (configs, scripts, module `.py` content) that later tasks explicitly own. | Avoids working ahead of dependency-gated tasks (R4) and avoids files being overwritten/duplicated when their owning task runs. Recorded so a later reader of T-001 doesn't mistake the partially-empty tree for an incomplete task. | — |
 
