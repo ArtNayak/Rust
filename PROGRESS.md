@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-006 DONE — next unblocked task is T-007
+**Current task:** T-007 DONE — next unblocked task is T-008
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -40,7 +40,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-004 Paths, logging, seeds | DONE | See Task log |
 | T-005 Types and exceptions | DONE | See Task log |
 | T-006 Caching and manifests | DONE | See Task log |
-| T-007 Test harness and fixtures | TODO | |
+| T-007 Test harness and fixtures | DONE | See Task log |
 | T-008 Import-rule enforcement | TODO | |
 | T-009 CDSE credentials | TODO | |
 | T-010 Mentor clarification | TODO | **BLOCKING** — Q1 |
@@ -448,6 +448,71 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Verification:** Universal checklist run in full. DoD confirmed item by item: `hash_dataset` order-independent (`test_hash_dataset_order_independent`); `stage_is_stale` correctly stale on no-manifest, input change, config change, and code change (via `monkeypatch` on `git_commit` — no real second commit needed), and correctly *not* stale when nothing changed. **Falsifiability check performed as instructed:** un-sorted `hash_dataset`'s per-file list (removed the `sorted(...)` call) — `test_hash_dataset_order_independent` failed exactly as expected, the other 6 tests in that file still passed, then reverted and reran clean. Full suite (`uv run pytest`): 42 passed (13 new + 29 from T-002–T-005). `ruff check` / `ruff format --check` / `mypy`: all clean. No file created outside the declared structure (`manifest.py`, `caching.py` both listed under `core/` in `01-ARCHITECTURE.md` §4). No TODOs, no commented-out code. Contract C-14 honoured (`write_stage_manifest`'s JSON output has exactly C-14's key set, tested directly). No magic numbers, no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-006 is Phase 0.
 
 ---
+
+### T-007 — Test harness and fixture generator
+**Status:** IN_PROGRESS
+**Started:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `tests/fixtures/generate.py` — one function per artifact type, each seeded from a single `FIXTURE_SEED = 42` module constant, each writing a committed file under `tests/fixtures/`:
+    - `generate_raster()` → `sample_scene.tif` — small (32×32 px) 2-band float32 GeoTIFF (`vv_db`, `vh_db`), EPSG:32643, values in the plausible gamma0 range [-25, -5] dB. No contract governs raw scene rasters (C-05 is the *processed* feature store, not raw imagery), so this is a generic small chip, not a claimed contract fixture — noted in Risks.
+    - `generate_parcels()` → `sample_parcels.parquet` — GeoParquet, ~5 rows, columns exactly per C-06 `Parcel`.
+    - `generate_parcel_observations()` → `sample_parcel_obs.parquet` — Parquet, rows spanning all three modalities for the sample parcels, columns exactly per C-05 `ParcelObservation` (keys/metadata + the modality-specific feature blocks; a row's other-modality columns are null, consistent with `is_available` semantics).
+    - `generate_bags()` → `sample_bags.parquet` — Parquet, ~3 rows referencing `sample_parcels.parquet`'s `parcel_id`s, columns exactly per C-02 `Bag`.
+    - `main()` — regenerates all four, callable via `uv run python tests/fixtures/generate.py`.
+  - `tests/conftest.py` — session-scoped pytest fixtures exposing paths to the four committed files (`fixture_dir`, `sample_raster_path`, `sample_parcels_path`, `sample_parcel_obs_path`, `sample_bags_path`) plus thin loaded-object fixtures (`sample_parcels`, `sample_parcel_obs`, `sample_bags` via `geopandas`/`pandas.read_parquet`) — the minimum a downstream test actually needs, not a generic fixture-loading framework.
+  - `tests/test_fixtures.py` — cross-cutting test file at `tests/` root, same level as the already-declared `tests/test_leakage.py`/`tests/test_reproducibility.py` (`07-CONVENTIONS.md` §7), since `generate.py` isn't `src/` code and has no `tests/unit/` mirror target. Judgment call, flagged in Risks.
+  - `tests/fixtures/*.tif`, `*.parquet` — the committed fixture outputs themselves (declared in `01-ARCHITECTURE.md` §4 as `tests/fixtures/*.parquet / *.tif / *.geojson`).
+
+- **Files modified:**
+  - `pyproject.toml` — none (the `geo` extra — rasterio, geopandas — already declared by T-002/ADR-0001; `generate.py` uses it, doesn't add to it).
+  - `.github/workflows/ci.yml` — sync step gains `--extra geo`, alongside the existing `--extra dev --extra ml` (T-004). Required because `generate.py`/`conftest.py` import `rasterio`/`geopandas`, and the regeneration-determinism test (below) actually calls `generate.py`. Verified locally: `uv sync --extra dev --extra ml --extra geo` resolves and installs cleanly (rasterio 1.4.4, geopandas 0.14.4, pyroSAR/sarsen come along as part of the same declared `geo` group but are unused by this task).
+  - `PROGRESS.md` — this entry.
+
+- **Public API added/changed:** none in `src/pact` — this task is entirely `tests/` infrastructure. No M01 signature involved.
+
+- **Contracts touched:** C-06 `Parcel`, C-05 `ParcelObservation`, C-02 `Bag` — read-direction only (fixtures conform to these schemas so later contract-validation tests have something real to check against; T-007 itself does not implement the validators, that's `featurestore/validate.py`, later tasks).
+
+- **Tests to add** (in `tests/test_fixtures.py`):
+  - `test_regeneration_is_deterministic` — call each `generate_*` function twice into two temp dirs, assert the *content* is identical (DataFrame/array equality, not raw bytes — GeoTIFF/GeoParquet embed a creation timestamp in file metadata even with identical seeds, so byte-identity is the wrong bar; see Risks). This is the literal DoD claim.
+  - `test_fixtures_total_size_under_5mb` — sum of committed `tests/fixtures/*` file sizes < 5 MB. Literal DoD claim.
+  - `test_parcels_match_contract_columns` — `sample_parcels.parquet` column set == C-06's declared columns exactly.
+  - `test_parcel_obs_match_contract_columns` — same for C-05.
+  - `test_bags_match_contract_columns` — same for C-02, plus `n_instances == len(parcel_ids)` (C-02 invariant) and `label_binary == (label_severity >= 3)`.
+  - `test_bags_reference_real_parcels` — every `parcel_id` in `sample_bags.parquet` exists in `sample_parcels.parquet` (referential sanity, since bags are generated from parcels).
+  - `test_raster_is_readable_small` — `sample_scene.tif` opens with `rasterio`, has 2 bands, and its file size is small (edge/shape check).
+
+- **Risks / what could break:**
+  - **No contract governs raw rasters.** C-01–C-14 cover processed/feature-store artifacts, not raw scene imagery. `sample_scene.tif` is therefore a generic small chip (2-band gamma0-like), not validated against any contract — flagged so a later SAR/optical task doesn't assume it's contract-conformant; those tasks will add their own fixtures if the raw format needs to be sensor-specific.
+  - **`tests/test_fixtures.py` location is a judgment call**, not literally named in `01-ARCHITECTURE.md` (which only shows `generate.py` and the fixture data files under `tests/fixtures/`, not a test-of-the-generator file). Placed at `tests/` root by analogy with the two other cross-cutting root-level test files already declared there. Reversible, not a scientific-claim decision.
+  - **CI extras growth.** Adding `--extra geo` to CI brings in pyroSAR/sarsen (unused by this task) because uv syncs whole declared groups, not individual packages — already the case for `ml` bringing in scikit-learn/xgboost/optuna unused by T-004. Consistent with existing precedent, not a new pattern.
+  - **`ParcelObservation`'s per-row modality-null convention** is not spelled out verbatim in C-05's invariants beyond "column set is frozen" — inferred from `modality` being a single-value-per-row enum column sitting alongside all three modalities' feature blocks in one table. Flagged as a judgment call; the real validator (T-045) is the authority once it lands.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply (checked — no entry covers fixture content or format).
+
+**Actual**
+
+- **What was built:** `tests/fixtures/generate.py` (`generate_raster`, `generate_parcels`, `generate_parcel_observations`, `generate_bags`, `main`), `tests/fixtures/__init__.py`, `tests/fixtures/{sample_scene.tif, sample_parcels.parquet, sample_parcel_obs.parquet, sample_bags.parquet}` (133 KB total), `tests/conftest.py` (path + loaded-object fixtures), `tests/test_fixtures.py` (7 tests). `.github/workflows/ci.yml` amended to sync `--extra geo` alongside `--extra dev --extra ml`, and its pytest step simplified to a plain `uv run pytest` now that the Phase-0 "may be near-empty" carve-out no longer applies.
+
+- **Deviations from plan:**
+  1. **Environment bug found and fixed, not anticipated in the plan:** on Windows, importing `rasterio`/`geopandas` (GDAL-backed) before `torch` in the same process causes `torch`'s later import to fail with `OSError: [WinError 1114] DLL initialization routine failed` — a known Windows DLL-load-order conflict between GDAL's bundled libs and torch's bundled MKL/OpenMP runtime. Since `conftest.py` collects first every session and pulls in `geopandas`, it was silently poisoning every later `import torch` in `test_seeds.py` (T-004). Fixed by importing `torch` first in `conftest.py` (`# isort:skip` to keep it literally first, `# noqa: F401` since it's unused directly) — a one-line, well-understood fix, not a structural change. Verified: full suite failed with the DLL error before the fix, passed after.
+  2. **Second environment bug found and fixed:** the root `.gitignore`'s blanket `*.tif`/`*.parquet` patterns (from T-001, meant for `data/`/`outputs/`) also silently excluded `tests/fixtures/*.tif`/`*.parquet` from `git add` — the same class of bug as T-003's OBS with `configs/data/`. `01-ARCHITECTURE.md` §4 explicitly declares these as committed. Fixed by adding `!/tests/fixtures/*.{tif,parquet,geojson}` negation exceptions. Caught by `git status --short` showing the fixture files missing after `git add`, not by any test — recorded as a deviation since it directly blocked committing this task's own deliverable.
+  3. Everything else (files, fixture content, contract columns, CI amendment) matches the plan as written.
+
+- **Decisions taken:**
+  1. Raw-raster fixture (`sample_scene.tif`) has no governing contract (C-01–C-14 cover processed/feature-store artifacts only) — built as a generic small 2-band gamma0-like chip, as flagged in the plan.
+  2. `tests/test_fixtures.py` placed at `tests/` root, matching the existing `test_leakage.py`/`test_reproducibility.py` precedent, as planned.
+  3. `ParcelObservation` fixture rows carry `null` for every column outside their own modality's feature block (e.g. an `opt` row has `null` SAR/met columns) — the natural reading of "column set is frozen" across a single table spanning three modalities; not spelled out further in C-05's invariants, so recorded here as the judgment call the plan flagged.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0024 already covers the fixture strategy; this task implements it.
+
+- **Follow-ups filed:** none new — the DLL-order issue was fixed within this task (conftest.py is exactly the file that needed the fix), not deferred.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: `test_regeneration_is_deterministic` passes (content-level equality — GeoTIFF/GeoParquet embed creation timestamps in file metadata, so byte-identity was the wrong bar, noted in the plan); `test_fixtures_total_size_under_5mb` passes (133 KB actual, ≪ 5 MB); no test opens a network connection (grepped — none of `generate.py`/`conftest.py`/`test_fixtures.py` import `requests`/`urllib`/`pystac_client` or similar). **Falsifiability check performed as instructed:** temporarily made `generate_raster`'s RNG unseeded (`np.random.default_rng()` instead of `np.random.default_rng(FIXTURE_SEED)`) — `test_regeneration_is_deterministic` failed exactly as expected (two different rasters), the other 6 tests in `test_fixtures.py` still passed, then reverted, regenerated the committed fixtures, and reran the full suite clean. Full suite (`uv run pytest`): 49 passed (7 new + 42 from T-002–T-006). `ruff check` / `ruff format --check` / `mypy`: all clean (mypy scopes to `src/pact` per `pyproject.toml`, unchanged this task). No file created outside the declared structure (`tests/conftest.py`, `tests/fixtures/generate.py`, `tests/fixtures/*.tif`/`*.parquet` all listed in `01-ARCHITECTURE.md` §4's `tests/` tree; `tests/test_fixtures.py` is the one judgment-call placement, flagged in the plan and here). No TODOs, no commented-out code. Contracts C-06/C-05/C-02 honoured (column sets asserted exactly equal in `test_fixtures.py`, all three pass). No magic numbers beyond documented fixture constants (`FIXTURE_SEED = 42`, a named module constant with a docstring, not embedded). Seeding: `FIXTURE_SEED` used consistently; no unseeded randomness in committed output. Leakage checklist and scientific-integrity checklist: **not applicable** — T-007 is Phase 0.
 
 ### T-001 — Repository scaffolding
 **Status:** DONE

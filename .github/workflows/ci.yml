@@ -15,10 +15,12 @@ jobs:
         with:
           version: "0.12.4"
 
-      - name: Sync environment (base + dev + ml)
+      - name: Sync environment (base + dev + ml + geo)
         # ml is required from T-004 on: pact.core.seeds imports torch to seed
-        # it, per M01's public API (02-MODULES.md) — not optional for CI.
-        run: uv sync --extra dev --extra ml
+        # it, per M01's public API (02-MODULES.md). geo is required from
+        # T-007 on: tests/fixtures/generate.py and conftest.py import
+        # rasterio/geopandas to build and read the committed fixtures.
+        run: uv sync --extra dev --extra ml --extra geo
 
       - name: Lint (ruff check)
         run: uv run ruff check .
@@ -30,12 +32,4 @@ jobs:
         run: uv run mypy
 
       - name: Test (pytest)
-        # Phase 0 gate (docs/03-PHASES.md) explicitly anticipates a near-empty
-        # test suite before T-007 (test harness and fixtures) lands: "Test
-        # suite runs (may be near-empty) and CI is green." pytest exits 5 when
-        # it collects zero tests; treat that as success only until then.
-        run: |
-          uv run pytest
-          code=$?
-          if [ $code -eq 0 ] || [ $code -eq 5 ]; then exit 0; fi
-          exit $code
+        run: uv run pytest
