@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-004 DONE — next unblocked task is T-005
+**Current task:** T-005 DONE — next unblocked task is T-006
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -38,7 +38,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-002 Environment and tooling | DONE | See Task log |
 | T-003 Config system | DONE | See Task log |
 | T-004 Paths, logging, seeds | DONE | See Task log |
-| T-005 Types and exceptions | TODO | |
+| T-005 Types and exceptions | DONE | See Task log |
 | T-006 Caching and manifests | TODO | |
 | T-007 Test harness and fixtures | TODO | |
 | T-008 Import-rule enforcement | TODO | |
@@ -347,6 +347,54 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Follow-ups filed:** none new.
 
 - **Verification:** Universal checklist run in full. DoD confirmed item by item: `set_all_seeds` gives byte-identical NumPy and Torch draws across two runs with the same seed (`test_set_all_seeds_numpy_determinism`, `test_set_all_seeds_torch_determinism`); `get_paths` gives identical results before/after `monkeypatch.chdir` (`test_get_paths_identical_from_different_cwd`). **Falsifiability check performed as instructed:** broke `seed_worker`'s `torch.initial_seed()` line (hardcoded to `0`) — the newly-added `test_seed_worker_depends_on_current_torch_seed` failed exactly as expected (see Deviations #1), the rest of the suite still passed (no mass failure), then reverted and reran clean. Full suite (`uv run pytest`): 17 passed (11 new + 6 from T-003). `ruff check` / `ruff format --check` / `mypy` / `pre-commit run --all-files`: all clean. No file created outside the declared structure (`paths.py`, `seeds.py`, `logging.py` all listed under `core/` in `01-ARCHITECTURE.md` §4; `tests/unit/core/` mirrors `src/` per `07-CONVENTIONS.md` §7). No TODOs, no commented-out code. No data contract touched (confirmed none apply — `Paths` locates artifacts, doesn't define their schema). No magic numbers (`seed` is always a caller-supplied parameter, never hardcoded in a function body) and no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-004 is Phase 0, both are mandatory only for later phases per `WORKFLOW.md` Step 5.
+
+---
+
+### T-005 — Types and exceptions
+**Status:** DONE
+**Started:** 2026-08-15   **Completed:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/core/types.py` — the 5 enums specified verbatim in `02-MODULES.md` M01: `Modality(StrEnum)`, `SeverityLevel(IntEnum)`, `PassDirection(StrEnum)`, `SplitRegime(StrEnum)`, `QualityFlag(IntEnum)` — members and values exactly as listed, no additions (confirmed no other module spec references a `core.types` alias beyond these five — grepped `docs/` for `core.types`/`core.exceptions`).
+  - `src/pact/core/exceptions.py` — `PactError(Exception)` with `stage`, `record_id`, `reason_code` keyword-only constructor args (stored as attributes and folded into the message), matching the DoD's "structured context" and `07-CONVENTIONS.md` §5; `DataContractViolation`, `LeakageError`, `QuarantineError`, `MissingDataError`, all `PactError` subclasses adding no new fields — exactly the 5 classes in the M01 spec.
+  - `tests/unit/core/test_types.py`, `tests/unit/core/test_exceptions.py`.
+
+- **Files modified:** `PROGRESS.md` only.
+
+- **Public API added/changed:** `pact.core.types.{Modality, SeverityLevel, PassDirection, SplitRegime, QualityFlag}`, `pact.core.exceptions.{PactError, DataContractViolation, LeakageError, QuarantineError, MissingDataError}` — exactly as specified in `02-MODULES.md` M01.
+
+- **Contracts touched:** none — these are shared types/exceptions, not a data artifact in `05-DATA-CONTRACTS.md`.
+
+- **Tests to add:**
+  - `test_<enum>_members` (one per enum, or table-driven) — asserts each enum's `{member.name: member.value}` equals the spec exactly, the literal DoD claim ("every enum ... exists with the specified members").
+  - `test_pact_error_hierarchy` — all 4 subclasses are `PactError` and `Exception` instances.
+  - `test_pact_error_carries_structured_context` — `stage`/`record_id`/`reason_code` passed in are readable back as attributes and appear in `str(exc)` — the literal DoD claim.
+  - `test_pact_error_context_is_optional` — edge case: no context kwargs given, message is unembellished, no stray formatting artifacts.
+
+- **Risks / what could break:**
+  - "Typed aliases" in T-005's one-line description beyond the 5 enums shown in M01's pseudocode block — grepped the rest of `docs/` for any other `core.types`/type-alias reference; found none. Scope is the 5 enums as literally specified, nothing invented.
+  - `StrEnum`/`IntEnum` are stdlib (Python 3.11+, matches `requires-python = "==3.11.*"`) — no new dependency.
+  - Exception message formatting is a judgment call not covered by an ADR (ADR-0028 mandates *that* context is carried, not the string format). Kept minimal: attributes for programmatic access (what quarantine logging / contract validators actually need) plus a human-readable suffix in `str()`. Flagging, not escalating — reversible, not a scientific-claim decision.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply.
+
+**Actual**
+
+- **What was built:** `src/pact/core/types.py` (5 enums, exact members from M01), `src/pact/core/exceptions.py` (`PactError` + 4 subclasses, structured `stage`/`record_id`/`reason_code` context). `tests/unit/core/test_types.py` (6 tests), `tests/unit/core/test_exceptions.py` (6 tests, one parametrized over the 4 subclasses).
+
+- **Deviations from plan:** none — built exactly as planned. One test beyond the plan's list was added while writing (`test_severity_level_is_ordered`), a cheap regression guard that `SeverityLevel` stays an `IntEnum` (ordinal comparisons), since T-081's CORN ordinal head will depend on that ordering later.
+
+- **Decisions taken:** the `str(exc)` context-formatting shown in the plan (`"message (stage=x, record_id=y, reason_code=z)"`, omitting absent fields) was implemented as planned — no further judgment calls arose.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0028 already covers the "carry structured context" decision; this task implements it.
+
+- **Follow-ups filed:** none new.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: all 5 enums' `{name: value}` sets match `02-MODULES.md` exactly (`test_*_members`); `PactError` context readable back as attributes and shown in `str()` (`test_pact_error_carries_structured_context`). **Falsifiability check performed as instructed:** hardcoded `self.stage/record_id/reason_code = None` in `PactError.__init__` — `test_pact_error_carries_structured_context` failed exactly as expected, rest of the suite (5/6 in that file) still passed, then reverted and reran clean. Full suite (`uv run pytest`): 29 passed (12 new + 17 from T-002/T-003/T-004). `ruff check` / `ruff format --check` / `mypy`: all clean. No file created outside the declared structure (`types.py`, `exceptions.py` both listed under `core/` in `01-ARCHITECTURE.md` §4). No TODOs, no commented-out code. No data contract touched. No magic numbers, no unseeded randomness (none of this task's logic is stochastic). Leakage checklist and scientific-integrity checklist: **not applicable** — T-005 is Phase 0.
 
 ---
 
