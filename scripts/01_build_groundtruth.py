@@ -1,11 +1,11 @@
 #!/usr/bin/env python
-"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014.
+"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014, T-015.
 
 Thin wrapper only — all logic lives in `pact.groundtruth.collect`,
-`pact.groundtruth.extract`, and `pact.groundtruth.boundaries`
-(`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry points only, no logic").
-Collection and boundary acquisition touch the network; extraction does
-not. Not run by pytest (ADR-0024).
+`pact.groundtruth.extract`, `pact.groundtruth.boundaries`, and
+`pact.groundtruth.geocode` (`01-ARCHITECTURE.md`: "scripts/ — thin CLI
+entry points only, no logic"). Collection and boundary acquisition touch
+the network; extraction and geocoding do not. Not run by pytest (ADR-0024).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pact.core.paths import get_paths
 from pact.groundtruth.boundaries import acquire_boundaries, flag_reorganized_districts
 from pact.groundtruth.collect import collect_newsletters, coverage_report
 from pact.groundtruth.extract import extract_all
+from pact.groundtruth.geocode import combine_boundary_levels, geocode_table
 
 
 def main() -> None:
@@ -73,6 +74,17 @@ def main() -> None:
             "Reorganization-affected districts in the study period: %s",
             reorganized["district"].tolist(),
         )
+
+    combined_boundaries = combine_boundary_levels(boundaries)
+    review_path = get_paths(cfg).interim / "groundtruth" / "geocode_review.csv"
+    geocoded = geocode_table(observations, combined_boundaries, review_path=review_path)
+    n_needs_review = int(geocoded["geocode_needs_review"].sum()) if len(geocoded) else 0
+    logger.info(
+        "Geocoded %d/%d observations (%d partial matches flagged for review).",
+        len(geocoded),
+        len(observations),
+        n_needs_review,
+    )
 
 
 if __name__ == "__main__":
