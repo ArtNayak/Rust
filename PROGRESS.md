@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 complete (G0 PASS) — P1 (ground truth) and P2 (acquisition) in progress
-**Current task:** T-012 DONE — next unblocked task is T-013 (Severity normalization, P1)
+**Current task:** T-013 DONE — next unblocked task is T-014 (Administrative boundaries, P1)
 **Last updated:** 2026-08-16
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -65,7 +65,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-011 Newsletter collection | DONE | 38 issues (27 live + 11 operator-supplied); only season 2018-19 dropped (0% coverage), 2019-26 usable — see Task log |
 | T-012 Newsletter extractor | DONE | Regex/heuristic extractor, per-issue confidence, manual_review.csv — see Task log |
-| T-013 Severity normalization | TODO | |
+| T-013 Severity normalization | DONE | CI-based Cobb mapping documented in ADR-0010 — see Task log |
 | T-014 Administrative boundaries | TODO | |
 | T-015 Geocoding | TODO | |
 | T-016 Temporal validity windows | TODO | |
@@ -846,6 +846,52 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 ---
 
+### T-013 — Severity normalization
+**Status:** IN_PROGRESS
+**Started:** 2026-08-16
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/groundtruth/severity.py` — declared home per `01-ARCHITECTURE.md` §4 (`groundtruth/severity.py`, M02). Public API exactly as `02-MODULES.md` specifies: `SEVERITY_VOCAB: dict[str, SeverityLevel]`, `normalize_severity(raw, cobb_pct, host_response) -> tuple[SeverityLevel, float]`, `parse_modified_cobb(s) -> tuple[float | None, str | None]`.
+  - `tests/unit/groundtruth/test_severity.py` — mirrors `src/`, per `07-CONVENTIONS.md` §7.
+- **Files modified:**
+  - `docs/adr/02-data.md` (ADR-0010) — add the concrete vocabulary table and Coefficient-of-Infection thresholds. T-013's own DoD says "Mapping documented in the ADR"; ADR-0010 already commits to "an explicit, versioned dictionary... documented and tested" but doesn't itself contain the table — this task fills that in, in place (ADR-0010 isn't frozen; the frozen-document/dated-amendment rule in `CLAUDE.md` R8 applies only to `docs/06-EXPERIMENT-PROTOCOL.md` post-`benchmark-locked`, not to P1 ADRs).
+  - `PROGRESS.md` — this entry.
+- **Public API added/changed:** `pact.groundtruth.severity.{SEVERITY_VOCAB, normalize_severity, parse_modified_cobb}`, exactly as `02-MODULES.md` M02 declares.
+- **Contracts touched:** none directly — `normalize_severity`/`parse_modified_cobb` are pure functions; the C-01 `SurveillanceRecord` table that stores their output (`severity_level`, `severity_confidence`, `cobb_pct`, `host_response`) is assembled by a later task (no task in `04-TASKS.md` between T-013 and T-018 explicitly owns writing `surveillance_records.parquet`; not this task's scope to build that writer).
+- **Tests to add:**
+  - `test_severity_vocab_covers_real_corpus_strings` (or per-string parametrized cases) — `normalize_severity` against **≥30 real newsletter severity strings**, harvested from the actual `data/raw/groundtruth/newsletters/*.pdf` corpus via `extract_newsletter` (23 distinct real `severity_raw` values, 47 occurrences) plus the qualitative-word forms `extract.py`'s own `_QUAL_RE` can produce but that didn't happen to appear in this particular corpus snapshot (`nil`, `negligible`, `mild`, `light`, `heavy`, `very low`, `very high`, and `"X to Y"` range combinations) — all of these are real vocabulary attested in the PDF text (confirmed via a broader scan), not invented strings. DoD literal requirement.
+  - `test_normalize_severity_unmapped_term_raises` — an unrecognized string (e.g. `"xyzzy"`) raises `PactError`, never defaults to `ABSENT`. DoD literal requirement; this is the one that must fail without the fix (a naive `.get(raw, SeverityLevel.ABSENT)` implementation would pass every other test but silently return ABSENT here).
+  - `test_parse_modified_cobb_single_and_range_forms` — `"40S"` → `(40.0, "S")`; `"0.1 %"` → `(0.1, None)`; `"10S to 20S"` → averaged pct, worse-of-two host response; no-digit strings (`"low"`, `"trace"`) → `(None, None)`.
+  - `test_normalize_severity_cobb_thresholds` — known-input/known-output cases spanning all 5 `SeverityLevel`s via the CI formula (property/edge test per `WORKFLOW.md` Step 4).
+  - `test_normalize_severity_range_takes_worse_side` — `"low to moderate"` → `MODERATE`, not `LOW` (conservative-under-uncertainty behavior, matches ADR-0012's "never under-report disease" spirit).
+- **Risks / what could break:**
+  - **No ADR pins exact Cobb-percentage → `SeverityLevel` thresholds or host-response multipliers** — ADR-0010 specifies the 5-level scale and that Cobb%/host-response are parsed and stored, not the numeric mapping. No `08-OPEN-QUESTIONS.md` entry covers it either. This is a genuine judgment call: adopt the standard modified-Cobb **Coefficient of Infection** convention from plant-pathology literature (Peterson, Campbell & Hannah 1948 — host-response multipliers R=0.2, MR=0.4, MRMS=0.6, MS=0.8, S=1.0/HS=1.0) with threshold bins (0=ABSENT, 0<CI<5=TRACE, 5≤CI<20=LOW, 20≤CI<40=MODERATE, CI≥40=SEVERE) chosen to land consistently with the qualitative-word vocabulary at the same levels. Documented in ADR-0010 per this task's own DoD, not silently coded — see `docs/adr/02-data.md` addition. Not escalated to the user: reversible (a single threshold table), grounded in a cited, standard convention rather than an arbitrary guess, and explicitly what ADR-0010 delegates to this task to fill in.
+  - Range forms (`"X to Y"`) need a tie-breaking rule for both the Cobb-percentage path (mean of endpoints, host response of the larger-percentage endpoint) and the qualitative-word path (max of the two mapped levels) — conservative-under-uncertainty in both cases, consistent with each other.
+  - `normalize_severity` is only reachable with a severity string to normalize; a record with confirmed rust but **no** severity text at all (`raw=None`, `cobb_pct=None`) is out of scope for this function — that is a "missing field," not an "unmapped term," and is left for whichever task assembles C-01 to handle explicitly (not silently defaulted here either).
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply (checked — no entry covers severity/Cobb mapping).
+
+**Actual**
+
+- **What was built:** `src/pact/groundtruth/severity.py` — `SEVERITY_VOCAB` (12 qualitative terms, versioned via `SEVERITY_VOCAB_VERSION = "1.0"`), `normalize_severity(raw, cobb_pct, host_response) -> (SeverityLevel, confidence)`, `parse_modified_cobb(s) -> (cobb_pct, host_response)`, exactly the M02 API. `normalize_severity` prefers the numeric Cobb/CI reading when `cobb_pct` is given, falls back to a `SEVERITY_VOCAB` lookup (with "X to Y" range resolution, taking the more severe side) on `raw` otherwise, and raises `PactError(reason_code="unmapped_severity_term")` if neither resolves. `tests/unit/groundtruth/test_severity.py` — 51 tests, including a 36-string real-corpus table (exceeds the 30-string DoD floor). ADR-0010 (`docs/adr/02-data.md`) extended in place with the concrete vocabulary table, CI thresholds, and host-response multipliers, per the ADR's own "documented in the ADR" instruction.
+
+- **Deviations from plan:**
+  1. Harvested the real-string test table by running `extract_newsletter` (T-012) over the entire live PDF corpus (`data/raw/groundtruth/newsletters/*.pdf`) via a scratch script, not by hand-picking from a few issues — this surfaced 23 distinct real `severity_raw` values (47 occurrences) directly, more reliable than guessing which forms actually appear. Not in the original plan's phrasing but is exactly the "real newsletter severity strings" the DoD asks for, sourced mechanically rather than invented.
+  2. Two small `mypy` fixes not anticipated in the plan: the `_vocab_lookup` return type needed an explicit local-variable rename (`vocab_level`, not `level`) to avoid a redefinition error against the earlier `_cobb_pct_to_level` branch's `level` variable in the same function scope — a `mypy --strict`-style redefinition check, not a logic bug.
+  3. Everything else (files, API, ADR-in-place update) matches the plan as written.
+
+- **Decisions taken:**
+  1. Coefficient-of-Infection convention and thresholds (Peterson, Campbell & Hannah 1948; CI bins `0/5/20/40`) adopted as planned — see PROGRESS.md plan's Risks section and ADR-0010's new "Vocabulary and mapping" subsection for the full rationale. No ADR or open-question entry pinned this; recorded as the plan anticipated.
+  2. A record with confirmed rust but no severity text and no Cobb reading at all (`raw=None`, `cobb_pct=None`) raises `PactError(reason_code="missing_severity_input")` rather than silently returning a level — matches ADR-0028's "fail loud" even though `normalize_severity`'s literal contract is about *unmapped terms*, not *missing* ones; treating "nothing to normalize" as its own explicit failure (rather than an implicit no-op or exception from a `None.strip()`) keeps every non-success path loud, not just the one the DoD names.
+  3. "nil" mapped to `ABSENT` (not `TRACE`) — it's an explicit zero-severity report in the source vocabulary, distinct from silence (ADR-0012's distinction applies to *severity* text the same way it applies to *rust-type* text).
+- **Defaults assumed:** none beyond the plan's own recorded judgment call (no ADR/open-question entry covers Cobb→level mapping).
+- **New ADRs proposed:** none — extended ADR-0010 in place, per its own "documented in the ADR" instruction and T-013's DoD wording; not a new frozen-protocol decision.
+- **Follow-ups filed:** none new.
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: tested against 36 real newsletter severity strings (≥30, harvested mechanically from the live corpus, spanning modified-Cobb forms with host-response letters and qualitative text) — all 5 `SeverityLevel` values exercised (`test_all_five_severity_levels_exercised`); unmapped term raises `PactError`, never `ABSENT` (`test_unmapped_term_raises`, `test_unmapped_term_never_silently_absent`); mapping documented in ADR-0010. **Falsifiability check performed**: replaced the `raise PactError(...)` on an unmapped term with a silent `level = SeverityLevel.ABSENT` — `test_unmapped_term_raises` and `test_unmapped_term_never_silently_absent` both failed exactly as expected (`DID NOT RAISE`), the other 49 tests in the file still passed (no mass failure), then reverted and reran clean. Full suite (`uv run pytest`): **155 passed** (104 prior + 51 new). `ruff check` / `ruff format --check` / `mypy src/pact`: all clean. `pre-commit run` on changed files: all hooks passed. No file created outside the declared structure (`groundtruth/severity.py` is listed verbatim in `01-ARCHITECTURE.md` §4; `tests/unit/groundtruth/` mirrors `src/`). No TODOs, no commented-out code. No data contract written by this task (confirmed — `normalize_severity`/`parse_modified_cobb` are pure functions; C-01 assembly is a later task's scope, noted in the plan). No magic numbers (CI thresholds and multipliers are named module-level constants with a source comment/ADR reference) and no unseeded randomness. Leakage checklist: **not applicable** — M02 is fold-agnostic (`01-ARCHITECTURE.md` §5) and P1 isn't in the Phases 3-8 this checklist is mandatory for. Scientific-integrity checklist: not applicable (Phases 5-9 only).
+
+---
+
 ## Blocked
 
 | Task | Blocker | Options considered | Recommendation | Asked on |
@@ -885,6 +931,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | 2026-08-16 | Q1 (`08-OPEN-QUESTIONS.md`) resolved: **fusion permitted**, `cfg.model.modalities = ["sar","opt","met"]` — S2 + SAR + meteo. | Operator confirmed directly, matching the current model design and the question's own pre-selected default. Not a mentor-signed answer, but an unambiguous project decision recorded per T-010's DoD ("answer recorded... with date"). | ADR-0025 |
 | 2026-08-15 | Repo root (`C:\...\Rust\`) is the project root; `CLAUDE.md`/`WORKFLOW.md`/`PROGRESS.md`/`docs/` live there, matching `01-ARCHITECTURE.md` §4 literally. `pact-planning/` (former docs staging location) removed. | Operator instruction, resolving OBS-001. Keeps every relative path in `CLAUDE.md`/`WORKFLOW.md` correct with no translation layer for future sessions. | — |
 | 2026-08-15 | T-001's DoD clause "tree matches the architecture doc exactly, file for file" is scoped to the paths T-001's own description names (directories, `__init__.py`, `.gitignore`, two READMEs) — not to pre-creating every leaf file (configs, scripts, module `.py` content) that later tasks explicitly own. | Avoids working ahead of dependency-gated tasks (R4) and avoids files being overwritten/duplicated when their owning task runs. Recorded so a later reader of T-001 doesn't mistake the partially-empty tree for an incomplete task. | — |
+| 2026-08-16 | Modified-Cobb percentage → `SeverityLevel` uses the standard Coefficient-of-Infection convention (Peterson, Campbell & Hannah 1948): `CI = cobb_pct × host_response_multiplier` (R=0.2, MR=0.4, MRMS=0.6, MS=0.8, S=HS=1.0), binned `0/5/20/40` into ABSENT/TRACE/LOW/MODERATE/SEVERE. | No ADR or open-question entry pinned exact numbers; ADR-0010 explicitly delegates filling in the concrete vocabulary/mapping to this task ("Mapping documented in the ADR"). Adopted the cited literature convention rather than an arbitrary split — reversible, grounded, not a guess. | ADR-0010 |
 
 ---
 

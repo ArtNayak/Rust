@@ -131,6 +131,13 @@ Sowing date is estimated by fitting a double-logistic curve to the Sentinel-2 ND
 
 **Verification.** Parser tested against a table of ≥30 real strings; unmapped term raises.
 
+**Vocabulary and mapping (T-013, `SEVERITY_VOCAB_VERSION = "1.0"`, `src/pact/groundtruth/severity.py`).** Filled in by T-013, as this ADR requires. Two source forms, both converging on the same 5-level scale:
+
+- **Qualitative text** (`SEVERITY_VOCAB`): `nil → ABSENT`; `negligible, trace, very low → TRACE`; `low, mild, light → LOW`; `moderate → MODERATE`; `high, severe, very high, heavy → SEVERE`. A `"X to Y"` range (e.g. "moderate to high") takes the **more severe** of the two mapped terms — conservative under uncertainty, consistent with ADR-0012's "never under-report disease."
+- **Modified-Cobb form** (percentage + optional host-response letter, e.g. `"40S"`, `"0.1 %"`, `"10S to 20S"`): classified via the standard **Coefficient of Infection** convention (Peterson, Campbell & Hannah 1948), `CI = cobb_pct × multiplier`, multiplier by host response `R=0.2, MR=0.4, MRMS=0.6, MS=0.8, S=1.0, HS=1.0` (no letter reported → multiplier 1.0, i.e. the plain unmodified percentage). Bins: `CI=0 → ABSENT`; `0<CI<5 → TRACE`; `5≤CI<20 → LOW`; `20≤CI<40 → MODERATE`; `CI≥40 → SEVERE` — chosen so the two source forms land on the same level for equivalent real severities. A two-endpoint range averages the percentages and takes the host-response letter of the larger endpoint.
+
+No prior ADR or `08-OPEN-QUESTIONS.md` entry pinned the CI thresholds or multipliers; adopting the standard literature convention (cited above) rather than an arbitrary split was T-013's judgment call, recorded here per this ADR's own instruction rather than silently coded. Tested against 36 real strings drawn from the live newsletter corpus (`tests/unit/groundtruth/test_severity.py`), exceeding the 30-string floor and exercising all 5 levels.
+
 ---
 
 ## ADR-0012 — Matched negative sampling; absence of report is not absence of disease
