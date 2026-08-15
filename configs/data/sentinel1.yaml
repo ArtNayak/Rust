@@ -1,3 +1,11 @@
 # Populated by T-022 (STAC search) / T-023 (scene inventory). Placeholder
 # here proves config composition only.
 source: sentinel1
+
+# T-009: throwaway AOI/date range for CDSE connectivity verification only
+# (scripts/02_acquire.py). Not the study AOI — Q2's real district list is
+# selected data-driven in Phase 1, not chosen up front.
+test_aoi:
+  bbox: [75.7, 30.8, 75.9, 31.0] # small box near Ludhiana, Punjab, India
+  start: "2023-01-01"
+  end: "2023-01-15"

@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-008 DONE — next unblocked task is T-009
+**Current task:** T-009 DONE — remaining P0 task is T-010 (BLOCKING — awaiting mentor answer to Q1; default in `08-OPEN-QUESTIONS.md` may be taken at end of P0 per its own DoD)
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -42,7 +42,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-006 Caching and manifests | DONE | See Task log |
 | T-007 Test harness and fixtures | DONE | See Task log |
 | T-008 Import-rule enforcement | DONE | See Task log |
-| T-009 CDSE credentials | TODO | |
+| T-009 CDSE credentials | DONE | Live-verified: 4 scenes found, real 401 on bad creds — see Task log |
 | T-010 Mentor clarification | TODO | **BLOCKING** — Q1 |
 
 ### P1 — Ground truth
@@ -558,6 +558,52 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Follow-ups filed:** none new.
 
 - **Verification:** Universal checklist run in full. DoD confirmed item by item: all 5 enumerated rules covered by a passing test against the real `src/pact/` tree (currently clean — only `core` has real content). **Falsifiability check performed as instructed, on real code (not just the synthetic self-test):** temporarily appended `import pact.training` to `src/pact/core/paths.py` — `test_core_imports_nothing_from_project` failed exactly as expected (`{'training'} == set()`), the other 11 tests in the file still passed, then reverted via `git checkout` and reran clean. The synthetic-fixture test (`test_checker_detects_violation_synthetic_fixture`) additionally makes this a permanent regression test of the checker mechanism itself, not a one-time manual check. Full suite (`uv run pytest`): 61 passed (12 new + 49 from T-002–T-007). `ruff check` / `ruff format --check` / `mypy`: all clean (mypy scopes to `src/pact`, unchanged this task). No file created outside the declared structure (`tests/unit/test_import_rules.py` is the exact path T-008's own description names). No TODOs, no commented-out code. No data contract touched. No magic numbers (module-name sets are named constants with source comments pointing at `01-ARCHITECTURE.md` §6), no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-008 is Phase 0.
+
+### T-009 — CDSE credentials and connectivity
+**Status:** IN_PROGRESS
+**Started:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/acquisition/stac.py` — declared in `01-ARCHITECTURE.md` §4 under `acquisition/` (M03), currently empty. This task adds only the credential/auth slice, not `search_s1`/`search_s2` (T-022's deliverable, which depends on T-009): `get_cdse_credentials() -> tuple[str, str]` (reads `CDSE_USERNAME`/`CDSE_PASSWORD` from `os.environ`, raises `PactError` with an actionable message — which var is missing and where to get it — if either is absent, per ADR-0028/R7 fail-loud); `get_access_token(username: str, password: str) -> str` (OAuth2 Resource Owner Password Credentials grant against CDSE's identity endpoint, `client_id="cdse-public"`, no client secret — CDSE's own documented public-client flow; raises `PactError` with the HTTP status/reason on a 4xx, never a bare `requests` traceback); `check_connectivity(cfg) -> int` (authenticates, then runs one live STAC search against `https://catalogue.dataspace.copernicus.eu/stac` for the AOI/date range in `cfg`, returns the item count — this is the function the DoD's "live query returns scenes for a test AOI" exercises).
+  - `scripts/02_acquire.py` — declared in `01-ARCHITECTURE.md` §4, currently doesn't exist. Per §6, scripts contain no logic: argument parsing, `load_config`, and one call into `check_connectivity`. This is the manual, human-run verification entry point — **not** a pytest test, because ADR-0024 is unconditional ("no test touches the network") and explicitly rejects "integration tests against real data... requires credentials" as a test-suite alternative. Running this script once, by hand, with real credentials, is how T-009's DoD gets verified; it is not part of `uv run pytest` and CI does not invoke it.
+  - `tests/unit/acquisition/__init__.py`, `tests/unit/acquisition/test_stac.py` — tests the parts that don't require the network: `get_cdse_credentials` raises a clear `PactError` when env vars are unset (`monkeypatch.delenv`), succeeds and returns the tuple when set (`monkeypatch.setenv` with dummy values). `get_access_token`/`check_connectivity` are not unit-tested against the real network (ADR-0024); their failure-path *shape* (clear error, not a bare traceback) is tested by monkeypatching `requests.post` to return a 401 response and asserting `PactError` is raised with the status code in the message.
+
+- **Files modified:** `configs/data/sentinel1.yaml` — add a `test_aoi` block (small bbox + start/end date) for `check_connectivity` to query against, since M03's config already governs S1 search parameters per its declared group. `PROGRESS.md` — this entry.
+
+- **Public API added/changed:** `pact.acquisition.stac.{get_cdse_credentials, get_access_token, check_connectivity}` — new, scoped narrowly to this task; `search_s1`/`search_s2` (M03's full public API per `02-MODULES.md`) remain T-022's deliverable and are not added here.
+
+- **Contracts touched:** none — `check_connectivity` returns a bare item count for verification, not `C-04` (`SceneInventory`), which is `build_inventory`'s contract (T-023).
+
+- **Tests to add:** as listed above — `test_get_cdse_credentials_raises_when_missing`, `test_get_cdse_credentials_reads_env`, `test_get_access_token_raises_clear_error_on_401` (mocked). No live-network test (forbidden by ADR-0024).
+
+- **Risks / what could break:**
+  - **Requires a human action outside this session:** only the operator can register a CDSE account and hold the password; I cannot fabricate or request it be pasted into chat (a pasted secret would sit in this transcript/session log indefinitely — worse than the operator setting it directly). Blocked on the operator setting `CDSE_USERNAME`/`CDSE_PASSWORD` as OS-level environment variables themselves, outside this tool. See message to operator.
+  - **This Bash/PowerShell tool's shell state does not persist env vars across calls** (each call is close to a fresh process; only cwd persists). A var set via `$env:X = ...` in one tool call is gone by the next. Consequence: verifying `check_connectivity` from this session requires the operator to persist the vars at the **Windows user/registry level** (`setx`, or the System Properties GUI) rather than a transient shell-session export — a new process (including ones this tool spawns) picks up `setx`-persisted vars, a same-session `$env:` assignment does not survive to my next tool call.
+  - **`requests` is not yet a declared base dependency** — checked `pyproject.toml`; not present. `pystac-client` (in the `geo` extra, already declared per ADR-0001) depends on `requests` transitively and is the natural fit for the STAC search half of `check_connectivity` (avoids hand-rolling pagination/query params — ladder rung 5). The token-fetch half is a single OAuth2 POST, small enough for stdlib `urllib.request` rather than adding `requests` as a new top-level dependency for one call — but if `pystac-client`'s installed `requests` is already on the path via the `geo` extra, using it directly for the one POST is simpler and consistent (no `urllib` boilerplate for error-body parsing). **Decision:** use `pystac_client.Client.open()` for the search, and `requests` (already resolved via `geo`) for the token POST — no new dependency, `pyproject.toml` unchanged.
+  - `check_connectivity`'s test AOI needs real coordinates within the study region. Per Q2 (`08-OPEN-QUESTIONS.md`), the district list is "selected data-driven in Phase 1, not chosen up front" — so this task cannot use the real study AOI. Will use a small, clearly-labelled placeholder bbox (e.g. central Punjab/Haryana wheat belt, a few km²) solely to prove connectivity, not as a claim about the study region.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply directly to credential storage (no open question covers it — the task text itself already specifies "environment variables, never committed").
+
+**Actual**
+
+- **What was built:** `src/pact/acquisition/stac.py` (`get_cdse_credentials`, `get_access_token`, `check_connectivity`), `scripts/02_acquire.py`, `tests/unit/acquisition/test_stac.py` (4 tests), a `test_aoi` block added to `configs/data/sentinel1.yaml` — exactly as planned. Operator registered a CDSE account and set `CDSE_USERNAME`/`CDSE_PASSWORD` via `setx` (never pasted into this session). Ran `scripts/02_acquire.py` live: **4 scenes found** for the test AOI (Ludhiana, Punjab, 2023-01-01/15) — DoD's "live query returns scenes for a test AOI" confirmed against the real service, not just the mocked unit tests. Additionally re-ran with a deliberately wrong password against the real CDSE identity endpoint: raised `PactError: CDSE authentication failed: HTTP 401 Unauthorized...` — DoD's "failure to authenticate raises a clear, actionable error" confirmed live, not only via the mocked `test_get_access_token_raises_clear_error_on_401`.
+
+- **Deviations from plan:**
+  1. **STAC endpoint in the plan was wrong.** `https://catalogue.dataspace.copernicus.eu/stac` (assumed when writing the plan — no ADR or doc pins the exact URL, ADR-0003 only names CDSE STAC as the source) returns a consistent `502 Bad Gateway` — that endpoint has been superseded. Confirmed via CDSE's own current API docs: the STAC root is now `https://stac.dataspace.copernicus.eu/v1`. Also confirmed the Sentinel-1 GRD collection id is `sentinel-1-grd` (not the assumed `SENTINEL-1`) by listing `/collections` live. Both corrected in `stac.py` before verification succeeded.
+  2. **`scripts/02_acquire.py` needed `logging.basicConfig` added**, not in the plan — `core.logging.get_logger` deliberately configures no handler (T-004: that's an application/script concern), so the first run produced no visible output despite succeeding. Since this script's entire purpose is to report the live result to a human, added `logging.basicConfig(...)` in `main()` — the correct owner per T-004's own design split, not a change to `core/logging.py`.
+  3. **Env-var propagation across tool-spawned processes was non-obvious**, not anticipated in the plan's risk section as precisely as it played out: this session's shell tool reuses one long-lived process, so `setx` (registry, User scope) written *after* that process started isn't visible via plain `$env:CDSE_USERNAME` — had to explicitly re-read `[Environment]::GetEnvironmentVariable($name, "User")` and re-export per invocation. Worth knowing for any future task that needs freshly-set env vars in the same session.
+
+- **Decisions taken:** the three flagged in the plan (narrow scope excluding `search_s1`/`search_s2`, `pystac-client` + `requests`-via-`geo`-extra with no new dependency, placeholder test AOI not the real study region) held as planned. One additional decision during implementation: corrected the STAC base URL and collection id from the plan's placeholders to the values CDSE's live API actually returns (see Deviations #1) — not a judgment call, a factual correction.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0003 already covers CDSE-as-source; this task implements connectivity to it.
+
+- **Follow-ups filed:** none new — both bugs found (stale endpoint, missing log config) were fixed within this task, not deferred.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item, live: credentials load from env (`get_cdse_credentials`, exercised for real by `scripts/02_acquire.py`); live query returns scenes for a test AOI (4 scenes, real CDSE service); failure to authenticate raises a clear, actionable error (real 401 against the real identity endpoint, not just mocked). **Falsifiability check performed as instructed:** disabled the missing-credentials guard (`if False and missing:`) — `test_get_cdse_credentials_raises_when_both_missing`/`..._password_missing` failed exactly as expected (an unguarded `assert` tripped instead), the other 63 tests still passed, then reverted and reran clean. Full suite (`uv run pytest`): 65 passed (4 new + 61 from T-002–T-008). `ruff check` / `ruff format --check` / `mypy`: all clean (`requests`/`pystac_client` both ship `py.typed`, no stub-package additions needed). No file created outside the declared structure (`acquisition/stac.py`, `scripts/02_acquire.py` both named explicitly in `01-ARCHITECTURE.md` §4). No TODOs, no commented-out code. No data contract touched (confirmed — `check_connectivity` returns a bare count, not `C-04`). No magic numbers beyond the named `_TOKEN_URL`/`_STAC_URL`/`_CLIENT_ID` constants (source-commented). No unseeded randomness (nothing stochastic in this task). **The live-query check itself is not part of `uv run pytest` / CI** — ADR-0024 forbids network access in tests; it was run manually, once, exactly as the plan specified, and is not repeated automatically on future runs. Leakage checklist and scientific-integrity checklist: **not applicable** — T-009 is Phase 0.
 
 ### T-001 — Repository scaffolding
 **Status:** DONE
