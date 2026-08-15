@@ -1,0 +1,36 @@
+# ICAR-IIWBR Wheat Crop Health Newsletter source list — M02, T-011.
+# Config-driven per 07-CONVENTIONS.md §3: source pages and thresholds live
+# here, not hardcoded in collect.py, so a future re-run/reader can update
+# them without touching code.
+source: iiwbr_newsletters
+
+newsletter_sources:
+  # Current site: HTML link-scrape for *.pdf hrefs. Reliably lists issues
+  # from ~Jan 2023 onward (verified 2026-08-16).
+  live_pages:
+    - https://iiwbr.org.in/crop-health-newsletter/
+    - https://iiwbr.org.in/wheat-crop-health-newsletter/
+  # The pre-2023 issues (back to Nov 2017, Vol 23) lived on the old official
+  # domain, which no longer resolves (verified 2026-08-16: DNS NXDOMAIN from
+  # this environment) but is still fetchable through the Wayback Machine.
+  # Fallback only used for issues not found via live_pages.
+  wayback_domain: iiwbr.icar.gov.in
+  # Applied to every discovered link (both sources) to exclude this site's
+  # OTHER newsletter series (Wheat & Barley Newsletter, Newsletter Shimla,
+  # Wheat Snippet, Hindi Newsletter) — validated against every real filename
+  # variant found during T-011 research: "Wheat-Crop-Health-Newsletter-*",
+  # "WCH(N)-Newsletter-*", "Crop-Health-News-Letter-*".
+  # (case-insensitivity applied by the caller via re.IGNORECASE)
+  filename_pattern: "(wheat-crop-health-newsletter|crop-health-news.?letter|\\bwchn?\\b)"
+
+# Q3 default (08-OPEN-QUESTIONS.md): 2018-19 -> 2025-26, eight seasons.
+# Season = Rabi season start year (C-01 convention).
+seasons:
+  start: 2018
+  end: 2025
+
+# Q3: "Drop any season whose newsletter coverage is below 50% of issues;
+# record the drop." expected_issues_per_season is the Nov-Mar ~monthly
+# publication cadence observed in retrieved issues.
+min_coverage_fraction: 0.5
+expected_issues_per_season: 5

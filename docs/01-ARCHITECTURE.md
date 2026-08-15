@@ -158,6 +158,7 @@ pact/
 │   │   └── manifest.py
 │   ├── groundtruth/               # M02
 │   │   ├── __init__.py
+│   │   ├── collect.py
 │   │   ├── extract.py
 │   │   ├── severity.py
 │   │   ├── geocode.py

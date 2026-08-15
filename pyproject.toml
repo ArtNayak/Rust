@@ -17,6 +17,7 @@ dependencies = [
     "pandas>=2.2,<3",
     "numpy>=1.26,<2",
     "pyarrow>=16,<17",
+    "requests>=2.31,<3",   # HTTP client — M02 collect.py (T-011), also used by M03 stac.py
 ]
 
 # Optional groups per ADR-0001: "pyproject.toml declares optional groups: geo, ml, dev".
@@ -49,6 +50,8 @@ dev = [
     "mypy>=1.10,<2",
     "pre-commit>=3.7,<4",
     "types-PyYAML>=6,<7",
+    "pandas-stubs>=2.2,<3",
+    "types-requests>=2.31,<3",
 ]
 
 [tool.ruff]

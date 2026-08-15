@@ -74,6 +74,14 @@ def get_logger(name: str) -> Logger: ...               # structured, run-id tagg
 **Public API**
 
 ```python
+# collect.py — T-011
+def discover_issues(cfg) -> list[dict]: ...              # scrape live pages + Wayback fallback
+def parse_issue_metadata(url: str, link_text: str) -> dict: ...  # {issue_date, volume, season}
+def download_issue(entry: dict, dest_dir: Path) -> dict: ...     # → one manifest row, checksummed
+def collect_newsletters(cfg) -> pd.DataFrame: ...         # → source manifest, contract-free (raw stage)
+def coverage_report(manifest: pd.DataFrame, season_start: int, season_end: int,
+                    min_fraction: float, expected_per_season: int) -> dict: ...
+
 # extract.py
 def extract_newsletter(pdf: Path) -> list[RawObservation]: ...
 def extract_all(dir: Path, cfg) -> pd.DataFrame: ...   # → raw observation table

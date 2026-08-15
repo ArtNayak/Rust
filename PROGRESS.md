@@ -1,7 +1,7 @@
 # PROGRESS
 
-**Current phase:** P0 complete (G0 PASS) — entering P1 (ground truth) and P2 (acquisition)
-**Current task:** T-010 DONE — next unblocked task is T-011 (Newsletter collection, P1)
+**Current phase:** P0 complete (G0 PASS) — P1 (ground truth) and P2 (acquisition) in progress
+**Current task:** T-011 DONE — next unblocked task is T-012 (Newsletter extractor, P1)
 **Last updated:** 2026-08-16
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -63,7 +63,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 ### P1 — Ground truth
 | Task | Status | Notes |
 |---|---|---|
-| T-011 Newsletter collection | TODO | |
+| T-011 Newsletter collection | DONE | 27 issues collected live; seasons 2018-22 dropped (<50% coverage), 2023-26 usable — see Task log |
 | T-012 Newsletter extractor | TODO | |
 | T-013 Severity normalization | TODO | |
 | T-014 Administrative boundaries | TODO | |
@@ -706,6 +706,84 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 - **Verification:** `ruff`/`mypy` not run — no tooling exists yet (`pyproject.toml`/pre-commit are T-002's deliverable), so "ruff and mypy clean" from the Universal DoD is not yet evaluable and is deferred to T-002, not silently marked pass. Confirmed by directory listing: tree contains no path absent from `01-ARCHITECTURE.md` §4. `git init` succeeded; `git add` staged exactly the T-001 file set (verified via `git status --short` before commit) with `.claude/` and `graphify-out/` correctly excluded as unrelated pre-existing content.
 
+### T-011 — Newsletter collection
+**Status:** IN_PROGRESS
+**Started:** 2026-08-16
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/groundtruth/collect.py` — new file. **Not currently in `01-ARCHITECTURE.md`'s declared `groundtruth/` listing** (`extract.py, severity.py, geocode.py, crosscheck.py, negatives.py, bags.py`) or in `02-MODULES.md`'s M02 public API block. Per `WORKFLOW.md` Step 2 / `07-CONVENTIONS.md` §11 this is an amendment, made in this commit before the file is created (same pattern as T-002's `.github/workflows/ci.yml` amendment) — not escalated to the user: structural gap, not a scientific-claim decision. Public API:
+    - `discover_issues(cfg) -> list[dict]` — scrapes the configured live archive pages (HTML `<a href=*.pdf>` extraction) plus a Wayback Machine CDX fallback for issues no longer hosted live; returns `{url, retrieved_url, link_text}` per candidate PDF, deduplicated by parsed issue date (live source preferred over Wayback when both cover the same issue).
+    - `parse_issue_metadata(url: str, link_text: str) -> dict` — pure regex parse of `{issue_date, volume, season}` from filename/link text. Never guesses a date it can't parse; unparseable → `issue_date=None`, excluded from season coverage counts, never silently defaulted (R7).
+    - `download_issue(entry: dict, dest_dir: Path) -> dict` — downloads one PDF, computes SHA-256 via `pact.core.manifest.hash_file` (reuse, not reimplement), returns one manifest row. Idempotent: skips re-download if `dest_dir` already has a file at the target path with a matching checksum recorded in an existing manifest.
+    - `collect_newsletters(cfg) -> pd.DataFrame` — orchestrates discover → parse → download → write `data/raw/groundtruth/newsletters/manifest.csv`; returns the manifest.
+    - `coverage_report(manifest: pd.DataFrame, season_start: int, season_end: int, min_fraction: float, expected_per_season: int) -> dict` — per-season issue counts, gap flag, drop recommendation per Q3's "<50% coverage → drop, record it" rule.
+  - `configs/data/groundtruth.yaml` — already declared (`01-ARCHITECTURE.md` line 121), not yet created. Holds the live source page URLs, the Wayback fallback domain/pattern, season range (2018–2025, Q3 default), and the 50%-coverage threshold — config-driven per `07-CONVENTIONS.md` §3, not hardcoded.
+  - `scripts/01_build_groundtruth.py` — already declared, thin CLI wrapper calling `collect_newsletters` + logging the coverage report. First script to populate this file.
+  - `tests/unit/groundtruth/__init__.py`, `tests/unit/groundtruth/test_collect.py`.
+
+- **Files modified:**
+  - `docs/01-ARCHITECTURE.md` — amendment: add `collect.py` under `groundtruth/` in §4's declared tree.
+  - `docs/02-MODULES.md` — amendment: add `collect.py`'s public API to M02's block.
+  - `pyproject.toml` + `uv.lock` — add `requests` to **base** `[project.dependencies]`. It is currently an undeclared transitive dependency (pulled in only via `pystac-client` in the `geo` extra, per T-009's `stac.py`, which itself `import requests`s without declaring it). M02/`collect.py` needs `requests` directly and has no other reason to require the whole `geo` extra (no raster/GDAL dependency at all in this task). `requests` is pure-Python, not binary-conflict-prone like the GDAL family — fits `[project.dependencies]`'s stated "cross-cutting regardless of phase" rationale better than `geo`. Fixes a latent gap from T-009 as a side effect of needing the same declaration now; not scope creep since it's the same dependency this task's own code imports.
+  - `PROGRESS.md` — this entry.
+
+- **Public API added/changed:** `pact.groundtruth.collect.{discover_issues, parse_issue_metadata, download_issue, collect_newsletters, coverage_report}` — new, see above.
+
+- **Contracts touched:** none in `05-DATA-CONTRACTS.md`. The newsletter source manifest (`data/raw/groundtruth/newsletters/manifest.csv`) is a raw-stage bookkeeping artifact consumed within M02 itself (by T-012), not a cross-module-boundary artifact — consistent with C-01..C-14 not covering raw S1/S2 downloads either (only the built `SceneInventory`, C-04, is contracted). Columns: `issue_id, source, issue_date, volume, season, url, retrieved_url, retrieval_date, checksum_sha256, local_path, bytes` — documented in the module docstring instead of a new C-0X entry, proportionate to what the task asks.
+
+- **Tests to add** (no network in any test — ADR-0024, matching `tests/unit/acquisition/test_stac.py`'s precedent):
+  - `test_extract_pdf_links_finds_all_hrefs` / `..._empty_when_none` — pure HTML-parsing logic, fixture HTML strings.
+  - `test_parse_issue_metadata_*` — parametrized over ≥8 **real** filenames discovered during research (e.g. `Wheat-Crop-Health-Newsletter-Jan.-2023-final.pdf`, `WCH-Newsletter-Dec.-2019.pdf`, `Wheat-Crop-Health-Newsletter-Dec.-2017Vol-23.pdf`, `Crop-Health-News-Letter-MARCH-2026.pdf`), asserting correct `(issue_date, volume, season)`; plus `test_parse_issue_metadata_unparseable_returns_none_not_a_guess` (R7 regression guard).
+  - `test_coverage_report_flags_season_below_threshold` / `..._full_season_not_flagged`.
+  - `test_download_issue_computes_checksum_and_skips_if_already_present` (monkeypatched `requests.get`) / `..._raises_on_http_error_no_partial_file_left`.
+  - `test_collect_newsletters_no_pdf_without_manifest_entry` — the DoD's literal invariant, on a monkeypatched discover/download path against `tmp_path`: every `*.pdf` written has exactly one manifest row and vice versa.
+
+- **Risks / what could break:**
+  - **Real-world discovery, done by hand this session before writing code:** the live site (`iiwbr.org.in/crop-health-newsletter/`, `.../wheat-crop-health-newsletter/`) only reliably lists issues from ~Jan 2023 onward. The old official domain (`iiwbr.icar.gov.in`), which hosted 2017–2023 issues, **does not resolve via DNS from this environment** (confirmed: `curl` → "Could not resolve host"), even though it appears in web search results — likely migrated/deprecated. Its PDFs are still fetchable through the Wayback Machine (CDX API confirms captures back to Nov 2017, Vol 23). `discover_issues` therefore has two source paths: live-page scrape (primary) + Wayback CDX fallback (`iiwbr.icar.gov.in`, pattern `wheat-crop-health-newsletter.*\.pdf$`) for anything not live. This is a config-driven fallback, not a one-off hack — future re-runs pick up new live issues automatically and still cover the historical gap.
+  - **A real, confirmed coverage gap exists: season 2018 (Rabi 2018-19, Vol 24) has zero discoverable issues** in either source as of this research (confirmed via broad Wayback CDX pull of the full domain — no Vol-24-dated file exists). Seasons 2019–2021 are sparse (1–2 of ~5 expected issues each). This is exactly the situation Q3's default anticipates ("drop any season below 50% coverage, record the drop") — `coverage_report` will surface it from whatever the live run actually finds; not fabricated or worked around.
+  - Volume/issue numbers are **not** reliably present in filenames (many issues have none at all, e.g. `Wheat-Crop-Health-Newsletter-Jan-2024.pdf`) — the authoritative volume/issue lives inside the PDF text, which is T-012's job (`extract_newsletter`), not this task's. `parse_issue_metadata`'s `volume` field is best-effort from the filename only and null when absent — never guessed from adjacent issues.
+  - Scope boundary vs. T-025 (resumable downloader, P2/M03): newsletter PDFs are small (~1–40 MB, dozens of files total), so `download_issue` does a plain full-file download with a checksum-based idempotency skip, **not** partial-byte-range resume. T-025's resumability is for GB-scale satellite scenes; building that machinery here would be scope creep for this task's actual data volume.
+  - `data/raw/groundtruth/newsletters/` is gitignored (per `01-ARCHITECTURE.md`'s `data/` — gitignored) — the downloaded PDFs and manifest are local artifacts, reproducible by re-running `scripts/01_build_groundtruth.py`, not committed.
+
+- **Defaults assumed:** Q3 (`08-OPEN-QUESTIONS.md`) — season range 2018–2025 (2018-19 → 2025-26), drop any season below 50% coverage, record the drop.
+
+**Actual**
+
+- **What was built:** exactly as planned — `src/pact/groundtruth/collect.py` (`discover_issues`, `parse_issue_metadata`, `download_issue`, `collect_newsletters`, `coverage_report`), `configs/data/groundtruth.yaml`, `scripts/01_build_groundtruth.py`, `tests/unit/groundtruth/test_collect.py` (19 tests, no network per ADR-0024). `01-ARCHITECTURE.md`/`02-MODULES.md` amended for `collect.py`. `requests` added to base deps (`pyproject.toml`/`uv.lock`), plus `pandas-stubs` and `types-requests` to `dev` (needed once `collect.py` became the first module importing `pandas` directly — not anticipated in the plan, discovered via `mypy`). **Then actually run against the live internet** (`uv run python scripts/01_build_groundtruth.py`): **27 newsletter issues collected**, real PDFs (52 MB total) in `data/raw/groundtruth/newsletters/`, real SHA-256 checksums, real manifest — not a dry run.
+
+- **Real coverage result (2026-08-16, live run):**
+
+  | Season | Issues | Coverage | Drop? |
+  |---|---|---|---|
+  | 2018-19 | 0 | 0% | **yes** |
+  | 2019-20 | 2 | 40% | yes |
+  | 2020-21 | 2 | 40% | yes |
+  | 2021-22 | 2 | 40% | yes |
+  | 2022-23 | 1 | 20% | yes |
+  | 2023-24 | 5 | 100% | no |
+  | 2024-25 | 5 | 100% | no |
+  | 2025-26 | 4 | 80% | no |
+
+  Per Q3's own rule, seasons 2018–2022 are dropped for T-020 (bag construction) — **3 of the 8 target seasons (2023-24, 2024-25, 2025-26) have usable coverage.** This is a real result, not a code limitation to fix: exhaustive manual research this session (direct site crawl + broad Wayback CDX pulls across the whole `iiwbr.icar.gov.in` domain) found no additional "Wheat Crop Health Newsletter" issues for season 2018-19 in any archive — the newsletter appears to genuinely have no retrievable online record for that season. Re-running the script later will pick up newly published issues automatically (idempotent — verified by running it twice; second run made zero new downloads, identical coverage report).
+
+- **Deviations from plan:**
+  1. `parse_issue_metadata`'s planned signature was `(url: str, link_text: str) -> dict`; built as `(url: str) -> dict` (link text dropped). Every real filename found during research already carried the date/volume itself; a separate `link_text` parameter would have been unused surface area (ponytail: don't build an unrequested-in-practice knob).
+  2. `pandas-stubs`/`types-requests` added to `dev` (not anticipated in the plan) — `collect.py` is the first `src/pact` module to `import pandas`/rely on typed `requests`, surfaced by `mypy`, fixed the same way T-003 fixed the equivalent `types-PyYAML` gap for `yaml`.
+  3. One `mypy` fix mid-implementation: `prior.iloc[0].to_dict()` typed as `dict[Hashable, Any]` under `pandas-stubs`, not `dict[str, Any]` — changed to a dict comprehension coercing keys to `str`.
+  4. Environment: `uv sync` repeatedly hit `Access is denied` errors mid-uninstall on `.venv` (OneDrive actively locking files during package churn — the project lives under `OneDrive\Desktop`). Resolved by deleting `.venv` and doing one clean `uv sync --extra dev --extra ml --extra geo`, not a code issue. Noting here since it will recur for any future task that changes dependencies in this environment.
+
+- **Decisions taken:** as recorded in the plan (new-file amendment for `collect.py`, `requests` as a base dep, no formal C-0X contract for the raw source manifest, plain-download not resumable byte-range for T-025-scale files, per-source/per-issue failure logged-and-skipped rather than fatal per ADR-0028) — all held as planned. One additional judgment call during implementation: `_wayback_candidates` filters to `statuscode:200` snapshots only, which is why a handful of issues found by hand-querying Wayback more loosely during research (e.g. some Nov/Dec 2022 issues) didn't come back in the automated run — a deliberate correctness choice (only serve verified-working archived copies), not a bug; it changes the season-2022-23 count from what manual research suggested but every number in the table above is what the actual code actually retrieved, not hand-picked.
+
+- **Defaults assumed:** Q3, as planned — recorded in the Defaults log below.
+
+- **New ADRs proposed:** none — no existing ADR needed to change; the two-source discovery design and the raw-manifest scoping are implementation choices within T-011's own task text, not project-level decisions.
+
+- **Follow-ups filed:** none new. (T-012, already scheduled, is the natural place to extract volume/issue numbers PDF-internally for the issues where the filename alone didn't carry one.)
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item against the **real** collected data, not just tests: manifest complete (27 rows, `data/raw/groundtruth/newsletters/manifest.csv`); coverage gaps by season explicitly listed (table above, `coverage_report`'s real output); no PDF present without a manifest entry (27 PDFs on disk == 27 manifest rows, exact match, verified by directory listing). **Falsifiability check performed as instructed:** temporarily inserted an extra PDF write with no corresponding manifest row in `download_issue` — `test_collect_newsletters_no_pdf_without_manifest_entry` failed exactly as expected (caught the planted violation), the other 18 new tests still passed, then reverted and reran clean. Full suite (`uv run pytest`): **84 passed** (19 new + 65 from T-002–T-010). `ruff check` / `ruff format --check` / `mypy` (`src/pact`, 30 files): all clean. No file created outside the declared structure (amendment made before creation, matching T-002's precedent). No TODOs, no commented-out code. No data contract touched (confirmed — raw-stage manifest, scoped like raw S1/S2 downloads). No magic numbers (season-boundary month=7 and the two regex constants are documented inline, not tunables; genuine tunables — source URLs, season range, coverage threshold — are in `configs/data/groundtruth.yaml`). No unseeded randomness (nothing stochastic in this task). Leakage checklist and scientific-integrity checklist: **not applicable** — T-011 is Phase 1 ingestion, not one of the leakage-relevant phases (3–9) or scientific-integrity phases (5–9) per `WORKFLOW.md` Step 5.
+
 ---
 
 ## Blocked
@@ -734,6 +812,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 | Question | Default taken | Date | Reversible? | Notes |
 |---|---|---|---|---|
+| Q3 — Which Rabi seasons? | Target 2018-19 → 2025-26; drop any season below 50% newsletter coverage, record the drop. | 2026-08-16 | Yes — re-run T-011 if more of the older archive ever surfaces | T-011: real coverage found only for 2023-24 → 2025-26 (seasons 2018-19 → 2022-23 dropped, 0-40% coverage each). See T-011 Task log. |
 
 ---
 
