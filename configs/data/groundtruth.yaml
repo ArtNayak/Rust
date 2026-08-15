@@ -39,3 +39,27 @@ seasons:
 # publication cadence observed in retrieved issues.
 min_coverage_fraction: 0.5
 expected_issues_per_season: 5
+
+# Administrative boundaries — M02, T-014. Q10 default (08-OPEN-QUESTIONS.md):
+# a single fixed vintage, recorded. geoBoundaries gbOpen India release,
+# pinned to git commit 9469f09 (buildDate 2023-12-12) so re-downloading
+# later reproduces this exact file, never "whatever is current" — verified
+# 2026-08-16: all 3 levels EPSG:4326, 100% valid geometries, 0 empty.
+# boundaryYearRepresented: state(ADM1)=2011, district(ADM2)=2021,
+# block/ADM3=2018. License: ODbL 1.0 (district/block) / CC BY 2.5 IN (state).
+boundaries:
+  source: geoboundaries_gbopen_ind
+  vintage_commit: "9469f09"
+  levels:
+    state:
+      admin_level: ADM1
+      url: "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/IND/ADM1/geoBoundaries-IND-ADM1.geojson"
+    district:
+      admin_level: ADM2
+      url: "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/IND/ADM2/geoBoundaries-IND-ADM2.geojson"
+    block:
+      # India's closest equivalent to "block" in this source is ADM3
+      # ("Sub-District") — block/tehsil/taluka/mandal all map here
+      # regionally; recorded as a terminology bridge, not an exact match.
+      admin_level: ADM3
+      url: "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/IND/ADM3/geoBoundaries-IND-ADM3.geojson"

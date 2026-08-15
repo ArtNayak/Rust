@@ -1,9 +1,10 @@
 #!/usr/bin/env python
-"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012.
+"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014.
 
-Thin wrapper only — all logic lives in `pact.groundtruth.collect` and
-`pact.groundtruth.extract` (`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry
-points only, no logic"). Collection touches the network; extraction does
+Thin wrapper only — all logic lives in `pact.groundtruth.collect`,
+`pact.groundtruth.extract`, and `pact.groundtruth.boundaries`
+(`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry points only, no logic").
+Collection and boundary acquisition touch the network; extraction does
 not. Not run by pytest (ADR-0024).
 """
 
@@ -14,6 +15,7 @@ import logging
 from pact.core.config import load_config
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
+from pact.groundtruth.boundaries import acquire_boundaries, flag_reorganized_districts
 from pact.groundtruth.collect import collect_newsletters, coverage_report
 from pact.groundtruth.extract import extract_all
 
@@ -61,6 +63,16 @@ def main() -> None:
         observations["issue_id"].nunique(),
         n_review,
     )
+
+    boundaries = acquire_boundaries(cfg)
+    for level, gdf in boundaries.items():
+        logger.info("Loaded %d %s boundary features.", len(gdf), level)
+    reorganized = flag_reorganized_districts(cfg)
+    if not reorganized.empty:
+        logger.warning(
+            "Reorganization-affected districts in the study period: %s",
+            reorganized["district"].tolist(),
+        )
 
 
 if __name__ == "__main__":

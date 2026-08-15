@@ -93,6 +93,14 @@ def normalize_severity(raw: str, cobb_pct: float | None, host_response: str | No
                        ) -> tuple[SeverityLevel, float]: ...   # (level, confidence)
 def parse_modified_cobb(s: str) -> tuple[float | None, str | None]: ...
 
+# boundaries.py — T-014
+BOUNDARY_VINTAGE: dict[str, str]                       # source, commit, build date — recorded, single fixed vintage
+REORGANIZATION_EVENTS: list[dict[str, str]]             # explicit, cited list of district reorganizations in the study period
+def download_boundary(level: str, cfg, dest_dir: Path) -> Path: ...    # level: state | district | block
+def load_boundaries(path: Path) -> gpd.GeoDataFrame: ...      # validates CRS + geometry validity, raises otherwise
+def flag_reorganized_districts(cfg) -> pd.DataFrame: ...      # REORGANIZATION_EVENTS within cfg.data.seasons window
+def acquire_boundaries(cfg) -> dict[str, gpd.GeoDataFrame]: ...  # {"state":..., "district":..., "block":...}
+
 # geocode.py
 def geocode_survey_unit(state: str, district: str, block: str | None, village: str | None
                         ) -> tuple[Polygon, GeocodePrecision]: ...
