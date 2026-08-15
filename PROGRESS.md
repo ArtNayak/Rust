@@ -63,7 +63,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 ### P1 — Ground truth
 | Task | Status | Notes |
 |---|---|---|
-| T-011 Newsletter collection | DONE | 27 issues collected live; seasons 2018-22 dropped (<50% coverage), 2023-26 usable — see Task log |
+| T-011 Newsletter collection | DONE | 38 issues (27 live + 11 operator-supplied); only season 2018-19 dropped (0% coverage), 2019-26 usable — see Task log |
 | T-012 Newsletter extractor | TODO | |
 | T-013 Severity normalization | TODO | |
 | T-014 Administrative boundaries | TODO | |
