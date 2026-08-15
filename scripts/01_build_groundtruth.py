@@ -1,9 +1,10 @@
 #!/usr/bin/env python
-"""CLI entry point: collect ICAR-IIWBR newsletters and report coverage — T-011.
+"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012.
 
-Thin wrapper only — all logic lives in `pact.groundtruth.collect`
-(`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry points only, no logic").
-Touches the network; not run by pytest (ADR-0024).
+Thin wrapper only — all logic lives in `pact.groundtruth.collect` and
+`pact.groundtruth.extract` (`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry
+points only, no logic"). Collection touches the network; extraction does
+not. Not run by pytest (ADR-0024).
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ import logging
 
 from pact.core.config import load_config
 from pact.core.logging import get_logger
+from pact.core.paths import get_paths
 from pact.groundtruth.collect import collect_newsletters, coverage_report
+from pact.groundtruth.extract import extract_all
 
 
 def main() -> None:
@@ -48,6 +51,16 @@ def main() -> None:
         )
     if report["seasons_dropped"]:
         logger.warning("Seasons dropped for insufficient coverage: %s", report["seasons_dropped"])
+
+    newsletter_dir = get_paths(cfg).raw / "groundtruth" / "newsletters"
+    observations = extract_all(newsletter_dir, cfg)
+    n_review = int(observations["needs_review"].sum())
+    logger.info(
+        "Extracted %d raw observations from %d issues (%d flagged for manual review).",
+        len(observations),
+        observations["issue_id"].nunique(),
+        n_review,
+    )
 
 
 if __name__ == "__main__":

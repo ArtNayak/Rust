@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 complete (G0 PASS) — P1 (ground truth) and P2 (acquisition) in progress
-**Current task:** T-011 DONE — next unblocked task is T-012 (Newsletter extractor, P1)
+**Current task:** T-012 DONE — next unblocked task is T-013 (Severity normalization, P1)
 **Last updated:** 2026-08-16
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -64,7 +64,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | Task | Status | Notes |
 |---|---|---|
 | T-011 Newsletter collection | DONE | 38 issues (27 live + 11 operator-supplied); only season 2018-19 dropped (0% coverage), 2019-26 usable — see Task log |
-| T-012 Newsletter extractor | TODO | |
+| T-012 Newsletter extractor | DONE | Regex/heuristic extractor, per-issue confidence, manual_review.csv — see Task log |
 | T-013 Severity normalization | TODO | |
 | T-014 Administrative boundaries | TODO | |
 | T-015 Geocoding | TODO | |
@@ -804,6 +804,45 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
   | 2025-26 | 4 | 80% | no |
 
   **Only season 2018-19 remains dropped** — down from 5 dropped seasons in the original automated-only run. Full suite re-verified: **85 passed.** `ruff`/`mypy` clean.
+
+---
+
+### T-012 — Newsletter extractor
+**Status:** DONE
+**Started:** 2026-08-16   **Completed:** 2026-08-16
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/groundtruth/extract.py` — `extract_newsletter`, `flag_low_confidence`, `extract_all`, exactly the M02 public API in `02-MODULES.md`. Regex/heuristic extractor (no ADR covers extraction methodology and no `08-OPEN-QUESTIONS.md` entry applies — a genuine judgment call, recorded here per `WORKFLOW.md` Step 2, not escalated since it's reversible and not a scientific-claim decision per `08-OPEN-QUESTIONS.md`'s escalation bar).
+  - `tests/unit/groundtruth/test_extract.py` — unit tests for the pure helpers plus 5 real newsletter issues with hand-verified expected output (DoD).
+  - `tests/fixtures/groundtruth/{2017-11,2019-11,2020-11,2021-12,2023-12}.pdf` — 5 real newsletters copied from the live corpus, one per format era (2017 pre-"state wise" format, 2019/2020 issues with no state-survey section at all, 2021/2023 modern "state wise detail report" format). Committing real (small, ~4.5MB total, public) PDFs rather than synthesizing fake newsletter text, since the DoD explicitly requires testing against real hand-verified issues and a synthetic fixture would test nothing about real-world layout variance.
+- **Files modified:** `pyproject.toml`/`uv.lock` (add `pdfplumber` — no PDF stdlib, no already-installed alternative), `configs/data/groundtruth.yaml` (add `newsletter_sources.min_extraction_confidence: 0.6`), `scripts/01_build_groundtruth.py` (call `extract_all` after `collect_newsletters` — one script per phase, per `01-ARCHITECTURE.md`'s script list), `PROGRESS.md`.
+- **Public API added/changed:** `pact.groundtruth.extract.{extract_newsletter, flag_low_confidence, extract_all}` per M02's declared signatures. `flag_low_confidence` gains an optional `threshold: float = 0.6` kwarg beyond the bare pseudocode signature — noted as a deviation below.
+- **Contracts touched:** none yet — output is a raw-stage bookkeeping artifact (`data/interim/groundtruth/{raw_observations.parquet,manual_review.csv}`), not yet contract C-01 (`SurveillanceRecord`); severity normalization (T-013) and geocoding (T-015) still have to run. Same non-contract scoping T-011 used for `manifest.csv`.
+- **Tests to add:** helper-level unit tests (`_match_header`, `_dates_in`, `_rust_in` polarity, `flag_low_confidence`); 5 real-issue extraction tests (DoD); `extract_all` corpus-level wiring test (missing PDF, zero-signal issue, manual_review.csv contents, needs_review flag).
+- **Risks / what could break:**
+  - Newsletter format varies wildly 2017-2026 (Hindi+English, prose not tables, no stable section markers). Decision: only scan the region after a "state wise"/"crop health report" anchor phrase, since everything before it in every sample read is generic advisory boilerplate repeated verbatim every issue — scanning it produces false positives, not real observations. Issues with no such anchor (verified: the 2019 and 2020 Nov issues) correctly yield zero rows and confidence 0.0, not a bug.
+  - ADR-0028's "never impute absence" is the sharpest risk here: `rust_type` must be `None` (unknown) unless a positive observation cue is present, and `"none"` only on an *explicit* negation, never inferred from silence. Verified against all 5 fixtures by hand.
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply to extraction methodology.
+
+**Actual**
+
+- **What was built:** `extract.py` splits each PDF's text into state-header sections (region after the anchor phrase only), extracts district mentions/survey dates/rust type+raw severity/variety per section via regex, and computes one confidence score per issue (fraction of sections with any concrete signal). `extract_all` orchestrates the corpus from T-011's manifest, never drops a low-confidence or unparseable issue — every row stays in the raw table with `needs_review` set, and the issue is separately listed in `manual_review.csv`.
+
+- **Deviations from plan:**
+  1. **Two real bugs found and fixed via the hand-verification pass itself**, before any test was written against them (not caught by pre-existing tests — this project has none yet for this module): (a) negation frequently *trails* the rust term ("stem rust was not found") rather than preceding it — an initial version that only scanned text before "rust" missed this and returned `"mixed"` on a section that explicitly found nothing; (b) a bare rust-term mention with no observation verb nearby (e.g. "yellow rust hot spot locations", naming a place) was being counted as a positive finding. Fixed by requiring an explicit positive-observation cue (`observed`/`recorded`/`incidence`/etc.) before counting a mention as positive, and by checking negation over the whole sentence rather than only the prefix. Both are now permanent regression tests (`test_rust_in_explicit_negation_trailing`, `test_rust_in_bare_mention_without_evidence_is_unknown`) — falsifiability-checked by reverting to the old logic and confirming both tests fail (`mixed`/`yellow` instead of `none`/`None`), then reverting back.
+  2. `flag_low_confidence(df: pd.DataFrame) -> pd.DataFrame` gained an optional `threshold: float = 0.6` kwarg — the bare M02 pseudocode signature takes only `df`, but a threshold has to come from somewhere and the "no magic numbers" rule (`WORKFLOW.md` Step 3) rules out hardcoding it silently. `extract_all(dir, cfg)` (whose signature is unchanged) resolves the real value from `cfg.data.newsletter_sources.min_extraction_confidence` and passes it through explicitly; calling `flag_low_confidence(df)` bare still works via the default.
+  3. Everything else matches the plan.
+
+- **Decisions taken:**
+  1. District extraction is a best-effort regex over free text, not a gazetteer lookup — it occasionally captures a trailing clause instead of a real district list (e.g. "district Jaipur to know the status of..." in the 2021 Rajasthan section). Accepted as within the heuristic's documented ceiling (`ponytail:` comment in `extract.py`): the field is nullable and tied to no invariant, unlike `rust_type`. Upgrade path noted: validate candidates against T-014's boundary shapefile once that task lands.
+  2. Confidence is computed **per issue**, stamped onto every row from that issue — matches C-01's own `extraction_confidence` docstring ("0-1, per-issue"), not a per-record score.
+  3. Manual review is issue-level (`manual_review.csv`: one row per flagged issue with its confidence and record count), not row-level, matching the DoD's literal wording ("issues routed to a manual-review CSV"). Rows themselves are never dropped — `needs_review` is set on them instead, per ADR-0028.
+- **Defaults assumed:** none beyond the plan's judgment call above (no ADR/open-question covers extraction methodology).
+- **New ADRs proposed:** none — the extraction heuristic is a reversible implementation detail, not a frozen-protocol or scientific-claim decision (`WORKFLOW.md` Step 2's bar for proposing one).
+- **Follow-ups filed:** none new.
+- **Verification:** Universal checklist run in full. DoD confirmed: `extract_all` runs over the full corpus without raising (missing/corrupt PDFs are quarantined, not fatal); extraction confidence recorded per issue; `manual_review.csv` produced; tested against 5 real issues (2017, 2019, 2020, 2021, 2023 — spanning every format era observed) with output hand-verified against the source PDF text, including two negative controls (2019/2020, correctly zero rows). **Falsifiability check performed** on the two regression tests as described above. Full suite (`uv run pytest`): **104 passed** (85 prior + 19 new). `ruff check` / `ruff format --check` / `mypy src/pact`: all clean. No file outside the declared structure (`data/interim/groundtruth/` follows the same precedent T-011 set for `data/raw/groundtruth/newsletters/manifest.csv` — non-contract bookkeeping inside an already-declared top-level `data/` subtree). No TODOs, no commented-out code. No data contract touched (confirmed — not yet C-01). New dependency `pdfplumber` recorded here and pinned in `uv.lock`. No magic numbers (confidence threshold is config-driven with a named, documented default) and no unseeded randomness. Leakage checklist: **not applicable** — M02 is fold-agnostic per `01-ARCHITECTURE.md` §5 ("Fold-aware? No"), and P1 is not listed among the Phases 3-8 this checklist is mandatory for. Scientific-integrity checklist: not applicable (Phases 5-9 only).
 
 ---
 

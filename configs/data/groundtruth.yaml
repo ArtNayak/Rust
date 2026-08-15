@@ -22,6 +22,11 @@ newsletter_sources:
   # "WCH(N)-Newsletter-*", "Crop-Health-News-Letter-*".
   # (case-insensitivity applied by the caller via re.IGNORECASE)
   filename_pattern: "(wheat-crop-health-newsletter|crop-health-news.?letter|\\bwchn?\\b)"
+  # T-012: an issue whose extraction confidence (fraction of recognized
+  # state sections yielding at least one structured signal — see
+  # extract.py) falls below this is routed to manual_review.csv rather
+  # than trusted silently.
+  min_extraction_confidence: 0.6
 
 # Q3 default (08-OPEN-QUESTIONS.md): 2018-19 -> 2025-26, eight seasons.
 # Season = Rabi season start year (C-01 convention).
