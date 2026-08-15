@@ -15,8 +15,10 @@ jobs:
         with:
           version: "0.12.4"
 
-      - name: Sync environment (base + dev)
-        run: uv sync --extra dev
+      - name: Sync environment (base + dev + ml)
+        # ml is required from T-004 on: pact.core.seeds imports torch to seed
+        # it, per M01's public API (02-MODULES.md) — not optional for CI.
+        run: uv sync --extra dev --extra ml
 
       - name: Lint (ruff check)
         run: uv run ruff check .

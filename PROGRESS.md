@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 — Foundation
-**Current task:** T-003 DONE — next unblocked task is T-004
+**Current task:** T-004 DONE — next unblocked task is T-005
 **Last updated:** 2026-08-15
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -37,7 +37,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-001 Repository scaffolding | DONE | Narrow scope — see Task log and Decisions log |
 | T-002 Environment and tooling | DONE | See Task log |
 | T-003 Config system | DONE | See Task log |
-| T-004 Paths, logging, seeds | TODO | |
+| T-004 Paths, logging, seeds | DONE | See Task log |
 | T-005 Types and exceptions | TODO | |
 | T-006 Caching and manifests | TODO | |
 | T-007 Test harness and fixtures | TODO | |
@@ -289,6 +289,64 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - **Follow-ups filed:** none new.
 
 - **Verification:** Universal checklist run in full. DoD confirmed item by item: composition test passes (all 7 groups present), hash-reordering test passes, CLI-override test passes. **Falsifiability check performed as instructed:** temporarily changed `sort_keys=True` → `sort_keys=False` in `config_hash` — `test_config_hash_stable_under_key_reordering` failed exactly as expected (two different hashes for reordered-but-identical content), `test_config_hash_changes_with_content` still passed (confirming it wasn't a mass failure) — then reverted and re-ran clean. Full suite (`uv run pytest`): 6 passed. `ruff check` / `ruff format --check` / `mypy`: all clean. `pre-commit run --all-files`: all hooks passed. No file created outside the declared structure (`configs/**` matches `01-ARCHITECTURE.md` §4 exactly; `tests/unit/core/` matches the "mirror `src/`" rule in `07-CONVENTIONS.md` §7). No TODOs, no commented-out code. No data contract touched (confirmed none apply). No magic numbers (the one literal, `seed=42`, is a documented, CLI-overridable config default, not embedded in code) and no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-003 is Phase 0, both are mandatory only for later phases per `WORKFLOW.md` Step 5.
+
+---
+
+### T-004 — Paths, logging, seeds
+**Status:** DONE
+**Started:** 2026-08-15   **Completed:** 2026-08-15
+
+**Plan**
+
+- **Files created:**
+  - `src/pact/core/paths.py` — `Paths` (frozen dataclass: `raw, interim, processed, featurestore, quarantine, outputs, runs`) and `get_paths(cfg: DictConfig) -> Paths`, matching M01's public API exactly. Resolves `cfg.paths.root` against the repo root (`Path(__file__).resolve().parents[3]`, same anchor pattern as `config.py`) when relative, absolute otherwise — never `os.getcwd()`, per the task text and ADR-0022's consequence.
+  - `src/pact/core/seeds.py` — `set_all_seeds(seed: int, deterministic: bool = True) -> None` (Python `random`, NumPy, `torch.manual_seed`, `torch.cuda.manual_seed_all`; when `deterministic`, `torch.use_deterministic_algorithms(True, warn_only=True)` + cuDNN deterministic/no-benchmark — `warn_only=True` because ADR-0023 explicitly anticipates "some cuDNN kernels have no deterministic variant... recorded per run rather than silently ignored": warning rather than hard-crashing the pipeline is that recording) and `seed_worker(worker_id: int) -> None` (the standard `torch.initial_seed() % 2**32` DataLoader-worker reseed recipe).
+  - `src/pact/core/logging.py` — `get_logger(name: str) -> Logger`. stdlib `logging.getLogger(name)` with a `logging.Filter` (added once, idempotent) that stamps every record with a per-process `run_id` (`uuid.uuid4().hex[:8]`, generated once at module import). No handler/formatter configuration here — that's an application/script concern; this module's job is only to guarantee `record.run_id` exists so downstream formatters can use it, and to never use `print`.
+  - `tests/unit/core/test_paths.py`, `tests/unit/core/test_seeds.py`, `tests/unit/core/test_logging.py`.
+
+- **Files modified:**
+  - `.github/workflows/ci.yml` — sync step changes from `uv sync --extra dev` to `uv sync --extra dev --extra ml`. Required because `seeds.py` — per M01's own spec — hard-imports `torch`, which lives in the `ml` optional group (ADR-0001, kept isolated from base deps deliberately); CI cannot collect `test_seeds.py` without it. Not a new dependency (torch was already declared in `pyproject.toml` by T-002) — only which extras CI installs.
+  - `PROGRESS.md` — this entry.
+
+- **Public API added/changed:** `pact.core.paths.{Paths, get_paths}`, `pact.core.seeds.{set_all_seeds, seed_worker}`, `pact.core.logging.get_logger` — all exactly as specified in `02-MODULES.md` M01, no deviation.
+
+- **Contracts touched:** none — confirmed against `05-DATA-CONTRACTS.md` (C-01..C-14). `Paths` defines *where* contract artifacts live on disk; it does not itself read or write a contract schema.
+
+- **Tests to add:**
+  - `test_get_paths_all_seven_fields` — every `Paths` field present and equals `root/<subdir>` for a `tmp_path` root (the literal M01 API).
+  - `test_get_paths_relative_root_anchored_to_repo_root` — `root: "."` resolves against the repo root, not cwd.
+  - `test_get_paths_identical_from_different_cwd` — same `cfg`, `get_paths` called before and after `monkeypatch.chdir(tmp_path)`, asserts equal `Paths` — the literal DoD claim ("Paths resolve identically from CLI and pytest").
+  - `test_set_all_seeds_numpy_determinism`, `test_set_all_seeds_torch_determinism` — `set_all_seeds(42)` twice, stochastic op (`np.random.rand` / `torch.rand`) byte-identical both times — the literal DoD claim.
+  - `test_seed_worker_deterministic_given_same_torch_seed` — same `set_all_seeds` + `seed_worker(0)` twice → identical downstream `np.random` draw (regression guard: this is the one that fails if `seed_worker` is a no-op).
+  - `test_get_logger_stamps_run_id` — a record emitted through `get_logger(...)` carries a non-empty `run_id` attribute (via `caplog`).
+  - `test_get_logger_same_run_id_across_loggers` — two different logger names in the same process share one `run_id` (regression guard: catches accidentally regenerating the id per call).
+  - `test_get_logger_idempotent_filter` — calling `get_logger` twice for the same name doesn't double-stamp/duplicate the filter (regression guard for the "added once" claim).
+
+- **Risks / what could break:**
+  - **CI amendment required, not optional.** Confirmed by reading `.github/workflows/ci.yml`: it currently syncs only `--extra dev`. `seeds.py`'s unconditional `import torch` (required by M01's public API, not a choice) would make CI fail to even collect `test_seeds.py` without this change. Treating as a required amendment to an existing declared file, not a new undeclared file — no `01-ARCHITECTURE.md` change needed.
+  - `torch.cuda.manual_seed_all` / `cudnn.deterministic` / `use_deterministic_algorithms` are all safe to call on a CPU-only machine (they no-op or apply harmlessly without a CUDA device) — verified against Torch's documented behaviour, not assumed.
+  - `run_id` generation has no ADR or open-question coverage — it's a genuine judgment call (see `08-OPEN-QUESTIONS.md` check below). Kept to the minimum the task text asks for: a logger "tagged with run id" for correlating log lines within one process. Not building run-id propagation into MLflow's run tracking (ADR-0022) — that's M16/T-088 territory (the actual experiment-run id), not M01's per-process log-correlation id. Flagging so a later task doesn't assume these are the same id.
+  - `torch` download via `uv sync --extra ml` is a first-time, possibly slow fetch on this machine — accepted, required for this task's own tests to run.
+
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` apply (checked — no entry covers logging/run-id design).
+
+**Actual**
+
+- **What was built:** `src/pact/core/paths.py` (`Paths`, `get_paths`), `src/pact/core/seeds.py` (`set_all_seeds`, `seed_worker`), `src/pact/core/logging.py` (`get_logger`) — all exactly as specified in `02-MODULES.md` M01. `tests/unit/core/test_{paths,seeds,logging}.py` (11 tests). `.github/workflows/ci.yml` amended to sync `--extra ml` alongside `--extra dev`.
+
+- **Deviations from plan:**
+  1. The first version of `test_seed_worker_deterministic_given_same_torch_seed` was a false-positive test: it called `set_all_seeds(42)` + `seed_worker(0)` twice and compared the two draws, which passes even if `seed_worker` hardcodes its output (a constant compared against itself is always equal). Caught during the mandatory "verify a new test fails without the change" step — deliberately broke `seed_worker` (hardcoded `worker_seed = 0`) and the test still passed. **Fixed** by adding `test_seed_worker_depends_on_current_torch_seed`, which calls `seed_worker` after two *different* global seeds and asserts the draws differ — this one correctly failed against the broken version and passed after reverting. Not in the original plan's test list; added because the planned test turned out not to be a real regression guard.
+  2. Everything else (files, API, CI amendment) matches the plan as written.
+
+- **Decisions taken:** as recorded in the plan (CI `ml`-extra amendment, `warn_only=True` for `use_deterministic_algorithms`, per-process `run_id` scope, dataclass-based `Paths`) — no further judgment calls arose during implementation beyond the test-design fix above.
+
+- **Defaults assumed:** none beyond what the plan already recorded.
+
+- **New ADRs proposed:** none — ADR-0023 already covers the reproducibility design; this task implements it.
+
+- **Follow-ups filed:** none new.
+
+- **Verification:** Universal checklist run in full. DoD confirmed item by item: `set_all_seeds` gives byte-identical NumPy and Torch draws across two runs with the same seed (`test_set_all_seeds_numpy_determinism`, `test_set_all_seeds_torch_determinism`); `get_paths` gives identical results before/after `monkeypatch.chdir` (`test_get_paths_identical_from_different_cwd`). **Falsifiability check performed as instructed:** broke `seed_worker`'s `torch.initial_seed()` line (hardcoded to `0`) — the newly-added `test_seed_worker_depends_on_current_torch_seed` failed exactly as expected (see Deviations #1), the rest of the suite still passed (no mass failure), then reverted and reran clean. Full suite (`uv run pytest`): 17 passed (11 new + 6 from T-003). `ruff check` / `ruff format --check` / `mypy` / `pre-commit run --all-files`: all clean. No file created outside the declared structure (`paths.py`, `seeds.py`, `logging.py` all listed under `core/` in `01-ARCHITECTURE.md` §4; `tests/unit/core/` mirrors `src/` per `07-CONVENTIONS.md` §7). No TODOs, no commented-out code. No data contract touched (confirmed none apply — `Paths` locates artifacts, doesn't define their schema). No magic numbers (`seed` is always a caller-supplied parameter, never hardcoded in a function body) and no unseeded randomness. Leakage checklist and scientific-integrity checklist: **not applicable** — T-004 is Phase 0, both are mandatory only for later phases per `WORKFLOW.md` Step 5.
 
 ---
 
