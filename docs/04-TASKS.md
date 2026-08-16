@@ -98,6 +98,11 @@ Assign `valid_from` / `valid_to` per record rather than a single instant.
 `build_matched_negatives` (strict), `build_relaxed_negatives`, `matching_report`.
 **DoD:** Strict pool satisfies every matching criterion in ADR-0012: same season, same/adjacent district, sowing window ±10 days, same relative orbit where possible, and **explicitly reported "no rust observed"**. Covariate balance table produced. Relaxed pool built and kept separate.
 **ADR:** 0012
+**Note (2026-08-17):** on the real corpus this task's own matching logic is correct but the strict pool is 0 — traced to T-012's extraction granularity, not this task (OBS-005). See T-104. Not a hard dependency (ADR-0012's relaxed-pool fallback already covers this case honestly); re-run `matching_report` after T-104 lands to see whether it changes.
+
+### T-104 · Per-location extraction granularity · M02 · deps: T-012
+Out-of-sequence ID — filed 2026-08-17 against an already-built phase (OBS-005). `extract_newsletter` currently emits one row per state-section per issue; `_districts_in` joins every district/village mentioned anywhere in that section into a single semicolon-joined field (e.g. `"Ambala; found 40S leaf rust incidence...; Hisar; Rohtak; Sonipat"`). Real newsletters routinely report several distinct districts/villages per state paragraph, and several issues carry the data at native per-location granularity already — structured tables (e.g. the Karnataka 26-row village table, the Madhya Pradesh 15-district table, dated multi-village Maharashtra tables) that `pdfplumber.extract_tables()` (already a dependency, no new one needed) can pull directly, keyed by district/village rather than collapsed by state. Extend `extract_newsletter`/`extract_all` to emit one row per district/location where the source structure supports it (table rows, clearly delimited per-location bullets/sentences); prose sections with no such structure keep today's best-effort one-row-per-section behavior, documented not silently dropped.
+**DoD:** `district` is never a multi-district semicolon-joined blob when the source text/table actually distinguished separate locations. Tested against ≥3 real corpus issues with table-structured state sections (hand-verified expected row counts per table). `matching_report` (T-018) re-run against the refreshed corpus; the real strict/relaxed pool counts (whatever they turn out to be) are recorded honestly in `PROGRESS.md`, closing OBS-005 — this task's DoD is a correct extractor, not a target strict-pool size. No `05-DATA-CONTRACTS.md` schema change (row *count* changes, not the `district` field's type). No new ADR — same reasoning as T-012 (extraction heuristic is a reversible implementation detail); revisit if implementation turns out to require a genuine methodology decision.
 
 ### T-019 · Non-rust stress labels · M02 · deps: T-011
 Search state agriculture department and KVK bulletins for recorded non-rust stress events (lodging, terminal heat, aphid, nitrogen deficiency) at district-date resolution.
@@ -108,6 +113,7 @@ Search state agriculture department and KVK bulletins for recorded non-rust stre
 `build_bags` and `label_budget_report`. (Parcel intersection completes after T-041; build against a placeholder parcel set and re-run.)
 **DoD:** Bags conform to contract C-02. No parcel in two bags for the same date. Budget report gives counts by severity, season, district, and negative pool.
 **ADR:** 0009
+**Note (2026-08-17):** see T-104 — worth re-running after it lands, since the strict negative pool it draws on is currently 0 for an extraction-granularity reason, not a matching-logic one.
 
 ### T-021 · Label budget analysis and MDE · M02 · deps: T-020
 Compute minimum detectable effect for the actual bag count using `minimum_detectable_effect`; compare against the ≥5-point target.
