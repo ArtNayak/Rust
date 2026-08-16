@@ -21,6 +21,7 @@ from pact.groundtruth.extract import (
     _dates_in,
     _match_header,
     _rust_in,
+    _split_sections,
     assign_validity_window,
     extract_all,
     extract_newsletter,
@@ -45,6 +46,25 @@ def test_match_header_rejects_prose_line() -> None:
     assert _match_header("Surveys are conducted in Haryana and Punjab") is None
     assert _match_header("") is None
     assert _match_header("Central Zone (Madhya Pradesh, Chhattisgarh, Gujarat)") is None
+
+
+# --- _split_sections -----------------------------------------------------
+
+
+def test_split_sections_finds_hyphenated_state_wise_anchor() -> None:
+    """The 2026-format issues (Volume 31(3-5)) spell the section intro
+    "state-wise" (hyphenated) rather than "state wise" — a real regression
+    that silently zeroed out extraction for three consecutive real issues
+    before the `_ANCHOR_RE` fix (see PROGRESS.md Observed issues)."""
+    text = (
+        "Detailed state-wise reports are available below:\n"
+        "Haryana\n"
+        "No incidence of yellow rust was observed in the surveyed fields."
+    )
+    sections = _split_sections(text)
+    assert sections == [
+        ("Haryana", "No incidence of yellow rust was observed in the surveyed fields.")
+    ]
 
 
 # --- _dates_in ----------------------------------------------------------------

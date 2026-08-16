@@ -74,7 +74,11 @@ _DEFAULT_SURVEY_DATE_TOLERANCE_DAYS = 60
 # positives (aggregate tables, disease-management templates repeated
 # verbatim every issue) rather than real observations, so it is skipped
 # entirely. No anchor found -> nothing to extract -> confidence 0.0.
-_ANCHOR_RE = re.compile(r"state\s*wise|crop\s*health\s*report", re.IGNORECASE)
+# [\s-]* (not \s*) between "state" and "wise": the 2026-format issues
+# (Volume 31(3-5)) spell it "state-wise" (hyphenated), which a plain \s*
+# never matches — that silently zeroed out three consecutive issues before
+# this fix (see PROGRESS.md Observed issues).
+_ANCHOR_RE = re.compile(r"state[\s-]*wise|crop\s*health\s*report", re.IGNORECASE)
 
 _STATE_NAMES = sorted(
     [
