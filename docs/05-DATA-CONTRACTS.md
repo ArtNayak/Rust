@@ -85,6 +85,8 @@ Covariate balance between positive and negative pools for: sowing DOY (mean, sd,
 
 **Invariant.** Standardized mean difference reported for every continuous covariate. A |SMD| > 0.25 on any covariate is flagged in the report, not hidden.
 
+**Note (T-018).** `relative_orbit`/`pass_direction` distributions are `None` until scene data (C-04) is joined in — `SurveillanceRecord` carries no orbit field, and `SceneInventory` isn't built until M03 (T-023+). "Sowing DOY" is a proxy (`valid_from` offset from the record's own Rabi-season Nov-1 start, `negatives.py`'s `_reporting_offset_days`) pending a real per-parcel sowing estimate (T-047). Both are recorded honestly, not fabricated.
+
 ---
 
 ## C-04 — `SceneInventory`

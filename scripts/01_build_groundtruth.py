@@ -26,6 +26,11 @@ from pact.groundtruth.collect import collect_newsletters, coverage_report
 from pact.groundtruth.crosscheck import agreement_report, crosscheck_rusttracker
 from pact.groundtruth.extract import assign_validity_window, extract_all
 from pact.groundtruth.geocode import combine_boundary_levels, geocode_table
+from pact.groundtruth.negatives import (
+    build_matched_negatives,
+    build_relaxed_negatives,
+    matching_report,
+)
 
 
 def main() -> None:
@@ -135,6 +140,19 @@ def main() -> None:
         report["n_primary_records"],
         report["coverage_fraction"] * 100,
         agreement_str,
+    )
+
+    positives = crosschecked[crosschecked["rust_type"] != "none"]
+    matched_negatives = build_matched_negatives(positives, crosschecked, cfg)
+    relaxed_negatives = build_relaxed_negatives(positives, crosschecked, cfg, matched_negatives)
+    neg_report = matching_report(
+        positives, pd.concat([matched_negatives, relaxed_negatives], ignore_index=True)
+    )
+    logger.info(
+        "Matched negatives: %d strict, %d relaxed (of %d positives).",
+        neg_report["counts_by_pool"].get("matched", 0),
+        neg_report["counts_by_pool"].get("relaxed", 0),
+        neg_report["n_positive"],
     )
 
 

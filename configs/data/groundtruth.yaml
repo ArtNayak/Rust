@@ -72,3 +72,12 @@ boundaries:
       # regionally; recorded as a terminology bridge, not an exact match.
       admin_level: ADM3
       url: "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/IND/ADM3/geoBoundaries-IND-ADM3.geojson"
+
+# T-018 matched negative sampling — ADR-0012. sowing_window_tolerance_days
+# is ADR-0012's own literal "sowing window within ±10 days" figure, applied
+# to a proxy (each record's T-016 valid_from anchor, offset from its Rabi
+# season's Nov-1 start — see negatives.py's module docstring) since no
+# per-record sowing-date estimate exists yet (ADR-0007's fit is T-047,
+# downstream of parcel/phenology data not built until Phase 3).
+matching:
+  sowing_window_tolerance_days: 10
