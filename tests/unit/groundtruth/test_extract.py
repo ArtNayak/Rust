@@ -19,6 +19,7 @@ from omegaconf import OmegaConf
 from pact.core.exceptions import MissingDataError
 from pact.groundtruth.extract import (
     _dates_in,
+    _location_column_index,
     _match_header,
     _rust_in,
     _split_sections,
@@ -223,6 +224,152 @@ def test_extract_newsletter_2023_dec_states_and_rust_calls() -> None:
     # never names rust — so unknown, never inferred "none" (ADR-0028)
     assert by_state["Gujarat"]["rust_type"] is None
     assert all(r["extraction_confidence"] == 1.0 for r in rows)
+
+
+# --- _location_column_index: T-104 ---------------------------------------
+
+
+def test_location_column_index_finds_district_and_village() -> None:
+    assert _location_column_index(["District", "Village", "Taluka"]) == (0, 1)
+
+
+def test_location_column_index_village_only_header() -> None:
+    """Real shape (`Wheat-Crop-Health-Newsletter-Jan-2025.pdf`'s survey
+    table): no `District` column at all, only `Village`."""
+    assert _location_column_index(["S. No.", "Date of\nSurvey", "Village", "Lat"]) == (None, 2)
+
+
+def test_location_column_index_no_location_column() -> None:
+    """Real shape (a Mehtaensis pathotype-summary table) — never mistaken
+    for a location table."""
+    assert _location_column_index(["S. No.", "Description", "No of Pathotypes"]) == (None, None)
+
+
+def test_location_column_index_rejects_prose_cell_containing_the_word() -> None:
+    """Regression: real corpus false positive (`2018-02.pdf`, Haryana
+    section, page 14) — a misdetected "table" whose first cell is a full
+    prose sentence that happens to contain "village" ("The farmers in Laha
+    village area..."). A real header cell is short; this isn't — must not
+    be mistaken for a `Village` column.
+    """
+    header = [
+        None,
+        "The farmers in Laha village area sown variety SR 3122 (from Shriram seeds),",
+        None,
+        None,
+    ]
+    assert _location_column_index(header) == (None, None)
+
+
+# --- extract_newsletter: per-location tables, T-104 -----------------------
+# Three real corpus issues with table-structured state sections, hand-
+# verified against the source PDF (see T-104's PROGRESS.md plan for the
+# row-by-row derivation).
+
+
+def test_extract_newsletter_karnataka_village_table_splits_into_per_row_districts() -> None:
+    """`2026-01.pdf`'s Karnataka section reports via a `Village`/`District`
+    survey table spanning two pages (14 data rows each, no repeated header
+    on the second page) rather than prose — 28 real per-location rows, not
+    one collapsed row. Every row shares the section's own single
+    `rust_type`/`survey_date` (the documented per-table ceiling — table
+    cell SR/LR/LB codes aren't parsed per row).
+    """
+    rows = extract_newsletter(FIXTURES / "2026-01.pdf")
+    karnataka = [r for r in rows if r["state"] == "Karnataka"]
+    assert len(karnataka) == 28
+    assert karnataka[0]["district"] == "Vijayapura"
+    assert karnataka[-1]["district"] == "Belagavi"
+    assert all(r["rust_type"] == "mixed" for r in karnataka)
+    assert all(r["survey_date"] == date(2026, 1, 5) for r in karnataka)
+    # every other section is untouched — one row each, old `_districts_in`
+    # prose path (no location table in those sections)
+    assert sum(1 for r in rows if r["state"] != "Karnataka") == 7
+
+
+def test_extract_newsletter_madhya_pradesh_district_table_splits_into_per_row_districts() -> None:
+    """`2026-03.pdf`'s Madhya Pradesh section reports via a `District` table
+    spanning two pages (10 + 5 data rows, no repeated header on the second
+    page) — 15 real per-district rows.
+    """
+    rows = extract_newsletter(FIXTURES / "2026-03.pdf")
+    mp = [r for r in rows if r["state"] == "Madhya Pradesh"]
+    assert len(mp) == 15
+    assert [r["district"] for r in mp] == [
+        "Narmadapuram",
+        "Harda",
+        "Betul & Pandurna",
+        "Sehore",
+        "Raisen",
+        "Bhopal",
+        "Vidisha",
+        "Satana",
+        "Rewa",
+        "Sidhi",
+        "Narmadapuram",  # continuation table on the next page, real duplicate
+        "Singrauli",
+        "Damoh",
+        "Jabalpur",
+        "Narsinghpur",
+    ]
+
+
+def test_extract_newsletter_multiple_states_with_tables_attributed_correctly() -> None:
+    """`2018-02.pdf` has real `District`/`Village` survey tables for several
+    states — confirms each table is attributed to *its own* state, not
+    collapsed together, and that a state with no table (Haryana) keeps
+    today's one-row prose behavior even though its own section contains a
+    misdetected "table" whose first cell merely mentions the word "village"
+    in prose (page 14 — see `_location_column_index`'s regression test).
+    """
+    rows = extract_newsletter(FIXTURES / "2018-02.pdf")
+    by_state: dict[str, list[str | None]] = {}
+    for r in rows:
+        by_state.setdefault(r["state"], []).append(r["district"])
+
+    assert len(by_state["Punjab"]) == 23
+    assert by_state["Punjab"][0] == "Ropar"
+    assert len(by_state["Maharashtra"]) == 12
+    assert by_state["Maharashtra"][0] == "Baramati, Pune"
+    assert len(by_state["Gujarat"]) == 24
+    assert by_state["Gujarat"][0] == "Patan"
+    # the group-header "date" rows (e.g. a bare "14/02/2018" row spanning
+    # the whole table width) are never emitted as a district
+    assert "14/02/2018" not in by_state["Gujarat"]
+    # Haryana: no location table in its own section -> unaffected, one row
+    assert by_state["Haryana"] == ["Ambala"]
+
+
+def test_extract_newsletter_confidence_counts_table_section_once() -> None:
+    """A section with N table rows still contributes exactly 1 to the
+    confidence numerator (C-01's `extraction_confidence` is per *issue*,
+    via per-*section* signal — not per row; `2026-01.pdf`'s Karnataka
+    section becomes 28 rows but only 1 of 8 sections)."""
+    rows = extract_newsletter(FIXTURES / "2026-01.pdf")
+    # 8 sections total (7 single-row + Karnataka's 28), all signalled ->
+    # confidence 1.0, not diluted by Karnataka's extra rows.
+    assert len({r["state"] for r in rows}) == 8
+    assert all(r["extraction_confidence"] == 1.0 for r in rows)
+
+
+def test_extract_newsletter_prose_only_fixture_unaffected_by_table_code_path() -> None:
+    """Regression: none of the 5 original fixtures have a location table —
+    `2021-12.pdf`'s rows must be byte-identical to T-012's original
+    assertions, proving the new table code path never fires when there's
+    nothing for it to find."""
+    rows = extract_newsletter(FIXTURES / "2021-12.pdf")
+    by_state = {r["state"]: r for r in rows}
+    assert list(by_state) == [
+        "Haryana & Punjab",
+        "Jammu",
+        "Himachal Pradesh",
+        "Rajasthan",
+        "Madhya Pradesh",
+        "Bihar",
+        "Maharashtra",
+        "Karnataka",
+    ]
+    assert all(len([r for r in rows if r["state"] == s]) == 1 for s in by_state)
 
 
 # --- extract_all: corpus-level wiring ----------------------------------------

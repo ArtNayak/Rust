@@ -31,6 +31,15 @@ issue's own publication month into C-01's `valid_from`/`valid_to` window —
 the same "extraction ambiguity" this module already owns, just resolved
 against calendar time instead of against text.
 
+`_extract_location_tables` (T-104) also lives here: some issues report a
+state's survey at native per-district/village granularity in a structured
+table (a `District`/`Village` column) rather than free prose. Where such a
+table exists for a section, `extract_newsletter` emits one row per table
+row (real per-location `district` values) instead of the collapsed,
+semicolon-joined blob `_districts_in` produces for prose-only sections —
+see `_extract_location_tables`'s docstring for the granularity ceiling this
+still carries (rust status/variety/date are not read per table row).
+
 ponytail: section-splitting and field extraction are regex heuristics with
 a real, measurable ceiling (see `_scan_sections`/`_split_sections`) — not a
 learned parser. Upgrade path if precision matters more than this: hand-label
@@ -277,6 +286,137 @@ def _districts_in(body: str) -> str | None:
     return "; ".join(found[:8]) if found else None
 
 
+# A real column header ("District", "Village", "Villages/\nLocations") is
+# short; a prose sentence that happens to contain the word "village" (e.g.
+# "The farmers in Laha village area sown variety...", a real false positive
+# found in the 2018 corpus) is not. This length cap is what tells them apart
+# — see `_location_column_index`.
+_MAX_HEADER_CELL_LEN = 30
+
+
+def _location_column_index(header_row: list[str | None]) -> tuple[int | None, int | None]:
+    """`(district_col_idx, village_col_idx)` for a table's header row — index
+    of whichever column is titled `District` / `Village` (case-insensitive,
+    whitespace-collapsed), or `None` for a column that isn't present.
+    """
+    district_idx: int | None = None
+    village_idx: int | None = None
+    for i, cell in enumerate(header_row):
+        norm = re.sub(r"\s+", " ", cell or "").strip().lower()
+        if not norm or len(norm) > _MAX_HEADER_CELL_LEN:
+            continue
+        if district_idx is None and "district" in norm:
+            district_idx = i
+        if village_idx is None and "village" in norm:
+            village_idx = i
+    return district_idx, village_idx
+
+
+def _table_location_rows(
+    rows: list[list[str | None]], district_idx: int | None, village_idx: int | None
+) -> list[str]:
+    """One string per data row (`district` preferred, `village` fallback).
+
+    Skips a row when neither column has a value, and skips a row when every
+    *other* column is empty too — real newsletter tables routinely carry a
+    bare date as its own full-width "group" row above a run of district rows
+    (e.g. `["14/02/2018", None, None, None]`, 2018 Gujarat table) rather than
+    a per-location observation; a genuine data row always has something else
+    in it.
+    """
+    out: list[str] = []
+    for row in rows[1:]:
+        district = (
+            row[district_idx] if district_idx is not None and district_idx < len(row) else None
+        )
+        village = row[village_idx] if village_idx is not None and village_idx < len(row) else None
+        value = district or village
+        if not value:
+            continue
+        has_other_content = any(
+            cell is not None and cell.strip()
+            for i, cell in enumerate(row)
+            if i != district_idx and i != village_idx
+        )
+        if not has_other_content:
+            continue
+        out.append(re.sub(r"\s+", " ", value).strip())
+    return out
+
+
+def _extract_location_tables(pdf: Path) -> dict[str, list[str]]:
+    """`{state: [district_or_village, ...]}` — per-location rows pulled from
+    any table, on a page at or after the "state wise" anchor, whose header
+    row names a `District` or `Village` column (T-104: real newsletters
+    routinely report several distinct locations per state as a structured
+    table rather than one collapsed prose paragraph).
+
+    A table without such a column (unrelated summary tables that appear
+    elsewhere in some issues) is ignored. The table's state is whichever
+    recognized state header (`_match_header`, same rule `_split_sections`
+    uses) most recently preceded it, by vertical position, walking the
+    page's text lines and tables together in top-to-bottom order — carried
+    over from the previous page when no header appears on the table's own
+    page (real tables routinely continue across a page break with no
+    repeated header).
+
+    ponytail: this only reads the `district`/`village` cell per row —
+    `rust_type`/`severity_raw`/`survey_date`/`variety` stay at the section's
+    single prose-derived value in `extract_newsletter`, repeated across
+    every row from the same table, not parsed per row from the table's own
+    date/variety/SR-LR-LB columns. A real precision ceiling, not a silent
+    drop — the per-issue mention above documents it. Upgrade path: parse
+    those columns per row once per-location disease status is needed.
+    Same state-attribution ceiling as `_split_sections` itself: a state
+    whose own report is a single tableless one-liner, sandwiched between
+    another state's header and that other state's continued table on the
+    next page, would have the table mis-carried onto it — a pre-existing
+    section-boundary limitation, not new here.
+    """
+    by_state: dict[str, list[str]] = {}
+    current_state: str | None = None
+    anchor_seen = False
+    with pdfplumber.open(pdf) as doc:
+        for page in doc.pages:
+            lines = page.extract_text_lines() or []
+            anchor_top: float | None = None
+            if not anchor_seen:
+                if not _ANCHOR_RE.search(page.extract_text() or ""):
+                    continue
+                anchor_seen = True
+                for line in lines:
+                    if _ANCHOR_RE.search(line["text"]):
+                        anchor_top = line["top"]
+                        break
+
+            events: list[tuple[float, str, Any]] = []
+            for line in lines:
+                header = _match_header(line["text"])
+                if header:
+                    events.append((line["top"], "header", header))
+            for table in page.find_tables():
+                rows = table.extract() or []
+                if len(rows) < 2 or not rows[0]:
+                    continue
+                district_idx, village_idx = _location_column_index(rows[0])
+                if district_idx is None and village_idx is None:
+                    continue
+                events.append((table.bbox[1], "table", (rows, district_idx, village_idx)))
+            events.sort(key=lambda e: e[0])
+
+            for top, kind, payload in events:
+                if anchor_top is not None and top <= anchor_top:
+                    continue
+                if kind == "header":
+                    current_state = payload
+                elif current_state is not None:
+                    rows, district_idx, village_idx = payload
+                    values = _table_location_rows(rows, district_idx, village_idx)
+                    if values:
+                        by_state.setdefault(current_state, []).extend(values)
+    return by_state
+
+
 def _varieties_in(body: str) -> str | None:
     found = sorted({v.upper().replace(" ", "") for v in _VARIETY_RE.findall(body)})
     return ", ".join(found) if found else None
@@ -333,14 +473,25 @@ def _rust_in(body: str) -> tuple[str | None, str | None]:
 
 
 def extract_newsletter(pdf: Path) -> list[RawObservation]:
-    """One `RawObservation` per recognized state-section paragraph in `pdf`.
+    """One `RawObservation` per recognized location in `pdf`.
+
+    For most sections that's one row per state-section paragraph, using
+    `_districts_in`'s best-effort (possibly multi-district, semicolon-
+    joined) free-text read. When a section carries a structured
+    `District`/`Village` table instead (T-104 — `_extract_location_tables`),
+    one row is emitted per table row, each with its own real `district`
+    value, instead of one collapsed row per section — `rust_type`,
+    `severity_raw`, `survey_date`, and `variety` still come from the
+    section's own prose and are repeated across those rows (see
+    `_extract_location_tables`'s docstring for that ceiling).
 
     Every row carries the same `extraction_confidence` (per-issue, per
     C-01's contract note) — the fraction of recognized sections that
     produced at least one concrete signal (date, district, rust mention, or
-    variety). No sections found -> empty list (the caller is responsible
-    for still recording the issue at confidence 0.0, never silently
-    dropping it — see `extract_all`).
+    variety; a section with a location table always counts as a signal).
+    No sections found -> empty list (the caller is responsible for still
+    recording the issue at confidence 0.0, never silently dropping it — see
+    `extract_all`).
 
     Args:
         pdf: Path to one newsletter PDF.
@@ -354,20 +505,39 @@ def extract_newsletter(pdf: Path) -> list[RawObservation]:
     if not sections:
         return []
 
+    location_tables = _extract_location_tables(pdf)
+
     rows: list[RawObservation] = []
     n_signal = 0
     for state, body in sections:
-        district = _districts_in(body)
         dates = _dates_in(body)
         variety = _varieties_in(body)
         rust_type, severity_raw = _rust_in(body)
+        survey_date = dates[0] if dates else None
+        table_districts = location_tables.get(state, [])
+        if table_districts:
+            for table_district in table_districts:
+                rows.append(
+                    RawObservation(
+                        state=state,
+                        district=table_district,
+                        survey_date=survey_date,
+                        rust_type=rust_type,
+                        severity_raw=severity_raw,
+                        variety=variety,
+                        extraction_confidence=0.0,  # patched below once known
+                    )
+                )
+            n_signal += 1  # a location table is itself a concrete signal
+            continue
+        district = _districts_in(body)
         if district or dates or rust_type or variety:
             n_signal += 1
         rows.append(
             RawObservation(
                 state=state,
                 district=district,
-                survey_date=dates[0] if dates else None,
+                survey_date=survey_date,
                 rust_type=rust_type,
                 severity_raw=severity_raw,
                 variety=variety,
