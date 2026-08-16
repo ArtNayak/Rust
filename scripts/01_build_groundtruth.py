@@ -1,23 +1,29 @@
 #!/usr/bin/env python
-"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014, T-015, T-016.
+"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014, T-015, T-016, T-017.
 
 Thin wrapper only — all logic lives in `pact.groundtruth.collect`,
-`pact.groundtruth.extract`, `pact.groundtruth.boundaries`, and
-`pact.groundtruth.geocode` (`01-ARCHITECTURE.md`: "scripts/ — thin CLI
-entry points only, no logic"). Collection and boundary acquisition touch
-the network; extraction, geocoding, and temporal-window assignment do not.
+`pact.groundtruth.extract`, `pact.groundtruth.boundaries`,
+`pact.groundtruth.geocode`, and `pact.groundtruth.crosscheck`
+(`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry points only, no logic").
+Collection and boundary acquisition touch the network; extraction,
+geocoding, temporal-window assignment, and RustTracker cross-check do not.
 Not run by pytest (ADR-0024).
 """
 
 from __future__ import annotations
 
 import logging
+from typing import cast
+
+import geopandas as gpd
+import pandas as pd
 
 from pact.core.config import load_config
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 from pact.groundtruth.boundaries import acquire_boundaries, flag_reorganized_districts
 from pact.groundtruth.collect import collect_newsletters, coverage_report
+from pact.groundtruth.crosscheck import agreement_report, crosscheck_rusttracker
 from pact.groundtruth.extract import assign_validity_window, extract_all
 from pact.groundtruth.geocode import combine_boundary_levels, geocode_table
 
@@ -94,6 +100,41 @@ def main() -> None:
         "survey dates flagged for review).",
         len(windowed),
         n_temporal_review,
+    )
+
+    rt_path = get_paths(cfg).raw / "groundtruth" / "rusttracker" / "export.csv"
+    if rt_path.exists():
+        rt = pd.read_csv(rt_path, parse_dates=["survey_date"])
+        rt["survey_date"] = rt["survey_date"].dt.date
+    else:
+        # T-017: no live or archived RustTracker export has been obtainable
+        # as of 2026-08-16 (see crosscheck.py module docstring / PROGRESS.md).
+        # An empty export still runs the real cross-check, correctly
+        # reporting zero secondary-source coverage rather than skipping it.
+        logger.warning(
+            "No RustTracker export at %s; cross-check will report zero secondary-source coverage.",
+            rt_path,
+        )
+        rt = pd.DataFrame(
+            columns=["state", "district", "survey_date", "rust_type", "severity_level"]
+        )
+    # assign_validity_window is typed pd.DataFrame -> pd.DataFrame (T-016),
+    # but the real object flowing through since geocode_table is a
+    # GeoDataFrame — cast, not a runtime conversion.
+    crosschecked = crosscheck_rusttracker(cast(gpd.GeoDataFrame, windowed), rt)
+    report = agreement_report(crosschecked)
+    agreement_str = (
+        f"{report['overall_agreement_rate']:.2f}"
+        if report["overall_agreement_rate"] is not None
+        else "n/a"
+    )
+    logger.info(
+        "RustTracker cross-check: %d/%d records matched (%.0f%% coverage); "
+        "overall agreement rate: %s.",
+        report["n_matched"],
+        report["n_primary_records"],
+        report["coverage_fraction"] * 100,
+        agreement_str,
     )
 
 

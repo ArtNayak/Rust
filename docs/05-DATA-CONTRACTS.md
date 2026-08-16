@@ -41,8 +41,13 @@ Module M02. Format: GeoParquet. Path: `data/processed/groundtruth/surveillance_r
 | `variety` | str | yes | |
 | `extraction_confidence` | float | no | 0–1, per-issue |
 | `needs_review` | bool | no | Routed to manual review |
+| `rusttracker_matched` | bool | no | A RustTracker observation matched this record's district + temporal window (T-017) |
+| `rusttracker_rust_type` | str | yes | RustTracker's reported rust type for the matched observation; never overwrites `rust_type` |
+| `rusttracker_severity_level` | int | yes | RustTracker's reported severity, 0–4, for the matched observation; never overwrites `severity_level` |
+| `rusttracker_survey_date` | date | yes | RustTracker's own survey date for the matched observation |
+| `rusttracker_agrees` | bool | yes | `rust_type` and `severity_level` both equal the primary source's |
 
-**Invariants.** `valid_from ≤ valid_to`. `severity_level == 0` iff `rust_type == 'none'`. Every `severity_raw` maps through `SEVERITY_VOCAB` or the record raises — **never defaults to 0**. `geocode_precision == 'district'` does not permit treating the centroid as a point observation.
+**Invariants.** `valid_from ≤ valid_to`. `severity_level == 0` iff `rust_type == 'none'`. Every `severity_raw` maps through `SEVERITY_VOCAB` or the record raises — **never defaults to 0**. `geocode_precision == 'district'` does not permit treating the centroid as a point observation. `rusttracker_agrees` is non-null iff `rusttracker_matched` is `True`.
 
 ---
 
