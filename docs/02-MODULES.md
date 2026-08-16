@@ -87,6 +87,10 @@ def extract_newsletter(pdf: Path) -> list[RawObservation]: ...
 def extract_all(dir: Path, cfg) -> pd.DataFrame: ...   # → raw observation table
 def flag_low_confidence(df: pd.DataFrame) -> pd.DataFrame: ...  # needs manual review
 
+# extract.py — T-016
+def assign_validity_window(df: pd.DataFrame, manifest: pd.DataFrame,
+                           cfg=None) -> pd.DataFrame: ...  # → + valid_from, valid_to, temporal_needs_review
+
 # severity.py
 SEVERITY_VOCAB: dict[str, SeverityLevel]               # documented mapping, ADR-0010
 def normalize_severity(raw: str, cobb_pct: float | None, host_response: str | None
@@ -128,7 +132,7 @@ def label_budget_report(bags: pd.DataFrame) -> dict: ...      # drives Gate G1
 - Severity vocabulary varies between issues → `SEVERITY_VOCAB` is explicit and versioned; unmapped terms raise, they do not default to ABSENT.
 - District boundaries change between years → use a fixed boundary vintage, record it; flag districts affected by reorganization.
 - **Absence of a report treated as absence of disease** → forbidden. Negatives must be explicitly "no rust observed", per ADR-0012.
-- Temporal validity: a survey is informative over a window, not an instant → every record carries `valid_from` / `valid_to`.
+- Temporal validity: a survey is informative over a window, not an instant → every record carries `valid_from` / `valid_to` (`assign_validity_window`, T-016). An implausible extracted `survey_date` (typo, stale reference) is never trusted as the anchor — falls back to the issue's own reporting month, flagged for review, same "flag anomalies, never guess" rule as geocoding.
 
 **Required tests.** Severity parser against a table of ≥30 real newsletter strings including modified-Cobb forms; unmapped severity term raises; geocode precision recorded and never silently upgraded; matched-negative sampler produces covariate-balanced pools (assert balance on sowing window, orbit, district); bag construction never places one parcel in two bags for the same date.
 

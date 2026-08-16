@@ -1,7 +1,7 @@
 # PROGRESS
 
 **Current phase:** P0 complete (G0 PASS) — P1 (ground truth) and P2 (acquisition) in progress
-**Current task:** T-015 DONE — next unblocked task is T-016 (Temporal validity windows, P1)
+**Current task:** T-016 DONE — next unblocked task is T-017 (RustTracker cross-check, P1)
 **Last updated:** 2026-08-16
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
@@ -68,7 +68,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-013 Severity normalization | DONE | CI-based Cobb mapping documented in ADR-0010 — see Task log |
 | T-014 Administrative boundaries | DONE | geoBoundaries, commit-pinned; 5 cited reorganization events — see Task log |
 | T-015 Geocoding | DONE | Exact+diacritic-normalized match, spatial hierarchy check, review list — see Task log |
-| T-016 Temporal validity windows | TODO | |
+| T-016 Temporal validity windows | DONE | `assign_validity_window` in `extract.py`; real-corpus verified (168/168, 4 flagged) — see Task log |
 | T-017 RustTracker cross-check | TODO | |
 | T-018 Matched negative sampling | TODO | |
 | T-019 Non-rust stress labels | TODO | **Cannot be retrofitted after P2** |
@@ -987,6 +987,52 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 ---
 
+### T-016 — Temporal validity windows
+**Status:** DONE
+**Started:** 2026-08-16   **Completed:** 2026-08-16
+
+**Plan**
+
+- **Files created:** none. `01-ARCHITECTURE.md` §4 declares no dedicated file for T-016 (same as T-019/non-rust stress labels) — the function lives in an existing declared file, `extract.py`, the module that already owns `survey_date` extraction and its ambiguity (`extraction_confidence`, `manual_review.csv`).
+- **Files modified:**
+  - `src/pact/groundtruth/extract.py` — new `assign_validity_window(df, manifest, cfg) -> pd.DataFrame`, two new module constants with source comments.
+  - `configs/data/groundtruth.yaml` — two new `newsletter_sources` keys: `survey_window_days`, `survey_date_tolerance_days`.
+  - `docs/02-MODULES.md` — add `assign_validity_window` to `extract.py`'s API block under M02 (same amendment pattern T-013/T-014/T-015 used for their own functions).
+  - `scripts/01_build_groundtruth.py` — call `assign_validity_window` after `geocode_table`.
+  - `tests/unit/groundtruth/test_extract.py` — new tests.
+  - `PROGRESS.md` — this entry.
+- **Public API added:** `pact.groundtruth.extract.assign_validity_window(df: pd.DataFrame, manifest: pd.DataFrame, cfg: DictConfig) -> pd.DataFrame`. Joins `df` (has `issue_id`, `survey_date`) to `manifest` (T-011's `manifest.csv`, has `issue_id`, `issue_date`) and adds `valid_from`, `valid_to`, `temporal_needs_review`.
+- **Contracts touched:** C-01 `SurveillanceRecord` — populates the two required, non-nullable columns `valid_from`/`valid_to` (invariant `valid_from ≤ valid_to`). Also adds a bookkeeping column `temporal_needs_review`, not part of C-01, same non-contract-bookkeeping precedent as T-015's `geocode_needs_review`/`geocode_review_reason` (no task yet writes the final C-01 parquet, so this working table isn't the contract artifact itself).
+- **Window derivation rule (documented in the docstring, not just here):**
+  1. `issue_start` = the issue's own reporting month (`issue_date.replace(day=1)` — `collect.py`'s `parse_issue_metadata` always parses day-of-month as 1, "source newsletters report month-level dates, never a day").
+  2. If `survey_date` is present **and** within `survey_date_tolerance_days` (default 60 — twice the ~monthly cadence documented in `groundtruth.yaml`'s `expected_issues_per_season` comment) of `issue_start`: trust it as the anchor. Otherwise (missing, or implausibly far from the issue's own month) fall back to `issue_start` as the anchor — flagged via `temporal_needs_review=True` only when a `survey_date` was actually present and rejected (mirrors `geocode_needs_review`'s "flag anomalies, not mere absence" pattern).
+  3. `valid_from = anchor`, `valid_to = anchor + survey_window_days` (default 30, one newsletter cycle — the finding is the best available estimate of ground condition until superseded by the next report; forward-only, not centered, since backdating would fabricate information about conditions before the observation).
+  4. If neither `survey_date` nor a resolvable `issue_date` exists for a record, no anchor can be derived — raises `MissingDataError` (R7: fail loud, never silently impute; C-01 does not permit a null window).
+- **Tests to add:**
+  - `test_assign_validity_window_trusts_plausible_survey_date` — survey_date near issue month → window anchored on it, not flagged.
+  - `test_assign_validity_window_falls_back_to_issue_month_when_survey_date_missing` — the common case (64% of the real corpus), not flagged.
+  - `test_assign_validity_window_rejects_implausible_survey_date` — **regression, real corpus case**: issue `Jan.-2018`, extracted `survey_date=1018-01-19` (a real OCR/typo year found in `data/interim/groundtruth/raw_observations.parquet`) → falls back to issue month, flagged. The one that must fail without the plausibility guard.
+  - `test_assign_validity_window_year_off_survey_date_flagged` — real corpus case: issue `2023-12`, Haryana & Punjab, `survey_date=2022-12-20` (a full year off) → also falls back + flagged. This is the DoD's literal "ambiguous survey dating" case.
+  - `test_assign_validity_window_raises_when_no_date_information_at_all` — both `survey_date` and `issue_date` missing → `MissingDataError`.
+  - `test_assign_validity_window_invariant_valid_from_le_valid_to` — property check across a small batch.
+- **Risks / what could break:**
+  - The 30/60-day constants are a genuine judgment call, no ADR covers it — grounded in the already-documented ~monthly cadence, not arbitrary; recorded in Decisions log, not escalated (reversible, not a scientific-claim decision per `08-OPEN-QUESTIONS.md`'s escalation bar).
+  - The real `2023-12` fixture's `survey_date=2022-12-20` (asserted in `test_extract_newsletter_2023_dec_states_and_rust_calls`) is unaffected — that test asserts `extract_newsletter`'s raw output; `assign_validity_window` is a separate downstream function that never mutates `survey_date` itself.
+  - `manifest` missing an `issue_id` entirely is treated identically to a present-but-unparseable `issue_date` (both are "we don't know the issue's month") — one code path, not two.
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` (checked — no entry covers temporal-window derivation).
+
+**Actual**
+
+- **What was built:** `assign_validity_window(df, manifest, cfg=None)` in `src/pact/groundtruth/extract.py`, exactly as planned — joins `issue_id` → `issue_date` from `manifest`, anchors on `survey_date` when present and within `survey_date_tolerance_days` of the issue's own month, else falls back to the issue month, flags rejected-but-present `survey_date`s via `temporal_needs_review`, raises `MissingDataError` when neither exists. `configs/data/groundtruth.yaml` gained `survey_window_days`/`survey_date_tolerance_days`. `docs/02-MODULES.md` amended (API block + failure-modes bullet). `scripts/01_build_groundtruth.py` calls it after `geocode_table`. 7 new tests in `tests/unit/groundtruth/test_extract.py`.
+- **Deviations from plan:** none — implementation matches the plan's derivation rule and file list exactly. One process hiccup, not a plan deviation: mid-falsifiability-check, `git checkout -- src/pact/groundtruth/extract.py` was used to revert a deliberately-sabotaged guard and instead reverted the entire file to the last commit (wiping the real T-016 changes, which weren't committed yet). Caught immediately (`grep` for `assign_validity_window` came back empty) and redone from the same content, then re-verified with the full test suite — no data or decision lost, but recorded here as a real mistake, not smoothed over.
+- **Decisions taken:** the 30/60-day constants (see plan) — implemented as planned. No further judgment calls arose.
+- **Defaults assumed:** none beyond the plan's own recorded judgment calls.
+- **New ADRs proposed:** none — window-derivation constants are a reversible implementation detail (same bar as T-011/T-014/T-015's provider/format choices), not a scientific-claim decision.
+- **Follow-ups filed:** none new.
+- **Verification:** Universal checklist run in full. DoD confirmed: every record gets a window (real-corpus run below, 168/168, zero raises); rule documented in the function docstring, `groundtruth.yaml`'s comment, and here; tested on ambiguous survey dating with two **real** corpus cases (`Jan.-2018` issue's OCR-typo `1018-01-19`; `2023-12` issue's year-off `2022-12-20`), each asserted to fall back to the issue month and get flagged. **Falsifiability check performed**: temporarily replaced the tolerance guard's condition with `issue_start is None or True` (unconditional trust) — `test_assign_validity_window_rejects_implausible_survey_date` and `test_assign_validity_window_year_off_survey_date_flagged` failed exactly as expected (wrong `valid_from`), the other 24 tests in the file still passed (no mass failure), then reverted (see Deviations above for how that revert briefly went wrong, and how it was caught) and reran clean — 26/26. Full suite (`uv run pytest`): **186 passed** (179 prior + 7 new). `ruff check` / `ruff format --check` / `mypy src/pact`: all clean. **Real-corpus live check** (read-only, no network, no artifacts written): ran `assign_validity_window` over the actual `data/interim/groundtruth/raw_observations.parquet` (168 rows) joined against the real `manifest.csv` — 168/168 rows got a window, 0 `MissingDataError`s, the invariant `valid_from ≤ valid_to` held on every row, and exactly 4 records were flagged (including the two used as regression tests plus two more real anomalies of the same shape — a December-2022-issue and a January-2024-issue survey date each implausibly far from their own issue month). No file created outside the declared structure (no new file — `extract.py` already declared; `02-MODULES.md`/`groundtruth.yaml` amended, not created). No TODOs, no commented-out code. C-01 contract: `valid_from`/`valid_to` populated per its schema (non-null, `valid_from ≤ valid_to` invariant verified); `temporal_needs_review` is a working/bookkeeping column, same non-contract precedent as T-015's `geocode_needs_review` (no task yet writes the final C-01 parquet). No unseeded randomness. Leakage checklist / scientific-integrity checklist: **not applicable** — P1 is Phase 1, both are mandatory only for later phases per `WORKFLOW.md` Step 5.
+
+---
+
 ## Blocked
 
 | Task | Blocker | Options considered | Recommendation | Asked on |
@@ -1030,6 +1076,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | 2026-08-16 | T-014's `boundaries.py` has no declared home in `01-ARCHITECTURE.md`/`02-MODULES.md`'s M02 file list — amended both in the same commit before creating the file. | Same class of gap as T-002's CI-config file; `WORKFLOW.md` Step 2 requires catching this at plan time, not escalating (reversible, not a scientific-claim decision). | — |
 | 2026-08-16 | Boundary vintage: geoBoundaries gbOpen India release, pinned to git commit `9469f09` (state/district/block-equivalent, all `EPSG:4326`, live-verified 100% valid). `REORGANIZATION_EVENTS` scoped to Q2's 6 candidate states, each entry independently web-verified and cross-checked against the real downloaded ADM2 file. | Q10 requires "a single fixed vintage... recorded" but names no provider; no other ADR covers this. geoBoundaries was chosen because it's the only checked source providing all 3 levels as one open-licensed, commit-pinned family. | — |
 | 2026-08-16 | Geocoding: exact (diacritic/case/whitespace-normalized) name matching only, never fuzzy; broad-to-fine refinement stops at the first unresolved field and returns the coarsest confirmed polygon, flagged for review, rather than discarding the record; district/block candidates are restricted to those spatially within the already-matched parent (via `representative_point().within()`) since T-014's boundary levels carry no parent-attribute join key; `GeocodePrecision.VILLAGE` is declared (matches C-01) but unreachable — no village boundary source exists and `extract.py`'s real output has no `village` column. | No ADR covers geocoding matching strategy; DoD text ("unmatched names go to a review list, not a nearest-match guess") directly rules out fuzzy matching, matching ADR-0010's same rule for severity vocabulary. Diacritics (`Haryāna` etc.) and the collision risk were verified against the real T-014 data, not assumed. | — |
+| 2026-08-16 | Temporal validity window: `valid_from`/`valid_to` = `[anchor, anchor + 30 days]`, one-sided forward from the anchor. Anchor is `survey_date` when present and within 60 days of the issue's own reporting month, else the issue month itself. `assign_validity_window` lives in `extract.py` (no dedicated file declared for T-016 in `01-ARCHITECTURE.md` §4, same as T-019). | No ADR covers window derivation. 30/60 days are grounded in `groundtruth.yaml`'s already-documented ~monthly newsletter cadence (one cadence / twice cadence), not arbitrary; forward-only avoids fabricating pre-observation conditions. Verified against two real corpus anomalies (a typo year, a year-off survey date) that the tolerance guard correctly rejects. | — |
 
 ---
 

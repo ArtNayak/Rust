@@ -27,6 +27,15 @@ newsletter_sources:
   # extract.py) falls below this is routed to manual_review.csv rather
   # than trusted silently.
   min_extraction_confidence: 0.6
+  # T-016: temporal validity window. survey_window_days is one newsletter
+  # cycle (the ~monthly cadence documented above via
+  # expected_issues_per_season) — a record's window runs forward this many
+  # days from its anchor date. survey_date_tolerance_days is twice that
+  # cadence: an extracted survey_date further than this from its issue's
+  # own reporting month is treated as implausible (typo/stale reference)
+  # rather than trusted, per assign_validity_window in extract.py.
+  survey_window_days: 30
+  survey_date_tolerance_days: 60
 
 # Q3 default (08-OPEN-QUESTIONS.md): 2018-19 -> 2025-26, eight seasons.
 # Season = Rabi season start year (C-01 convention).

@@ -1,11 +1,12 @@
 #!/usr/bin/env python
-"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014, T-015.
+"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014, T-015, T-016.
 
 Thin wrapper only — all logic lives in `pact.groundtruth.collect`,
 `pact.groundtruth.extract`, `pact.groundtruth.boundaries`, and
 `pact.groundtruth.geocode` (`01-ARCHITECTURE.md`: "scripts/ — thin CLI
 entry points only, no logic"). Collection and boundary acquisition touch
-the network; extraction and geocoding do not. Not run by pytest (ADR-0024).
+the network; extraction, geocoding, and temporal-window assignment do not.
+Not run by pytest (ADR-0024).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 from pact.groundtruth.boundaries import acquire_boundaries, flag_reorganized_districts
 from pact.groundtruth.collect import collect_newsletters, coverage_report
-from pact.groundtruth.extract import extract_all
+from pact.groundtruth.extract import assign_validity_window, extract_all
 from pact.groundtruth.geocode import combine_boundary_levels, geocode_table
 
 
@@ -84,6 +85,15 @@ def main() -> None:
         len(geocoded),
         len(observations),
         n_needs_review,
+    )
+
+    windowed = assign_validity_window(geocoded, manifest, cfg)
+    n_temporal_review = int(windowed["temporal_needs_review"].sum()) if len(windowed) else 0
+    logger.info(
+        "Assigned temporal validity windows to %d records (%d implausible "
+        "survey dates flagged for review).",
+        len(windowed),
+        n_temporal_review,
     )
 
 

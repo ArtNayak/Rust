@@ -16,10 +16,12 @@ import pandas as pd
 import pytest
 from omegaconf import OmegaConf
 
+from pact.core.exceptions import MissingDataError
 from pact.groundtruth.extract import (
     _dates_in,
     _match_header,
     _rust_in,
+    assign_validity_window,
     extract_all,
     extract_newsletter,
     flag_low_confidence,
@@ -251,3 +253,121 @@ def test_extract_all_flags_zero_signal_and_missing_issues_for_review(tmp_path: P
     interim_dir = tmp_path / "data" / "interim" / "groundtruth"
     roundtrip = pd.read_parquet(interim_dir / "raw_observations.parquet")
     assert len(roundtrip) == len(df)
+
+
+# --- assign_validity_window: T-016 --------------------------------------
+
+
+def _manifest(rows: list[dict[str, object]]) -> pd.DataFrame:
+    return pd.DataFrame(rows, columns=["issue_id", "issue_date"])
+
+
+def test_assign_validity_window_trusts_plausible_survey_date() -> None:
+    df = pd.DataFrame(
+        [{"record_id": "r0", "issue_id": "issue-a", "survey_date": date(2021, 12, 10)}]
+    )
+    manifest = _manifest([{"issue_id": "issue-a", "issue_date": date(2021, 12, 1)}])
+
+    out = assign_validity_window(df, manifest)
+
+    assert out.loc[0, "valid_from"] == date(2021, 12, 10)
+    assert out.loc[0, "valid_to"] == date(2022, 1, 9)  # +30 days, the default
+    assert not out.loc[0, "temporal_needs_review"]
+
+
+def test_assign_validity_window_falls_back_to_issue_month_when_survey_date_missing() -> None:
+    """The common case — 64% of the real extracted corpus has no survey_date
+    at all. Falling back to the issue's own month is not an anomaly.
+    """
+    df = pd.DataFrame([{"record_id": "r0", "issue_id": "issue-a", "survey_date": None}])
+    manifest = _manifest([{"issue_id": "issue-a", "issue_date": date(2021, 12, 15)}])
+
+    out = assign_validity_window(df, manifest)
+
+    assert out.loc[0, "valid_from"] == date(2021, 12, 1)  # issue_date normalized to day 1
+    assert out.loc[0, "valid_to"] == date(2021, 12, 31)
+    assert not out.loc[0, "temporal_needs_review"]
+
+
+def test_assign_validity_window_rejects_implausible_survey_date() -> None:
+    """Regression: real corpus case (issue `Jan.-2018Vol-23-1.pdf`) —
+    `_dates_in`'s numeric-date regex extracted `1018-01-19` (an OCR/typo
+    year) as a `survey_date`, ~365,000 days from the issue's actual month.
+    Trusting it verbatim would produce a nonsensical thousand-year-wide
+    window; this is the guard that must reject it.
+    """
+    df = pd.DataFrame(
+        [{"record_id": "r0", "issue_id": "jan-2018", "survey_date": date(1018, 1, 19)}]
+    )
+    manifest = _manifest([{"issue_id": "jan-2018", "issue_date": date(2018, 1, 1)}])
+
+    out = assign_validity_window(df, manifest)
+
+    assert out.loc[0, "valid_from"] == date(2018, 1, 1)  # falls back to issue month
+    assert out.loc[0, "valid_to"] == date(2018, 1, 31)
+    assert out.loc[0, "temporal_needs_review"]  # flagged, not silently dropped
+
+
+def test_assign_validity_window_year_off_survey_date_flagged() -> None:
+    """Real corpus case (issue `2023-12`, Haryana & Punjab section):
+    extracted `survey_date` is 2022-12-20, a full year before the issue's
+    own month — the DoD's literal "ambiguous survey dating" case.
+    """
+    df = pd.DataFrame(
+        [{"record_id": "r0", "issue_id": "dec-2023", "survey_date": date(2022, 12, 20)}]
+    )
+    manifest = _manifest([{"issue_id": "dec-2023", "issue_date": date(2023, 12, 1)}])
+
+    out = assign_validity_window(df, manifest)
+
+    assert out.loc[0, "valid_from"] == date(2023, 12, 1)
+    assert out.loc[0, "temporal_needs_review"]
+
+
+def test_assign_validity_window_raises_when_no_date_information_at_all() -> None:
+    df = pd.DataFrame([{"record_id": "r0", "issue_id": "unknown-issue", "survey_date": None}])
+    manifest = _manifest([{"issue_id": "unknown-issue", "issue_date": None}])
+
+    with pytest.raises(MissingDataError, match="no_date_information"):
+        assign_validity_window(df, manifest)
+
+
+def test_assign_validity_window_invariant_valid_from_le_valid_to() -> None:
+    df = pd.DataFrame(
+        [
+            {"record_id": "r0", "issue_id": "a", "survey_date": date(2020, 2, 5)},
+            {"record_id": "r1", "issue_id": "a", "survey_date": None},
+            {"record_id": "r2", "issue_id": "b", "survey_date": date(1018, 1, 19)},
+        ]
+    )
+    manifest = _manifest(
+        [
+            {"issue_id": "a", "issue_date": date(2020, 2, 1)},
+            {"issue_id": "b", "issue_date": date(2020, 3, 1)},
+        ]
+    )
+
+    out = assign_validity_window(df, manifest)
+
+    assert (out["valid_from"] <= out["valid_to"]).all()
+
+
+def test_assign_validity_window_config_overrides_defaults() -> None:
+    """`survey_window_days`/`survey_date_tolerance_days` are config-driven
+    (`groundtruth.yaml`), not hardcoded — regression guard for that wiring.
+    """
+    df = pd.DataFrame([{"record_id": "r0", "issue_id": "a", "survey_date": date(2020, 3, 1)}])
+    manifest = _manifest([{"issue_id": "a", "issue_date": date(2020, 1, 1)}])  # 60 days off
+    cfg = OmegaConf.create(
+        {
+            "data": {
+                "newsletter_sources": {"survey_date_tolerance_days": 90, "survey_window_days": 7}
+            }
+        }
+    )
+
+    out = assign_validity_window(df, manifest, cfg)
+
+    assert out.loc[0, "valid_from"] == date(2020, 3, 1)  # trusted: within the widened tolerance
+    assert out.loc[0, "valid_to"] == date(2020, 3, 8)  # 7-day window, not the 30-day default
+    assert not out.loc[0, "temporal_needs_review"]

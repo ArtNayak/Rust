@@ -25,6 +25,12 @@ Output is a raw-stage bookkeeping artifact, not yet contract C-01
 to `data/interim/groundtruth/{raw_observations.parquet,manual_review.csv}`,
 same non-contract scoping as `collect.py`'s `manifest.csv` (T-011).
 
+`assign_validity_window` (T-016) also lives here: it turns the extracted
+`survey_date` (a specific day, when the extractor found one) plus the
+issue's own publication month into C-01's `valid_from`/`valid_to` window —
+the same "extraction ambiguity" this module already owns, just resolved
+against calendar time instead of against text.
+
 ponytail: section-splitting and field extraction are regex heuristics with
 a real, measurable ceiling (see `_scan_sections`/`_split_sections`) — not a
 learned parser. Upgrade path if precision matters more than this: hand-label
@@ -35,7 +41,7 @@ swap in a small NER model once enough labels exist.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -43,7 +49,7 @@ import pandas as pd
 import pdfplumber
 from omegaconf import DictConfig
 
-from pact.core.exceptions import PactError
+from pact.core.exceptions import MissingDataError, PactError
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 
@@ -53,6 +59,13 @@ from pact.core.paths import get_paths
 # min_extraction_confidence` — callers should pass that value explicitly;
 # this is only the fallback when they don't.
 _DEFAULT_CONFIDENCE_THRESHOLD = 0.6
+
+# T-016 temporal validity window defaults — see `groundtruth.yaml`'s
+# `newsletter_sources.survey_window_days`/`survey_date_tolerance_days` for
+# the source comment; these are only the fallback when a caller doesn't
+# pass `cfg`.
+_DEFAULT_SURVEY_WINDOW_DAYS = 30
+_DEFAULT_SURVEY_DATE_TOLERANCE_DAYS = 60
 
 # The real "state wise crop health" section (the only part of the issue this
 # extractor targets) always follows one of these two intro phrases in every
@@ -449,3 +462,105 @@ def extract_all(newsletter_dir: Path, cfg: DictConfig) -> pd.DataFrame:
     review_df.to_csv(dest_dir / "manual_review.csv", index=False)
     df.to_parquet(dest_dir / "raw_observations.parquet", index=False)
     return df
+
+
+def _as_date(value: Any) -> date | None:
+    """Normalize `value` to a plain `date`, or `None` if absent.
+
+    Handles every representation a date can take after a parquet/CSV round
+    trip: a `datetime.date`, a `pandas.Timestamp`, an ISO date string, or a
+    missing marker (`None`/`NaN`/`NaT`).
+    """
+    if value is None or pd.isna(value):
+        return None
+    if isinstance(value, date) and not isinstance(value, pd.Timestamp):
+        return value
+    return pd.Timestamp(value).date()
+
+
+def assign_validity_window(
+    df: pd.DataFrame, manifest: pd.DataFrame, cfg: DictConfig | None = None
+) -> pd.DataFrame:
+    """Assign a `[valid_from, valid_to]` temporal window to every record — a
+    survey is informative over a window, not an instant (M02 failure modes,
+    C-01's `valid_from`/`valid_to`).
+
+    Derivation rule (see `groundtruth.yaml`'s `newsletter_sources.
+    survey_window_days`/`survey_date_tolerance_days` for the source
+    comment):
+
+    1. `issue_start` = the issue's own reporting month (`issue_date` looked
+       up from `manifest` by `issue_id`, normalized to day 1 —
+       `collect.py`'s `parse_issue_metadata` never parses a real day, only
+       month + year).
+    2. If the record's `survey_date` (from `extract_newsletter`'s body-text
+       extraction) is present and within `survey_date_tolerance_days` of
+       `issue_start`, it anchors the window — it's a real, specific
+       observation day. Otherwise (missing, or implausibly far from the
+       issue's own month — a typo year or a stale reference) the window
+       falls back to `issue_start`, which is always grounded in real
+       metadata. A `survey_date` that was present but rejected sets
+       `temporal_needs_review=True`; a merely-absent one does not (that is
+       the expected, common case, not an anomaly).
+    3. `valid_from = anchor`, `valid_to = anchor + survey_window_days` — the
+       finding is treated as the best available estimate of ground
+       condition for one newsletter cycle, forward-only (backdating would
+       fabricate information about conditions before the observation).
+
+    Args:
+        df: Rows with at least `issue_id` and `survey_date` columns
+            (`extract_all`'s or `geocode_table`'s output).
+        manifest: `collect_newsletters`'s manifest (`issue_id`,
+            `issue_date`).
+        cfg: Composed config with `data.newsletter_sources.
+            survey_window_days`/`survey_date_tolerance_days`. `None` uses
+            the module defaults.
+
+    Returns:
+        `df` with `valid_from`, `valid_to` (both `date`, never null — C-01)
+        and `temporal_needs_review` (bool) added.
+
+    Raises:
+        MissingDataError: A record has neither a plausible `survey_date`
+            nor a resolvable `issue_date` — no anchor can be derived
+            without fabricating one (ADR-0028, R7: fail loud, never impute).
+    """
+    sources = cfg.data.newsletter_sources if cfg is not None else {}
+    window_days = int(sources.get("survey_window_days", _DEFAULT_SURVEY_WINDOW_DAYS))
+    tolerance_days = int(
+        sources.get("survey_date_tolerance_days", _DEFAULT_SURVEY_DATE_TOLERANCE_DAYS)
+    )
+    issue_dates = manifest.set_index("issue_id")["issue_date"]
+
+    valid_from: list[date] = []
+    valid_to: list[date] = []
+    needs_review: list[bool] = []
+    for _, row in df.iterrows():
+        survey_date = _as_date(row.get("survey_date"))
+        issue_date = _as_date(issue_dates.get(row["issue_id"]))
+        issue_start = issue_date.replace(day=1) if issue_date is not None else None
+
+        if survey_date is not None and (
+            issue_start is None or abs((survey_date - issue_start).days) <= tolerance_days
+        ):
+            anchor, flagged = survey_date, False
+        elif issue_start is not None:
+            anchor, flagged = issue_start, survey_date is not None
+        else:
+            raise MissingDataError(
+                "No survey_date or resolvable issue_date; cannot derive a "
+                "temporal validity window without fabricating one.",
+                stage="groundtruth_temporal",
+                record_id=str(row.get("record_id")),
+                reason_code="no_date_information",
+            )
+
+        valid_from.append(anchor)
+        valid_to.append(anchor + timedelta(days=window_days))
+        needs_review.append(flagged)
+
+    result = df.copy()
+    result["valid_from"] = valid_from
+    result["valid_to"] = valid_to
+    result["temporal_needs_review"] = needs_review
+    return result
