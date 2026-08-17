@@ -189,6 +189,14 @@ def process_batch(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...
 # calibrate.py
 def apply_orbit(...), def thermal_noise_removal(...), def calibrate_beta0(...)
 
+# dem.py — amendment 2026-08-18 (T-026): `terrain_flatten` below always took a
+# `dem: Array` as a given input; nothing declared where that DEM comes from.
+def tiles_for_aoi(aoi: Polygon) -> list[str]: ...    # 1x1deg Copernicus DEM tile ids covering aoi
+def detect_voids(dem: Array, nodata: float) -> Array: ...            # bool mask
+def fill_voids(dem: Array, void_mask: Array, coarse_dem: Array) -> Array: ...  # same-shape fill
+def acquire_dem(aoi: Polygon, dest: Path, cfg) -> DemResult: ...
+    # DemResult: path, n_void_pixels, n_filled_pixels, quarantined_tiles
+
 # terrain.py
 def terrain_flatten(beta0: Array, dem: Array, geom: Geometry) -> Array: ...   # → gamma0
 def layover_shadow_mask(dem: Array, geom: Geometry) -> Array: ...             # critical for hills

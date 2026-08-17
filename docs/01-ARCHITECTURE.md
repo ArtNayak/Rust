@@ -176,6 +176,7 @@ pact/
 │   │   ├── __init__.py
 │   │   ├── chain.py
 │   │   ├── calibrate.py
+│   │   ├── dem.py                 # amendment 2026-08-18 (T-026): DEM acquisition + void fill
 │   │   ├── terrain.py
 │   │   ├── speckle.py
 │   │   └── angle_norm.py
