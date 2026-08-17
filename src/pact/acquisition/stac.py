@@ -39,6 +39,8 @@ _ORBIT_STATE_TO_PASS_DIRECTION = {
     "descending": PassDirection.DESCENDING,
 }
 
+_SENSOR_TO_COLLECTION = {"sar": _S1_COLLECTION, "optical": _S2_COLLECTION}
+
 
 def get_cdse_credentials() -> tuple[str, str]:
     """Read CDSE credentials from the environment.
@@ -228,8 +230,12 @@ def _item_to_scene_meta(item: pystac.Item, sensor: str) -> SceneMeta:
     )
 
 
-def _open_client(token: str) -> Client:
-    """Open a STAC client with the retry policy and bearer token attached."""
+def open_stac_client(token: str) -> Client:
+    """Open a STAC client with the retry policy and bearer token attached.
+
+    Not underscore-prefixed: shared within M03 (`download.py`'s `get_item`
+    also needs an authenticated client), not just `stac.py`-internal.
+    """
     stac_io = StacApiIO(
         headers={"Authorization": f"Bearer {token}"},
         max_retries=STAC_RETRY_POLICY,
@@ -270,14 +276,14 @@ def _search(
     """
     username, password = get_cdse_credentials()
     token = get_access_token(username, password)
-    client = _open_client(token)
+    client = open_stac_client(token)
     try:
         items = _run_search(client, collection, aoi, start, end)
     except APIError as exc:
         if getattr(exc, "status_code", None) != 401:
             raise
         token = get_access_token(username, password)  # refresh
-        client = _open_client(token)
+        client = open_stac_client(token)
         items = _run_search(client, collection, aoi, start, end)  # retry once; a 2nd failure raises
     return [_item_to_scene_meta(item, sensor) for item in items]
 
@@ -304,3 +310,44 @@ def search_s1(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> list[Sce
 def search_s2(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> list[SceneMeta]:
     """Search CDSE's `sentinel-2-l2a` STAC collection. See `search_s1`."""
     return _search(_S2_COLLECTION, "optical", aoi, start, end, cfg)
+
+
+def get_item(scene_id: str, sensor: str, client: Client) -> pystac.Item:
+    """Look up one CDSE STAC item by its id.
+
+    C-04 (`SceneInventory`) stores no asset href, only the STAC item id
+    (`scene_id`) — `download.py` uses this to resolve a downloadable asset
+    for an inventory row at download time.
+
+    Args:
+        scene_id: The STAC item id (C-04's primary key).
+        sensor: `"sar"` | `"optical"` — selects which collection to search.
+        client: An already-authenticated client (`open_stac_client`).
+
+    Returns:
+        The matching `pystac.Item`.
+
+    Raises:
+        PactError: `sensor` is unrecognized (`reason_code="unknown_sensor"`),
+            or zero or more than one item matched `scene_id`
+            (`reason_code="scene_not_found"` — C-04's PK should be unique).
+    """
+    try:
+        collection = _SENSOR_TO_COLLECTION[sensor]
+    except KeyError:
+        raise PactError(
+            f"Unrecognized sensor {sensor!r} — expected 'sar' or 'optical'.",
+            stage="acquisition",
+            record_id=scene_id,
+            reason_code="unknown_sensor",
+        ) from None
+
+    items = list(client.search(collections=[collection], ids=[scene_id]).items())
+    if len(items) != 1:
+        raise PactError(
+            f"Expected exactly 1 STAC item for scene_id={scene_id!r}, found {len(items)}.",
+            stage="acquisition",
+            record_id=scene_id,
+            reason_code="scene_not_found",
+        )
+    return items[0]

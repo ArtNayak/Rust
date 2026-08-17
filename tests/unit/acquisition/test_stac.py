@@ -164,7 +164,7 @@ def _patch_credentials_and_client(monkeypatch: pytest.MonkeyPatch, token_calls: 
         return token
 
     monkeypatch.setattr("pact.acquisition.stac.get_access_token", _fake_get_access_token)
-    monkeypatch.setattr("pact.acquisition.stac._open_client", lambda token: f"client({token})")
+    monkeypatch.setattr("pact.acquisition.stac.open_stac_client", lambda token: f"client({token})")
 
 
 def test_search_refreshes_token_and_retries_once_on_401(monkeypatch: pytest.MonkeyPatch) -> None:
