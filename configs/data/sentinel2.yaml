@@ -1,3 +1,9 @@
 # Populated by T-022 (STAC search) / T-023 (scene inventory).
 source: sentinel2
 collection: sentinel-2-l2a # CDSE STAC collection id, live-verified T-022; L2A per 00-PROJECT-BRIEF.md
+
+# T-023: filter_inventory criteria. All null = no filtering -- no
+# scientific cloud-cover threshold is fixed at this phase.
+inventory_filter:
+  relative_orbits: null # list[int] | null
+  max_cloud_cover_pct: null # float | null

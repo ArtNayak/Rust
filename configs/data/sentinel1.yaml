@@ -2,6 +2,13 @@
 source: sentinel1
 collection: sentinel-1-grd # CDSE STAC collection id, live-verified T-022
 
+# T-023: filter_inventory criteria. All null = no filtering -- no
+# scientific threshold (preferred orbit, mode) is fixed at this phase.
+inventory_filter:
+  relative_orbits: null # list[int] | null
+  modes: null # list[str] | null, e.g. ["IW"]
+  polarizations: null # list[str] | null, e.g. ["VV", "VH"]
+
 # T-009: throwaway AOI/date range for CDSE connectivity verification only
 # (scripts/02_acquire.py). Not the study AOI — Q2's real district list is
 # selected data-driven in Phase 1, not chosen up front.
