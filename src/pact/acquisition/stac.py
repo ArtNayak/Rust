@@ -1,26 +1,43 @@
-"""CDSE authentication and connectivity — M03, ADR-0003, T-009.
+"""CDSE authentication and STAC search — M03, ADR-0003, T-009, T-022.
 
 Credential loading and OAuth2 token acquisition for the Copernicus Data
-Space Ecosystem. `search_s1`/`search_s2` (the rest of M03's public API) are
-T-022's deliverable; this module only proves the account/token/query path
-works end to end, per T-009's DoD.
+Space Ecosystem, plus `search_s1`/`search_s2` — the rest of M03's public
+API declared in `02-MODULES.md`.
 """
 
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
+from datetime import date, datetime
 
+import pystac
 import requests
 from omegaconf import DictConfig
 from pystac_client import Client
+from pystac_client.exceptions import APIError
+from pystac_client.stac_api_io import StacApiIO
+from shapely.geometry import Polygon, shape
 
+from pact.core.constants import STAC_RETRY_POLICY
 from pact.core.exceptions import PactError
+from pact.core.types import PassDirection
 
 _TOKEN_URL = (
     "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
 )
 _STAC_URL = "https://stac.dataspace.copernicus.eu/v1"
 _CLIENT_ID = "cdse-public"  # CDSE's documented public client — no client secret
+
+# CDSE STAC collection ids — live-verified 2026-08-18 (T-022). Sentinel-2
+# L2A per `00-PROJECT-BRIEF.md`'s data sources (surface reflectance, not L1C).
+_S1_COLLECTION = "sentinel-1-grd"
+_S2_COLLECTION = "sentinel-2-l2a"
+
+_ORBIT_STATE_TO_PASS_DIRECTION = {
+    "ascending": PassDirection.ASCENDING,
+    "descending": PassDirection.DESCENDING,
+}
 
 
 def get_cdse_credentials() -> tuple[str, str]:
@@ -125,3 +142,165 @@ def check_connectivity(cfg: DictConfig) -> int:
         datetime=f"{cfg.data.test_aoi.start}/{cfg.data.test_aoi.end}",
     )
     return len(list(search.items()))
+
+
+@dataclass(frozen=True)
+class SceneMeta:
+    """One matched STAC item — M03, feeds `inventory.build_inventory` (C-04, T-023).
+
+    Carries only the fields obtainable from a STAC search response.
+    `constellation_regime`, `download_status`, `checksum`, and
+    `quarantine_reason` are C-04 (`SceneInventory`) columns computed or set
+    later, by `build_inventory` (T-023) and `download_scenes` (T-025)
+    respectively — not by search.
+
+    Fields that don't apply to a scene's sensor (e.g. `tile_id` for SAR,
+    `mode` for optical) are `None`, never fabricated (ADR-0028).
+    """
+
+    scene_id: str
+    platform: str  # "S1A" | "S1C" | "S1D" | "S2A" | "S2B" | "S2C" — C-04
+    sensor: str  # "sar" | "optical" — C-04
+    acquisition_time: datetime  # UTC
+    relative_orbit: int
+    pass_direction: PassDirection | None  # SAR only
+    mode: str | None  # "IW"; SAR only
+    polarizations: tuple[str, ...] | None  # e.g. ("VV", "VH"); SAR only
+    tile_id: str | None  # MGRS tile, e.g. "43REQ"; optical only
+    cloud_cover_pct: float | None  # 0-100; optical only
+    footprint: Polygon  # EPSG:4326, per the STAC item-geometry spec
+
+
+def _platform_code(raw: str) -> str:
+    """CDSE's lowercase STAC `platform` (`"sentinel-1a"`) to C-04's short code (`"S1A"`)."""
+    return raw.replace("sentinel-", "S", 1).upper()
+
+
+def _pass_direction(raw: str) -> PassDirection:
+    try:
+        return _ORBIT_STATE_TO_PASS_DIRECTION[raw]
+    except KeyError:
+        raise PactError(
+            f"Unrecognized STAC 'sat:orbit_state' value {raw!r} — expected "
+            "'ascending' or 'descending'. CDSE's STAC schema may have changed.",
+            stage="acquisition",
+            reason_code="unknown_orbit_state",
+        ) from None
+
+
+def _item_to_scene_meta(item: pystac.Item, sensor: str) -> SceneMeta:
+    """Map one CDSE STAC item to `SceneMeta`. Property names live-verified 2026-08-18."""
+    props = item.properties
+    is_sar = sensor == "sar"
+    assert item.datetime is not None  # every item in this catalogue carries a datetime
+
+    pass_direction = mode = polarizations = None
+    if is_sar:
+        pass_direction = _pass_direction(props["sat:orbit_state"])
+        mode = props.get("sar:instrument_mode")
+        pols = props.get("sar:polarizations")
+        polarizations = tuple(pols) if pols else None
+
+    tile_id = cloud_cover_pct = None
+    if not is_sar:
+        grid_code = props.get("grid:code")
+        tile_id = grid_code.removeprefix("MGRS-") if grid_code else None
+        cloud_cover_pct = props.get("eo:cloud_cover")
+
+    assert item.geometry is not None  # every item in this catalogue carries a geometry
+    footprint = shape(item.geometry)
+    assert isinstance(footprint, Polygon), (
+        f"expected a Polygon footprint for {item.id!r}, got {type(footprint).__name__}"
+    )
+
+    return SceneMeta(
+        scene_id=item.id,
+        platform=_platform_code(props["platform"]),
+        sensor=sensor,
+        acquisition_time=item.datetime,
+        relative_orbit=props["sat:relative_orbit"],
+        pass_direction=pass_direction,
+        mode=mode,
+        polarizations=polarizations,
+        tile_id=tile_id,
+        cloud_cover_pct=cloud_cover_pct,
+        footprint=footprint,
+    )
+
+
+def _open_client(token: str) -> Client:
+    """Open a STAC client with the retry policy and bearer token attached."""
+    stac_io = StacApiIO(
+        headers={"Authorization": f"Bearer {token}"},
+        max_retries=STAC_RETRY_POLICY,
+    )
+    return Client.open(_STAC_URL, stac_io=stac_io)
+
+
+def _run_search(
+    client: Client, collection: str, aoi: Polygon, start: date, end: date
+) -> list[pystac.Item]:
+    search = client.search(
+        collections=[collection],
+        intersects=aoi,
+        datetime=f"{start.isoformat()}/{end.isoformat()}",
+    )
+    return list(search.items())  # pystac-client follows the STAC API's `next` links itself
+
+
+def _search(
+    collection: str, sensor: str, aoi: Polygon, start: date, end: date, cfg: DictConfig
+) -> list[SceneMeta]:
+    """Search one CDSE STAC collection, recovering from an expired token.
+
+    `cfg` matches `02-MODULES.md`'s declared M03 signature for `search_s1`/
+    `search_s2`; this implementation doesn't read from it — the collection
+    id is fixed per function, and the retry policy is `core.constants`, not
+    config (see `PROGRESS.md` T-022).
+
+    Pagination is handled by `pystac_client` itself (it follows the STAC
+    API's `next` links transparently — live-verified against a real,
+    multi-page CDSE result this session). Rate limiting (HTTP 429) and
+    transient 5xx are retried with backoff at the HTTP layer
+    (`STAC_RETRY_POLICY`, live-verified to recover a real 429). A 401
+    (expired access token) can't be fixed by retrying the same request, so
+    it's handled here instead: refresh the token, reopen the client, and
+    retry the whole search exactly once. A second 401 is a real auth
+    failure, not expiry, and is raised.
+    """
+    username, password = get_cdse_credentials()
+    token = get_access_token(username, password)
+    client = _open_client(token)
+    try:
+        items = _run_search(client, collection, aoi, start, end)
+    except APIError as exc:
+        if getattr(exc, "status_code", None) != 401:
+            raise
+        token = get_access_token(username, password)  # refresh
+        client = _open_client(token)
+        items = _run_search(client, collection, aoi, start, end)  # retry once; a 2nd failure raises
+    return [_item_to_scene_meta(item, sensor) for item in items]
+
+
+def search_s1(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> list[SceneMeta]:
+    """Search CDSE's `sentinel-1-grd` STAC collection.
+
+    Args:
+        aoi: Area of interest, EPSG:4326.
+        start, end: Inclusive UTC date range.
+        cfg: Composed config — declared by `02-MODULES.md`'s M03 API,
+            unused by this implementation (see `_search`'s docstring).
+
+    Returns:
+        One `SceneMeta` per matched scene, in the order CDSE returns them.
+
+    Raises:
+        PactError: missing/invalid CDSE credentials, or an unrecognized
+            `sat:orbit_state` value in the response.
+    """
+    return _search(_S1_COLLECTION, "sar", aoi, start, end, cfg)
+
+
+def search_s2(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> list[SceneMeta]:
+    """Search CDSE's `sentinel-2-l2a` STAC collection. See `search_s1`."""
+    return _search(_S2_COLLECTION, "optical", aoi, start, end, cfg)

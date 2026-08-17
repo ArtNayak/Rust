@@ -1,6 +1,6 @@
-# Populated by T-022 (STAC search) / T-023 (scene inventory). Placeholder
-# here proves config composition only.
+# Populated by T-022 (STAC search) / T-023 (scene inventory).
 source: sentinel1
+collection: sentinel-1-grd # CDSE STAC collection id, live-verified T-022
 
 # T-009: throwaway AOI/date range for CDSE connectivity verification only
 # (scripts/02_acquire.py). Not the study AOI — Q2's real district list is

@@ -1,15 +1,43 @@
-"""Unit tests for `pact.acquisition.stac` — credential loading and the auth
-error-response shape only. No test touches the network (ADR-0024);
-`check_connectivity` and the real CDSE token exchange are verified manually
-via `scripts/02_acquire.py`.
+"""Unit tests for `pact.acquisition.stac` — credential loading, the auth
+error-response shape, STAC item-to-`SceneMeta` mapping, and the 401
+refresh-and-retry wiring. No test touches the network (ADR-0024);
+`check_connectivity`, `search_s1`, and `search_s2` are verified manually,
+live, via `scripts/02_acquire.py`.
 """
 
 from __future__ import annotations
 
-import pytest
+from datetime import UTC, date, datetime
 
-from pact.acquisition.stac import get_access_token, get_cdse_credentials
+import pystac
+import pytest
+from omegaconf import DictConfig
+from pystac_client.exceptions import APIError
+from shapely.geometry import Polygon, box, mapping
+
+from pact.acquisition.stac import (
+    _item_to_scene_meta,
+    _platform_code,
+    get_access_token,
+    get_cdse_credentials,
+    search_s1,
+)
 from pact.core.exceptions import PactError
+from pact.core.types import PassDirection
+
+_AOI = box(75.7, 30.8, 75.9, 31.0)
+_ACQUISITION_TIME = datetime(2023, 1, 10, 13, 4, 25, tzinfo=UTC)
+_CFG = DictConfig({})  # search_s1/search_s2 don't read from cfg — see stac.py's docstring
+
+
+def _make_item(properties: dict[str, object]) -> pystac.Item:
+    return pystac.Item(
+        id="test-item",
+        geometry=mapping(_AOI),
+        bbox=list(_AOI.bounds),
+        datetime=_ACQUISITION_TIME,
+        properties=properties,
+    )
 
 
 def test_get_cdse_credentials_raises_when_both_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,3 +75,153 @@ def test_get_access_token_raises_clear_error_on_401(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("pact.acquisition.stac.requests.post", _fake_post)
     with pytest.raises(PactError, match="401"):
         get_access_token("user@example.com", "wrong-password")
+
+
+# --- _platform_code ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("sentinel-1a", "S1A"),
+        ("sentinel-1c", "S1C"),
+        ("sentinel-1d", "S1D"),
+        ("sentinel-2a", "S2A"),
+        ("sentinel-2b", "S2B"),
+        ("sentinel-2c", "S2C"),
+    ],
+)
+def test_platform_code_maps_sentinel_ids(raw: str, expected: str) -> None:
+    assert _platform_code(raw) == expected
+
+
+# --- _item_to_scene_meta -----------------------------------------------------
+
+_SAR_PROPS = {
+    "platform": "sentinel-1a",
+    "sat:relative_orbit": 100,
+    "sat:orbit_state": "ascending",
+    "sar:instrument_mode": "IW",
+    "sar:polarizations": ["VV", "VH"],
+}
+
+_OPTICAL_PROPS = {
+    "platform": "sentinel-2a",
+    "sat:relative_orbit": 5,
+    "grid:code": "MGRS-43REQ",
+    "eo:cloud_cover": 0.06,
+}
+
+
+def test_item_to_scene_meta_sar() -> None:
+    scene = _item_to_scene_meta(_make_item(_SAR_PROPS), sensor="sar")
+    assert scene.scene_id == "test-item"
+    assert scene.platform == "S1A"
+    assert scene.sensor == "sar"
+    assert scene.acquisition_time == _ACQUISITION_TIME
+    assert scene.relative_orbit == 100
+    assert scene.pass_direction == PassDirection.ASCENDING
+    assert scene.mode == "IW"
+    assert scene.polarizations == ("VV", "VH")
+    # optical-only fields never fabricated for a SAR scene
+    assert scene.tile_id is None
+    assert scene.cloud_cover_pct is None
+    assert isinstance(scene.footprint, Polygon)
+
+
+def test_item_to_scene_meta_optical() -> None:
+    scene = _item_to_scene_meta(_make_item(_OPTICAL_PROPS), sensor="optical")
+    assert scene.platform == "S2A"
+    assert scene.sensor == "optical"
+    assert scene.relative_orbit == 5
+    assert scene.tile_id == "43REQ"
+    assert scene.cloud_cover_pct == 0.06
+    # SAR-only fields never fabricated for an optical scene
+    assert scene.pass_direction is None
+    assert scene.mode is None
+    assert scene.polarizations is None
+
+
+def test_item_to_scene_meta_unknown_orbit_state_raises() -> None:
+    props = {**_SAR_PROPS, "sat:orbit_state": "sideways"}
+    with pytest.raises(PactError, match="sideways"):
+        _item_to_scene_meta(_make_item(props), sensor="sar")
+
+
+# --- search_s1 / search_s2: pagination is pystac-client's own job (verified
+# live, `scripts/02_acquire.py`); these test only the 401 refresh-and-retry
+# wiring this task adds on top, offline. -------------------------------------
+
+
+def _patch_credentials_and_client(monkeypatch: pytest.MonkeyPatch, token_calls: list[str]) -> None:
+    monkeypatch.setattr(
+        "pact.acquisition.stac.get_cdse_credentials", lambda: ("user@example.com", "hunter2")
+    )
+
+    def _fake_get_access_token(username: str, password: str) -> str:
+        token = f"token-{len(token_calls) + 1}"
+        token_calls.append(token)
+        return token
+
+    monkeypatch.setattr("pact.acquisition.stac.get_access_token", _fake_get_access_token)
+    monkeypatch.setattr("pact.acquisition.stac._open_client", lambda token: f"client({token})")
+
+
+def test_search_refreshes_token_and_retries_once_on_401(monkeypatch: pytest.MonkeyPatch) -> None:
+    token_calls: list[str] = []
+    search_calls: list[str] = []
+    _patch_credentials_and_client(monkeypatch, token_calls)
+
+    def _fake_run_search(
+        client: object, collection: str, aoi: object, start: object, end: object
+    ) -> list[pystac.Item]:
+        search_calls.append(str(client))
+        if len(search_calls) == 1:
+            err = APIError("unauthorized")
+            err.status_code = 401
+            raise err
+        return [_make_item(_SAR_PROPS)]
+
+    monkeypatch.setattr("pact.acquisition.stac._run_search", _fake_run_search)
+
+    result = search_s1(_AOI, date(2023, 1, 1), date(2023, 1, 15), cfg=_CFG)
+
+    assert len(result) == 1
+    assert token_calls == ["token-1", "token-2"]  # initial fetch + refresh after the 401
+    assert search_calls == ["client(token-1)", "client(token-2)"]  # retried on the new client
+
+
+def test_search_raises_after_second_401(monkeypatch: pytest.MonkeyPatch) -> None:
+    token_calls: list[str] = []
+    _patch_credentials_and_client(monkeypatch, token_calls)
+
+    def _always_401(
+        client: object, collection: str, aoi: object, start: object, end: object
+    ) -> list[pystac.Item]:
+        err = APIError("unauthorized")
+        err.status_code = 401
+        raise err
+
+    monkeypatch.setattr("pact.acquisition.stac._run_search", _always_401)
+
+    with pytest.raises(APIError):
+        search_s1(_AOI, date(2023, 1, 1), date(2023, 1, 15), cfg=_CFG)
+    assert token_calls == ["token-1", "token-2"]  # refreshed once, then gave up
+
+
+def test_search_reraises_non_401_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    token_calls: list[str] = []
+    _patch_credentials_and_client(monkeypatch, token_calls)
+
+    def _rate_limited(
+        client: object, collection: str, aoi: object, start: object, end: object
+    ) -> list[pystac.Item]:
+        err = APIError("still rate-limited after retries")
+        err.status_code = 429
+        raise err
+
+    monkeypatch.setattr("pact.acquisition.stac._run_search", _rate_limited)
+
+    with pytest.raises(APIError):
+        search_s1(_AOI, date(2023, 1, 1), date(2023, 1, 15), cfg=_CFG)
+    assert token_calls == ["token-1"]  # no pointless token refresh for a non-auth error
