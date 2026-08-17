@@ -222,6 +222,59 @@ def flag_reorganized_districts(cfg: DictConfig) -> pd.DataFrame:
     )
 
 
+def rank_districts(records: gpd.GeoDataFrame) -> pd.DataFrame:
+    """Q2's data-driven district ranking (`08-OPEN-QUESTIONS.md`): rank
+    districts on (a) number of ICAR-IIWBR rust observations, (b) Sentinel-1
+    acquisition density, (c) wheat area fraction — T-105, fallback A
+    (`00-PROJECT-BRIEF.md` §9).
+
+    Only (a) is computable today: (b) needs `SceneInventory` (C-04, M03),
+    not built until T-022+; (c) needs a wheat mask/crop map (T-038/T-039,
+    P2), also not built. Both are reported as `None`, never fabricated
+    (R7) — the same honesty precedent as `negatives.py`'s orbit/
+    pass-direction fields.
+
+    Args:
+        records: C-01-shaped geocoded records (any subset, typically the
+            full severity-normalized corpus). Ranking counts rows with
+            `rust_type != "none"` — an explicit rust observation, not a
+            "no rust" report or an ungeocoded/unreported one.
+
+    Returns:
+        One row per district with `rust_type != "none"` observations,
+        columns `state`, `district`, `n_rust_observations`,
+        `s1_acquisition_density` (`None`), `wheat_area_fraction` (`None`),
+        `rank` (1 = most observations). Sorted by `n_rust_observations`
+        descending, ties broken alphabetically by district for a
+        deterministic, reviewable order. Empty if `records` has no
+        positive rows.
+    """
+    empty_columns = [
+        "state",
+        "district",
+        "n_rust_observations",
+        "s1_acquisition_density",
+        "wheat_area_fraction",
+        "rank",
+    ]
+    if records.empty or "rust_type" not in records.columns:
+        return pd.DataFrame(columns=empty_columns)
+    positives = records[records["rust_type"] != "none"]
+    if positives.empty:
+        return pd.DataFrame(columns=empty_columns)
+    counts = (
+        positives.groupby(["state", "district"])
+        .size()
+        .reset_index(name="n_rust_observations")
+        .sort_values(["n_rust_observations", "district"], ascending=[False, True])
+        .reset_index(drop=True)
+    )
+    counts["s1_acquisition_density"] = None
+    counts["wheat_area_fraction"] = None
+    counts["rank"] = counts.index + 1
+    return counts
+
+
 def acquire_boundaries(cfg: DictConfig) -> dict[str, gpd.GeoDataFrame]:
     """Download, validate, and load all three boundary levels.
 

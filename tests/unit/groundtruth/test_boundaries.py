@@ -16,7 +16,7 @@ import geopandas as gpd
 import pandas as pd
 import pytest
 from omegaconf import OmegaConf
-from shapely.geometry import Polygon, mapping
+from shapely.geometry import Point, Polygon, mapping
 
 from pact.core.exceptions import PactError
 from pact.groundtruth.boundaries import (
@@ -25,6 +25,7 @@ from pact.groundtruth.boundaries import (
     download_boundary,
     flag_reorganized_districts,
     load_boundaries,
+    rank_districts,
 )
 
 _SQUARE = Polygon([(75, 30), (76, 30), (76, 31), (75, 31)])
@@ -204,3 +205,76 @@ def test_acquire_boundaries_writes_manifest_and_returns_all_levels(
     manifest = pd.read_csv(tmp_path / "groundtruth" / "boundaries" / "manifest.csv")
     assert set(manifest["level"]) == {"state", "district", "block"}
     assert (manifest["n_features"] == 1).all()
+
+
+# --- rank_districts (Q2, T-105) -------------------------------------------------
+
+
+def _records(rows: list[dict[str, object]]) -> gpd.GeoDataFrame:
+    df = pd.DataFrame(rows)
+    return gpd.GeoDataFrame(df, geometry=[Point(0, 0)] * len(df), crs="EPSG:4326")
+
+
+def test_rank_districts_orders_by_observation_count_desc() -> None:
+    records = _records(
+        [
+            {"state": "Punjab", "district": "Ludhiana", "rust_type": "yellow"},
+            {"state": "Punjab", "district": "Ludhiana", "rust_type": "brown"},
+            {"state": "Haryana", "district": "Karnal", "rust_type": "yellow"},
+        ]
+    )
+    ranking = rank_districts(records)
+    assert list(ranking["district"]) == ["Ludhiana", "Karnal"]
+    assert list(ranking["n_rust_observations"]) == [2, 1]
+    assert list(ranking["rank"]) == [1, 2]
+
+
+def test_rank_districts_ties_broken_alphabetically() -> None:
+    records = _records(
+        [
+            {"state": "Punjab", "district": "Ludhiana", "rust_type": "yellow"},
+            {"state": "Haryana", "district": "Karnal", "rust_type": "yellow"},
+        ]
+    )
+    ranking = rank_districts(records)
+    assert list(ranking["district"]) == ["Karnal", "Ludhiana"]
+
+
+def test_rank_districts_excludes_no_rust_records() -> None:
+    records = _records(
+        [
+            {"state": "Punjab", "district": "Ludhiana", "rust_type": "none"},
+            {"state": "Haryana", "district": "Karnal", "rust_type": "yellow"},
+        ]
+    )
+    ranking = rank_districts(records)
+    assert list(ranking["district"]) == ["Karnal"]
+
+
+def test_rank_districts_records_unavailable_criteria_as_none() -> None:
+    # (b) Sentinel-1 acquisition density and (c) wheat area fraction have
+    # no data source until M03/wheat-mask tasks land (T-022+, T-038/T-039)
+    # -- must be None, never fabricated (R7).
+    records = _records([{"state": "Punjab", "district": "Ludhiana", "rust_type": "yellow"}])
+    ranking = rank_districts(records)
+    assert ranking.iloc[0]["s1_acquisition_density"] is None
+    assert ranking.iloc[0]["wheat_area_fraction"] is None
+
+
+def test_rank_districts_empty_input() -> None:
+    ranking = rank_districts(_records([]))
+    assert ranking.empty
+    assert list(ranking.columns) == [
+        "state",
+        "district",
+        "n_rust_observations",
+        "s1_acquisition_density",
+        "wheat_area_fraction",
+        "rank",
+    ]
+
+
+def test_rank_districts_all_none_rust_type_returns_empty() -> None:
+    records = _records([{"state": "Punjab", "district": "Ludhiana", "rust_type": "none"}])
+    ranking = rank_districts(records)
+    assert ranking.empty

@@ -36,7 +36,11 @@ from pact.core.config import load_config
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 from pact.evaluation.statistics import minimum_detectable_effect
-from pact.groundtruth.boundaries import acquire_boundaries, flag_reorganized_districts
+from pact.groundtruth.boundaries import (
+    acquire_boundaries,
+    flag_reorganized_districts,
+    rank_districts,
+)
 from pact.groundtruth.collect import collect_newsletters, coverage_report
 from pact.groundtruth.crosscheck import agreement_report, crosscheck_rusttracker
 from pact.groundtruth.extract import assign_validity_window, extract_all
@@ -182,6 +186,21 @@ def main() -> None:
             len(crosschecked),
             severity_quarantined["reason_code"].value_counts().to_dict(),
         )
+
+    # T-105 (fallback A, Gate G1 FAIL): Q2's data-driven district ranking
+    # over the full geocoded corpus. Criterion (a) only — (b) S1 acquisition
+    # density and (c) wheat area fraction have no data source yet (M03/
+    # wheat-mask tasks not started); rank_districts records them as None,
+    # never fabricated. configs/region/primary.yaml is populated from this
+    # ranking's full district list — see PROGRESS.md T-105 for why "widen
+    # until the strict pool reaches target" is already exhausted at this
+    # (maximal, unrestricted) extent.
+    ranking = rank_districts(severity_normalized)
+    logger.info(
+        "Q2 district ranking (criterion (a) only, %d districts): %s",
+        len(ranking),
+        ranking[["state", "district", "n_rust_observations"]].to_dict("records"),
+    )
 
     positives = severity_normalized[severity_normalized["rust_type"] != "none"]
     matched_negatives = build_matched_negatives(positives, severity_normalized, cfg)

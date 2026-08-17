@@ -219,6 +219,37 @@ def test_build_matched_negatives_never_uses_unreported_record_as_negative() -> N
     assert len(out) == 0
 
 
+def test_build_matched_negatives_restricting_records_never_increases_matched_pool() -> None:
+    # T-105: build_matched_negatives has no region/geography filter -- it
+    # already searches the full `all_records`/`positives` it's given.
+    # Restricting those inputs to a subset (simulating a narrower "primary
+    # region" selection) can only drop candidate pairs, never add new
+    # ones -- so the matched count for any subset is bounded above by the
+    # unrestricted count. This is the mathematical basis for T-105's
+    # finding that "broadening geography" cannot rescue a strict pool that
+    # is already 0 on the full, unrestricted corpus.
+    negative_in_district_a = _records(
+        [
+            {
+                "record_id": "neg1",
+                "season": 2023,
+                "district": "DistrictA",
+                "rust_type": "none",
+                "valid_from": date(2023, 11, 15),  # offset 14 days, diff 5 -- matches
+            }
+        ]
+    )
+    full = pd.concat([_POSITIVE, negative_in_district_a])
+    restricted = pd.concat([_POSITIVE])  # DistrictC-only "primary region": no candidates at all
+
+    matched_full = build_matched_negatives(_POSITIVE, full, _cfg())
+    matched_restricted = build_matched_negatives(_POSITIVE, restricted, _cfg())
+
+    assert len(matched_restricted) <= len(matched_full)
+    assert len(matched_full) == 1  # the unrestricted run is the ceiling
+    assert len(matched_restricted) == 0  # the subset can't exceed it
+
+
 def test_build_matched_negatives_empty_positives_returns_empty() -> None:
     empty_pos = _records([])
     all_records = _records(
