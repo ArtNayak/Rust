@@ -1,13 +1,27 @@
 #!/usr/bin/env python
-"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014, T-015, T-016, T-017.
+"""CLI entry point: build the M02 groundtruth corpus — T-011, T-012, T-014,
+T-015, T-016, T-017, T-018, T-021.
 
 Thin wrapper only — all logic lives in `pact.groundtruth.collect`,
 `pact.groundtruth.extract`, `pact.groundtruth.boundaries`,
-`pact.groundtruth.geocode`, and `pact.groundtruth.crosscheck`
+`pact.groundtruth.geocode`, `pact.groundtruth.crosscheck`,
+`pact.groundtruth.severity`, `pact.groundtruth.negatives`, and
+`pact.evaluation.statistics`
 (`01-ARCHITECTURE.md`: "scripts/ — thin CLI entry points only, no logic").
-Collection and boundary acquisition touch the network; extraction,
-geocoding, temporal-window assignment, and RustTracker cross-check do not.
-Not run by pytest (ADR-0024).
+Collection and boundary acquisition touch the network; everything else does
+not. Not run by pytest (ADR-0024).
+
+**No real `Bag` (C-02) is built here.** `build_bags` needs real parcel
+geometry, and none exists anywhere in this repo yet (T-041, Geometry QC,
+is not done; `data/processed/parcels/` is empty). The only parcel table
+that exists — `tests/fixtures`' synthetic 5-square unit-test fixture — is
+nowhere near real record locations, and running `build_bags` against it
+would fabricate a bag count, not compute one (`CLAUDE.md` R7). Gate G1's
+bag-count criteria are therefore reported against an explicit **upper-bound
+proxy**: every record that would pass `build_bags`'s own `usable` filter
+(`rust_type != "none"` or a tagged `negative_pool`) — real bags can only be
+fewer than this, never more, since some records may intersect zero
+parcels. See `PROGRESS.md`'s T-021 entry.
 """
 
 from __future__ import annotations
@@ -21,6 +35,7 @@ import pandas as pd
 from pact.core.config import load_config
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
+from pact.evaluation.statistics import minimum_detectable_effect
 from pact.groundtruth.boundaries import acquire_boundaries, flag_reorganized_districts
 from pact.groundtruth.collect import collect_newsletters, coverage_report
 from pact.groundtruth.crosscheck import agreement_report, crosscheck_rusttracker
@@ -31,6 +46,15 @@ from pact.groundtruth.negatives import (
     build_relaxed_negatives,
     matching_report,
 )
+from pact.groundtruth.severity import normalize_severity_table
+
+# ADR-0021's power table implies this rate throughout (25/100, 50/200,
+# 100/400, 200/800) — there is no *observed* discordant rate before any
+# model is trained, so this planning assumption is used until T-063 has
+# real B6/PACT predictions to compute one from. See PROGRESS.md T-021.
+_ASSUMED_DISCORDANT_RATE = 0.25
+# 06-EXPERIMENT-PROTOCOL.md §4: "Folds: 5 per regime" — frozen, not a guess.
+_N_FOLDS = 5
 
 
 def main() -> None:
@@ -142,17 +166,83 @@ def main() -> None:
         agreement_str,
     )
 
-    positives = crosschecked[crosschecked["rust_type"] != "none"]
-    matched_negatives = build_matched_negatives(positives, crosschecked, cfg)
-    relaxed_negatives = build_relaxed_negatives(positives, crosschecked, cfg, matched_negatives)
+    # T-021 (closes OBS-004): every C-01 record needs severity_level before
+    # bags or the label budget can be evaluated — normalize_severity_table
+    # quarantines (not raises on) any unmapped severity string, so one bad
+    # record from a real corpus run doesn't abort the whole script.
+    # normalize_severity_table is typed pd.DataFrame -> pd.DataFrame (it
+    # only adds columns, per-row), but the real object is a GeoDataFrame,
+    # same cast precedent as `windowed` above.
+    severity_normalized, severity_quarantined = normalize_severity_table(crosschecked)
+    severity_normalized = cast(gpd.GeoDataFrame, severity_normalized)
+    if len(severity_quarantined):
+        logger.warning(
+            "Quarantined %d/%d records: unmapped or missing severity text (reason codes: %s).",
+            len(severity_quarantined),
+            len(crosschecked),
+            severity_quarantined["reason_code"].value_counts().to_dict(),
+        )
+
+    positives = severity_normalized[severity_normalized["rust_type"] != "none"]
+    matched_negatives = build_matched_negatives(positives, severity_normalized, cfg)
+    relaxed_negatives = build_relaxed_negatives(
+        positives, severity_normalized, cfg, matched_negatives
+    )
     neg_report = matching_report(
-        positives, pd.concat([matched_negatives, relaxed_negatives], ignore_index=True)
+        positives,
+        cast(
+            gpd.GeoDataFrame, pd.concat([matched_negatives, relaxed_negatives], ignore_index=True)
+        ),
     )
     logger.info(
         "Matched negatives: %d strict, %d relaxed (of %d positives).",
         neg_report["counts_by_pool"].get("matched", 0),
         neg_report["counts_by_pool"].get("relaxed", 0),
         neg_report["n_positive"],
+    )
+
+    # --- T-021: Gate G1 (label budget) evaluated with real numbers where
+    # possible. Bag-count criteria use an upper-bound proxy, not a real bag
+    # count — see the module docstring for why build_bags isn't called here.
+    n_positive = int(neg_report["n_positive"])
+    n_matched = int(neg_report["counts_by_pool"].get("matched", 0))
+    n_relaxed = int(neg_report["counts_by_pool"].get("relaxed", 0))
+    n_usable_proxy = n_positive + n_matched + n_relaxed
+    n_moderate_or_severe_proxy = int((positives["severity_level"] >= 3).sum())
+    n_geocode_recorded = (
+        int(severity_normalized["geocode_precision"].notna().sum())
+        if "geocode_precision" in severity_normalized.columns
+        else 0
+    )
+
+    pooled_mde = minimum_detectable_effect(n_usable_proxy, _ASSUMED_DISCORDANT_RATE)
+    per_fold_mde = minimum_detectable_effect(
+        max(n_usable_proxy // _N_FOLDS, 1), _ASSUMED_DISCORDANT_RATE
+    )
+
+    logger.info("=== Gate G1 — Label budget (proxy: real numbers except bag count) ===")
+    logger.info("Usable records (proxy upper bound on bags): %d (target >=300)", n_usable_proxy)
+    logger.info(
+        "Moderate-or-severe positives (proxy upper bound): %d (target >=80)",
+        n_moderate_or_severe_proxy,
+    )
+    logger.info(
+        "Matched (strict) negative pool: %d vs %d positives (target: pool >= positives)",
+        n_matched,
+        n_positive,
+    )
+    logger.info(
+        "Records with geocode precision recorded: %d/%d",
+        n_geocode_recorded,
+        len(severity_normalized),
+    )
+    logger.info(
+        "MDE (assumed %.0f%% discordant rate): pooled n=%d -> %.1f pts; per-fold n=%d -> %.1f pts",
+        _ASSUMED_DISCORDANT_RATE * 100,
+        n_usable_proxy,
+        pooled_mde * 100,
+        max(n_usable_proxy // _N_FOLDS, 1),
+        per_fold_mde * 100,
     )
 
 

@@ -12,6 +12,7 @@ and "X to Y" ranges) — not invented strings.
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from pact.core.exceptions import PactError
@@ -19,6 +20,7 @@ from pact.core.types import SeverityLevel
 from pact.groundtruth.severity import (
     SEVERITY_VOCAB,
     normalize_severity,
+    normalize_severity_table,
     parse_modified_cobb,
 )
 
@@ -168,3 +170,52 @@ def test_severity_vocab_values_are_severity_levels() -> None:
 def test_severity_vocab_nonempty_and_keys_lowercase() -> None:
     assert len(SEVERITY_VOCAB) > 0
     assert all(k == k.casefold() for k in SEVERITY_VOCAB)
+
+
+# --- normalize_severity_table (T-021, closes OBS-004) ------------------------
+
+
+def test_normalize_severity_table_none_rust_type_gets_absent_without_parsing() -> None:
+    df = pd.DataFrame([{"rust_type": "none", "severity_raw": None}])
+    usable, quarantined = normalize_severity_table(df)
+    assert len(quarantined) == 0
+    assert usable.iloc[0]["severity_level"] == int(SeverityLevel.ABSENT)
+    assert usable.iloc[0]["severity_confidence"] == 1.0
+    assert usable.iloc[0]["cobb_pct"] is None
+
+
+def test_normalize_severity_table_unmapped_term_quarantined_not_raised() -> None:
+    df = pd.DataFrame(
+        [
+            {"rust_type": "yellow", "severity_raw": "20S"},  # known
+            {"rust_type": "brown", "severity_raw": "gibberish"},  # unmapped
+        ]
+    )
+    usable, quarantined = normalize_severity_table(df)
+    assert len(usable) == 1
+    assert len(quarantined) == 1
+    assert usable.iloc[0]["severity_raw"] == "20S"
+    assert quarantined.iloc[0]["reason_code"] == "unmapped_severity_term"
+
+
+def test_normalize_severity_table_populates_cobb_and_host_response() -> None:
+    df = pd.DataFrame([{"rust_type": "yellow", "severity_raw": "40S"}])
+    usable, _ = normalize_severity_table(df)
+    assert usable.iloc[0]["cobb_pct"] == 40.0
+    assert usable.iloc[0]["host_response"] == "S"
+    assert usable.iloc[0]["severity_level"] == int(SeverityLevel.SEVERE)  # CI = 40*1.0 >= 40
+
+
+def test_normalize_severity_table_missing_severity_text_on_positive_is_quarantined() -> None:
+    df = pd.DataFrame([{"rust_type": "yellow", "severity_raw": None}])
+    usable, quarantined = normalize_severity_table(df)
+    assert len(usable) == 0
+    assert quarantined.iloc[0]["reason_code"] == "missing_severity_input"
+
+
+def test_normalize_severity_table_empty_input() -> None:
+    df = pd.DataFrame(columns=["rust_type", "severity_raw"])
+    usable, quarantined = normalize_severity_table(df)
+    assert len(usable) == 0
+    assert len(quarantined) == 0
+    assert "severity_level" in usable.columns

@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import re
 
+import pandas as pd
+
 from pact.core.exceptions import PactError
 from pact.core.types import SeverityLevel
 
@@ -202,3 +204,87 @@ def normalize_severity(
         )
     confidence = 0.9 if term in SEVERITY_VOCAB else 0.75  # range combo costs confidence
     return vocab_level, confidence
+
+
+_QUARANTINE_COLUMNS = ["severity_level", "severity_confidence", "cobb_pct", "host_response"]
+
+
+def normalize_severity_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Apply `normalize_severity` per record, adding `severity_level` /
+    `severity_confidence` / `cobb_pct` / `host_response` (C-01) to `df`.
+
+    `rust_type == "none"` rows skip the parser entirely and get
+    `SeverityLevel.ABSENT` / confidence `1.0` directly — C-01's invariant
+    `severity_level == 0 iff rust_type == "none"`, and there is no severity
+    text to parse for an explicit no-rust report. Every other row's
+    `severity_raw` is parsed via `parse_modified_cobb` then classified via
+    `normalize_severity`. An unmapped term (or missing severity text on a
+    positive record) is a **record-level** failure, not a stage failure
+    (ADR-0028): that row is quarantined, not raised, so one bad string from
+    a real corpus run can't abort the whole pipeline the way a bare
+    `normalize_severity` call would.
+
+    Args:
+        df: Records with `rust_type` and `severity_raw` columns (C-01
+            shape, e.g. `extract_all`'s output after geocoding/windowing).
+
+    Returns:
+        `(usable, quarantined)`. `usable` is `df` plus the four new
+        columns, indexed as `df`, for every row `normalize_severity`
+        could classify. `quarantined` is the dropped rows plus a
+        `reason_code` column (`PactError.reason_code`).
+    """
+    if not len(df):
+        empty_extra = {c: pd.Series(dtype="object") for c in _QUARANTINE_COLUMNS}
+        usable = df.assign(**empty_extra)
+        quarantined = df.assign(reason_code=pd.Series(dtype="object"))
+        return usable, quarantined
+
+    levels: list[int] = []
+    confidences: list[float] = []
+    cobb_pcts: list[float | None] = []
+    host_responses: list[str | None] = []
+    keep: list[bool] = []
+    reasons: list[str | None] = []
+
+    for _, row in df.iterrows():
+        if row["rust_type"] == "none":
+            levels.append(int(SeverityLevel.ABSENT))
+            confidences.append(1.0)
+            cobb_pcts.append(None)
+            host_responses.append(None)
+            keep.append(True)
+            reasons.append(None)
+            continue
+
+        raw = row["severity_raw"]
+        cobb_pct, host_response = parse_modified_cobb(raw) if raw else (None, None)
+        try:
+            level, confidence = normalize_severity(raw, cobb_pct, host_response)
+        except PactError as exc:
+            levels.append(int(SeverityLevel.ABSENT))  # placeholder value, row is dropped below
+            confidences.append(0.0)
+            cobb_pcts.append(cobb_pct)
+            host_responses.append(host_response)
+            keep.append(False)
+            reasons.append(exc.reason_code)
+            continue
+
+        levels.append(int(level))
+        confidences.append(confidence)
+        cobb_pcts.append(cobb_pct)
+        host_responses.append(host_response)
+        keep.append(True)
+        reasons.append(None)
+
+    out = df.copy()
+    out["severity_level"] = levels
+    out["severity_confidence"] = confidences
+    out["cobb_pct"] = cobb_pcts
+    out["host_response"] = host_responses
+    keep_mask = pd.Series(keep, index=df.index)
+
+    usable = out[keep_mask].copy()
+    quarantined = out[~keep_mask].copy()
+    quarantined["reason_code"] = pd.Series(reasons, index=df.index)[~keep_mask]
+    return usable, quarantined
