@@ -178,6 +178,31 @@ None of these would be caught by accuracy, AUC, or calibration. All three would 
 2. **A stress-matched negative subset** — low-NDVI, non-rust-reported parcels — with accuracy reported separately on that harder subset.
 3. **Explicit statement in limitations** that the model is validated to distinguish rust-reported from rust-unreported fields, and that specificity against other stressors is untested.
 
+---
+
+## ADR-0029 — Primary claim reframed to label efficiency (Gate G1 fallback B)
+
+**Status:** Accepted · **Affects:** M15, M16, M18 · **Relates to:** ADR-0021 (this is exactly the "dated amendment before Gate G5" mechanism ADR-0021 itself establishes — not a supersession; ADR-0021's statistical machinery, seed count, and MDE requirements are unchanged and remain in force)
+
+**Date:** 2026-08-18
+
+**Context.** Gate G1 (label budget, critical) failed on the matched-negative criterion — 0 strict negatives vs 164 positives — because ADR-0012's simultaneous season + adjacent-district + sowing-window matching is genuinely narrow over the real corpus (`PROGRESS.md` T-021, OBS-005). `00-PROJECT-BRIEF.md` §9's fallback ladder was invoked: **(A) broaden geography**, chosen first per the ladder's own ordering. T-105 executed it for real, not just recorded it, and found it structurally unable to help: `build_matched_negatives` had no region filter to begin with — T-021's original FAIL already searched the full, unrestricted, nationwide corpus. A tolerance sweep against the real corpus (using the same helper functions the matching function calls) showed the true binding constraint is ADR-0012's ±10-day sowing-window tolerance against real newsletter reporting cadence (0 matches persist to 30 days tolerance; the first non-zero result is at 45 days) — a structural property of how ICAR-IIWBR newsletters report observations, not a fixable geography or extraction gap. Per T-105's own DoD, this triggers the ladder's next, harder rung.
+
+**Decision.** Invoke fallback **(B)**: reframe the primary hypothesis from head-to-head superiority to **label efficiency**.
+
+- New H1 (`06-EXPERIMENT-PROTOCOL.md` §1): PACT (B9), trained on a fraction of the training label budget, reaches B6's full-label-budget balanced accuracy under split regime R4 — non-inferior within a **2-point margin**, one-sided paired bootstrap over spatial blocks, at the smallest of {100%, 75%, 50%, 25%, 10%} tested label fractions.
+- The original superiority claim (PACT > B6 by ≥5 points, two-sided, McNemar + paired bootstrap) is **demoted to secondary (H10 / SC-7), not deleted** — it costs nothing beyond H1's own 100%-fraction run, and is reported as a bonus finding if it holds.
+- Every other element of the pre-registered protocol is unchanged: split regimes, fairness protocol (§7, now applied at every label fraction, not just 100%), seed count (≥5), MDE reporting, shortcut audit (H9/G8), ablation matrix (§8), Holm–Bonferroni family.
+
+**Alternatives rejected.**
+- *(C) Make the ablation study primary* — next rung on the ladder, weaker (wide CIs, no head-to-head claim at all). Available if (B) also turns out underpowered once real B6/PACT numbers exist, but (B) is a strictly stronger claim to attempt first and shares essentially all the same experimental infrastructure.
+- *Loop fallback A again with a different heuristic* (e.g. relaxing ADR-0012's matching criteria instead of geography) — explicitly out of scope: relaxing a leakage/matching control to hit a target is exactly what `CLAUDE.md` R10 forbids ("never weaken a leakage control because it lowers the score" — the same principle extends to loosening a control to inflate a sample count). T-105's finding was that geography specifically cannot help; it did not investigate loosening the sowing-window tolerance, which is ADR-0012's own frozen decision and out of this ADR's scope to revisit.
+- *A looser (e.g. 5-point) non-inferiority margin* — would make non-inferiority close to automatic and untestable; 2 points (under half the original superiority bar) keeps the claim meaningful.
+
+**Consequences.** The project's headline claim is now "PACT is more label-efficient than B6," not "PACT is more accurate than B6." This is a different, still-publishable paper (per `00-PROJECT-BRIEF.md` §9's own framing of fallback B). Every downstream Phase 5–9 task that reads "the primary hypothesis" or "the primary success criterion" must read `06-EXPERIMENT-PROTOCOL.md` §1 / `00-PROJECT-BRIEF.md` §3, not assume the original superiority framing. T-063 (M15 statistics module) must implement the one-sided/margin form of `paired_bootstrap_blocks`, not just the two-sided form the rest of the document uses.
+
+**Verification.** `06-EXPERIMENT-PROTOCOL.md` §12's amendment ledger records this change with date and "results observed: No" (R8 compliance — no model result existed at the time). `PROGRESS.md` T-105/T-106 record the real numbers that triggered it and the resolution.
+
 **This must be attempted in Phase 2 (task T-019), not deferred to the write-up**, because option 1 requires label collection that cannot be retrofitted.
 
 **Consequences.** The audit can invalidate the primary claim. That is the point. **If it does, the audit result becomes the paper's main finding** — a rigorous demonstration that a published-architecture-class model on this data is substantially learning weather or geography rather than crop signal is a genuine and useful contribution.

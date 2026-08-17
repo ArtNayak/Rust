@@ -8,14 +8,16 @@ A retrospective, software-only remote-sensing study. No field campaign, no hardw
 
 ## 2. The scientific claim
 
-> A SAR–optical fusion model that (a) ingests irregularly sampled observations natively, (b) anchors its temporal axis to crop phenology rather than the calendar, (c) learns under multiple-instance supervision matched to village-level label granularity, and (d) predicts ordinal severity rather than a binary class, achieves a statistically significant accuracy improvement over a state-of-the-art-equivalent spatiotemporal fusion transformer trained on the same data under the same splits.
+> A SAR–optical fusion model that (a) ingests irregularly sampled observations natively, (b) anchors its temporal axis to crop phenology rather than the calendar, (c) learns under multiple-instance supervision matched to village-level label granularity, and (d) predicts ordinal severity rather than a binary class, **reaches the balanced accuracy of a state-of-the-art-equivalent spatiotemporal fusion transformer trained on the same data under the same splits using a stated smaller fraction of the training label budget.**
 
 Everything in this repository exists to make that claim either true and demonstrated, or false and honestly reported.
+
+**Reframed 2026-08-18** (Gate G1 fallback B, §9; ADR-0029; `PROGRESS.md` T-105/T-106) from the project's original head-to-head framing — PACT achieving a *higher* accuracy than the benchmark outright — after Gate G1's label budget failed even once fallback A (broaden geography) was executed to its full extent. The original claim is retained as a secondary criterion (§3 SC-7), not dropped.
 
 ## 3. Success criteria
 
 ### Primary
-**PACT (B9) exceeds the re-implemented benchmark (B6) by ≥5 percentage points balanced accuracy under split regime R4 (unseen district × unseen season), significant at p<0.05 by paired bootstrap over spatial blocks and by McNemar on pooled paired decisions, across ≥5 seeds.**
+**PACT (B9), trained on a fraction of the training label budget, reaches the re-implemented benchmark's (B6) full-label-budget balanced accuracy under split regime R4 (unseen district × unseen season) — non-inferior within 2 percentage points, one-sided paired bootstrap over spatial blocks, at the smallest of {100%, 75%, 50%, 25%, 10%} label fractions where this holds, across ≥5 seeds.** (Reframed 2026-08-18 from the original ≥5-point head-to-head superiority claim — see `docs/06-EXPERIMENT-PROTOCOL.md` §1, ADR-0029.)
 
 ### Secondary
 | ID | Criterion |
@@ -26,6 +28,7 @@ Everything in this repository exists to make that claim either true and demonstr
 | SC-4 | Per-severity-band recall reported for all bands; severity floor characterized |
 | SC-5 | Generalization gap (R1 − R4) reported as a headline number |
 | SC-6 | Full pipeline reproduces from a clean checkout via one script |
+| SC-7 | *(original primary, demoted 2026-08-18)* PACT (B9) exceeds B6 by ≥5 percentage points balanced accuracy at the **full** label budget, significant at p<0.05 by paired bootstrap **and** McNemar, across ≥5 seeds — reported as a bonus finding if it holds, not required for the project's primary claim |
 
 ### Acceptable failure
 If the primary criterion is not met, the project reports **which levers transferred and which did not, and why**, with the ablation table as the substantive result, plus the minimum detectable effect given the actual label budget. This is a fallback, not the plan, and it must not be reached by giving up early — it is reached only after the full protocol runs.
@@ -100,6 +103,8 @@ If Phase 1 yields fewer than 300 usable bags or fewer than 80 moderate+:
 | **C** | Make the **ablation study** the primary result, with wide but honest CIs | Weakest, still valid |
 
 Choose in order. Record the choice and the numbers that triggered it in `PROGRESS.md`.
+
+**Invoked 2026-08-18.** Real Gate G1 numbers (309 usable bags, 116 moderate+, but 0 matched strict negatives vs 164 positives) triggered fallback A, which was executed for real (`PROGRESS.md` T-105) and found structurally unable to close the gap — the matching function was already unrestricted/nationwide, so no amount of geographic broadening could add candidates; the real constraint is ADR-0012's ±10-day sowing-window tolerance against actual newsletter reporting cadence. Escalated to **(B)**, chosen over (C) (`PROGRESS.md` T-106, ADR-0029): §2/§3 above and `docs/06-EXPERIMENT-PROTOCOL.md` §1 reflect the resulting label-efficiency reframing.
 
 ## 10. Deliverables
 

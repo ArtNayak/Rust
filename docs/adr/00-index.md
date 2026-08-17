@@ -36,6 +36,7 @@ ADRs are grouped into four files. Each ADR has a stable anchor; grep by ID.
 | ADR-0020 | Balanced accuracy primary; bare accuracy never a headline | `04-experiment.md` |
 | ADR-0021 | Pre-registration, block-level paired bootstrap, mandatory MDE reporting | `04-experiment.md` |
 | ADR-0027 | Shortcut audit gates the headline result | `04-experiment.md` |
+| ADR-0029 | Primary claim reframed to label efficiency (Gate G1 fallback B) | `04-experiment.md` |
 
 ## Template for new ADRs
 

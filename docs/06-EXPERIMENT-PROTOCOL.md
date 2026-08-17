@@ -1,16 +1,22 @@
 # 06 — Experiment Protocol (Pre-Registered)
 
-**This document is frozen once any model result is observed** (end of Phase 5, tag `benchmark-locked`). After that point, changes are recorded as dated amendments in §11 — never edited in place.
+**This document is frozen once any model result is observed** (end of Phase 5, tag `benchmark-locked`). After that point, changes are recorded as dated amendments in §12 — never edited in place.
 
 ---
 
 ## 1. Primary hypothesis
 
-> **H1.** PACT (B9) achieves a higher balanced accuracy than the re-implemented benchmark (B6) under split regime R4 (unseen district × unseen season), on the same data, splits, seeds, and tuning budget.
+**Reframed 2026-08-18 (Gate G1 fallback B, `00-PROJECT-BRIEF.md` §9; ADR-0029; see `PROGRESS.md` T-105/T-106).** Gate G1's label budget fails on the matched-negative criterion (0 strict negatives vs 164 positives) even after fallback A (broaden geography) was executed to its full mathematical extent — `build_matched_negatives` was already unrestricted/nationwide, and the binding constraint is ADR-0012's ±10-day sowing-window tolerance against real newsletter reporting cadence, a structural property of the corpus, not a fixable geography or extraction gap. The original head-to-head superiority claim is **demoted to a secondary hypothesis (H10, §2), not dropped** — the same B6/B9 training run answers both, so nothing already planned is lost.
 
-**Success threshold:** ≥5 percentage points balanced accuracy, significant at α=0.05 by paired bootstrap over spatial blocks **and** McNemar on pooled paired decisions, across ≥5 seeds.
+> **H1 (label efficiency).** PACT (B9), trained on a fraction of the training label budget, reaches the re-implemented benchmark's (B6) full-label-budget balanced accuracy under split regime R4 (unseen district × unseen season) — i.e. PACT needs fewer labelled bags than B6 to reach B6's own ceiling performance, on the same data, splits, seeds, and tuning budget.
 
-**Directional prediction:** PACT > B6. A two-sided test is used regardless.
+**Label fractions tested:** 100%, 75%, 50%, 25%, 10% of the R4 training folds' labelled bags, sampled deterministically (`seed=42`, matching fold generation's own convention), stratified by severity band and district so a smaller fraction isn't accidentally easier or harder than a larger one by composition. Both B6 and PACT are trained at every fraction — §7's fairness protocol applies at every fraction, not just 100%.
+
+**Success threshold:** the smallest tested fraction *f* at which PACT's balanced accuracy is **non-inferior** to B6's **100%-label** balanced accuracy — margin 2 percentage points, one-sided paired bootstrap over spatial blocks (§6, reused in its one-sided/margin form). Report *f* as the headline label-efficiency number. If no tested fraction reaches non-inferiority, report the full label-efficiency curve (accuracy vs. fraction, both models) instead of a single number — the same "underpowered is a result, never silently 'no difference'" principle §6 already applies to every other significance test in this document.
+
+**Margin rationale.** 2 points is less than half the original ≥5-point superiority threshold — "label efficiency" means PACT gets *close* to B6's ceiling on fewer labels, not that it beats B6 outright; a margin as loose as the original 5-point gap would make non-inferiority close to automatic and untestable. No ADR or `08-OPEN-QUESTIONS.md` default names this figure — recorded as a judgement call, ADR-0029.
+
+**Directional prediction:** PACT reaches non-inferiority at a smaller *f* than B6 would need for its own curve to reach its 100%-label ceiling — B6 has no mechanism analogous to PACT's phenology anchoring (L2) or MIL formulation (L3) to make sparse labels count for more. A one-sided non-inferiority test is used per the margin above, not the two-sided convention used elsewhere in this document (§9's decimation study is the closest existing precedent for reporting a full curve alongside a single threshold number).
 
 ## 2. Secondary hypotheses
 
@@ -24,8 +30,9 @@
 | H7 (L6) | Structured MAE beats vanilla MAE, and both beat no pretraining | A6, A7 vs full |
 | **H8** | PACT's accuracy degrades more slowly than B6's as revisit density drops | Decimation slope comparison, CIs |
 | **H9** | PACT's advantage is not attributable to shortcut features | SC1–SC4 margin test |
+| H10 | *(original primary claim, demoted 2026-08-18 — see §1)* PACT (B9) achieves a higher balanced accuracy than B6 at the **full** label budget | Paired bootstrap + McNemar, two-sided, ≥5-point threshold, ≥5 seeds — unchanged from the original H1 specification |
 
-H8 and H9 are elevated: H8 is a claim about the architecture rather than the dataset and is arguably more transferable than H1; H9 is a validity precondition for everything else.
+H8 and H9 are elevated: H8 is a claim about the architecture rather than the dataset and is arguably more transferable than H1; H9 is a validity precondition for everything else. **H10** is elevated too, in the other direction — it costs nothing beyond H1's own 100%-fraction run, and if it holds, the ≥5-point superiority result is reported as a bonus finding alongside the label-efficiency headline, not the other way around.
 
 ## 3. Models
 
@@ -97,6 +104,8 @@ H8 and H9 are elevated: H8 is a claim about the architecture rather than the dat
 | 200 | ~50 | ~8 pts |
 | 400 | ~100 | ~5 pts |
 | 800 (pooled over 5 folds) | ~200 | ~3.5 pts |
+
+**Non-inferiority framing (H1, reframed 2026-08-18 — see §1).** H1's label-efficiency claim reuses the same paired bootstrap in its **one-sided, margin form** (non-inferior within 2 points) rather than the two-sided form used for every other comparison in this document, including H10. No new test class or function — a usage variant of `paired_bootstrap_blocks`, decided at pre-registration time so T-063 implements against a settled spec.
 
 **Consequences, binding:**
 - A single fold of ~150 test bags **cannot** detect a 5-point gain. Reporting one anyway is a false claim.
@@ -178,7 +187,7 @@ Any change after `benchmark-locked` is recorded here with date, reason, and whet
 
 | Date | Change | Reason | Results observed? |
 |---|---|---|---|
-| — | — | — | — |
+| 2026-08-18 | §1 primary hypothesis reframed from head-to-head superiority (PACT > B6 by ≥5 pts) to label efficiency (PACT reaches B6's 100%-label balanced accuracy at a smaller label fraction, 2-pt non-inferiority margin, one-sided paired bootstrap). Original claim demoted to secondary **H10** (§2), unchanged in substance. | Gate G1 fallback B (`00-PROJECT-BRIEF.md` §9), invoked after fallback A (broaden geography, T-105) was genuinely executed and confirmed structurally unable to close the label-budget gap (0 matched negatives, unchanged). See ADR-0029, `PROGRESS.md` T-105/T-106. | **No** — Phase 5 (B6 training, Gate G5) has not started; no model result of any kind has been observed. |
 
 ---
 
@@ -188,7 +197,7 @@ Any change after `benchmark-locked` is recorded here with date, reason, and whet
 - [ ] Split regimes and fold assignments generated, written to disk, and hashed
 - [ ] Negative-sampling matching criteria fixed; balance report produced
 - [ ] Primary metric declared: balanced accuracy under R4
-- [ ] Primary hypothesis and success threshold declared: ≥5 pts over B6
+- [ ] Primary hypothesis and success threshold declared: label efficiency, non-inferior to B6 within 2 pts at the smallest tested label fraction (reframed 2026-08-18, §1; original ≥5-pts-over-B6 claim retained as secondary H10)
 - [ ] Hyperparameter search budget declared and identical for B6 and B9
 - [ ] Number of seeds declared: ≥5
 - [ ] Multiple-comparison correction declared: Holm–Bonferroni over {A1–A11, SC1–SC4, H8}
