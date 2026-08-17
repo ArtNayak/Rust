@@ -120,6 +120,11 @@ Compute minimum detectable effect for the actual bag count using `minimum_detect
 **DoD:** MDE reported for per-fold and pooled test sizes. Gate G1 criteria evaluated explicitly with numbers. If failing, the fallback ladder decision is recorded with reasoning.
 **ADR:** 0021
 
+### T-105 · Broaden geography (fallback A execution) · M02 · deps: T-021
+Out-of-sequence ID — filed 2026-08-17 against Gate G1's real FAIL (T-021: 0 matched negatives vs 164 positives, geography currently limited to Punjab/Haryana with `configs/region/primary.yaml` districts still `[]` — selection was never actually run). Execute `00-PROJECT-BRIEF.md` §9 fallback A, chosen over B/C by the operator on 2026-08-17: run Q2's data-driven district ranking (rust-observation count × S1 acquisition density × wheat area fraction) over the **full geocoded corpus**, not a Punjab/Haryana-only subset, and widen the primary region beyond Q2's original 3–5-district default until `build_matched_negatives`'s strict pool reaches ≥164 (the real positive count) or the ranking is exhausted. Re-run T-011 collection only if the widened district set needs newsletter coverage the current corpus lacks; otherwise T-011's corpus already covers it (geocoding just wasn't matching outside PB/HR). Re-run T-015 (geocode), T-018 (negatives), T-020 (bags), T-021 (MDE) against the widened set.
+**DoD:** `configs/region/primary.yaml`'s `districts` populated from the ranking, with the ranking itself recorded (not just the final list). Gate G1 re-evaluated with real numbers; either it now passes, or a second, harder fallback decision (B/C) is recorded — this task does not get to loop fallback A indefinitely. `PROGRESS.md` updated with before/after G1 numbers.
+**ADR:** none — same class as T-104 (implementation/scope decision, not a methodology one); the fallback ladder itself is `00-PROJECT-BRIEF.md` §9, already the governing decision.
+
 **→ GATE G1 (CRITICAL)**
 
 ---
@@ -541,7 +546,7 @@ Written limitations covering: severity floor; stress non-specificity (§10.3 out
 
 ```
 P0: 001→002→003→004→005→006→007→008 ; 009 ; 010(blocking, parallel)
-P1: 011→012→013→(014)→015→016→017→018→020→021 ; 019 (parallel, must not be deferred)
+P1: 011→012→013→(014)→015→016→017→018→020→021→105 ; 019 (parallel, must not be deferred)
 P2: 022→023→024 ; 023→025→(026)→027→028→029→030 ; 025→031→032→033→034
     035→036,037 ; 034→038→039→040→041
 P3: 041→042→043→044→045→046→047→048→049 ; 048→050→051 ; 048→052
