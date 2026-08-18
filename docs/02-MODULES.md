@@ -208,6 +208,10 @@ def terrain_flatten(beta0: Array, dem: Array, geom: Geometry) -> Array: ...   # 
 def layover_shadow_mask(dem: Array, geom: Geometry) -> Array: ...             # critical for hills
 def geocode(raster: Array, geom: Geometry, dst_crs: str, resolution_m: float) -> Array: ...
     # SarGeometry: incidence_angle_deg, azimuth_spacing_m, range_spacing_m, gcp
+# local_incidence_angle_deg — amendment 2026-08-18 (T-030): terrain_flatten
+# computed theta_lia internally but never returned it; T-029's angle_norm and
+# C-05's retained local_incidence_angle_deg feature both need it.
+def local_incidence_angle_deg(dem: Array, geom: Geometry) -> Array: ...      # theta_lia, degrees
 
 # speckle.py
 # NOTE: no spatial speckle filter is applied at pixel level — ADR-0004.

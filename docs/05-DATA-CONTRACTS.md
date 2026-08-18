@@ -109,9 +109,12 @@ Module M03. Format: Parquet. Path: `data/raw/{sentinel1,sentinel2}/inventory.par
 | `constellation_regime` | str | no | `2sat_6day` \| `1sat_12day` \| `3sat_transition` \| `cd_6day` |
 | `download_status` | enum | no | `pending` \| `done` \| `quarantined` |
 | `checksum` | str | yes | Set once downloaded |
-| `quarantine_reason` | str | yes | Set iff quarantined |
+| `quarantine_reason` | str | yes | Set iff quarantined (download stage) |
+| `sar_status` | enum | yes | `pending` \| `done` \| `quarantined`; M04. Null for optical rows and SAR rows not yet processed |
+| `sar_output_path` | str | yes | M04 interim GeoTIFF path. Set iff `sar_status == 'done'` |
+| `sar_quarantine_reason` | str | yes | M04 processing failure reason. Set iff `sar_status == 'quarantined'` |
 
-**Invariant.** `constellation_regime` derived from `acquisition_time` via `constellation_regime()`, never hand-set. `quarantine_reason` non-null iff `download_status == 'quarantined'`.
+**Invariant.** `constellation_regime` derived from `acquisition_time` via `constellation_regime()`, never hand-set. `quarantine_reason` non-null iff `download_status == 'quarantined'` (download stage, M03). `sar_output_path`/`sar_quarantine_reason` iff `sar_status` is `'done'`/`'quarantined'` respectively (SAR processing stage, M04) — a distinct `(status, output, reason)` triple per pipeline stage sharing this inventory, never conflated with the download stage's.
 
 ---
 

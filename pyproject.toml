@@ -79,5 +79,12 @@ warn_redundant_casts = true
 module = "rasterio.*"
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# scipy ships no stubs for ndimage without the separate scipy-stubs package
+# (T-030, first src/pact user of scipy) -- not worth a new dependency for one
+# function's types.
+module = "scipy.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,3 +1,15 @@
 # Populated by T-027-T-029 (SAR calibration, terrain flattening, incidence
-# angle normalization). Placeholder here proves config composition only.
+# angle normalization -- constants that went to core/constants.py instead,
+# not here) and T-030 (batch runner -- geocoding target and worker count).
 modality: sar
+
+# T-030: geocode()'s target CRS/resolution. EPSG:32643 (UTM 43N) matches
+# test_terrain.py's own choice -- covers the project's primary region
+# (configs/region/primary.yaml, Punjab/Haryana). 10m matches Sentinel-1 IW
+# GRD's native ground resolution and ADR-0005's optical target, so SAR and
+# optical grids align for cross-modal fusion.
+dst_crs: "EPSG:32643"
+resolution_m: 10.0
+
+# T-030: process_batch's ProcessPoolExecutor worker count. null = os.cpu_count().
+n_workers: null

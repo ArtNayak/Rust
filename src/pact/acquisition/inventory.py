@@ -37,6 +37,9 @@ _INVENTORY_COLUMNS = [
     "download_status",
     "checksum",
     "quarantine_reason",
+    "sar_status",
+    "sar_output_path",
+    "sar_quarantine_reason",
 ]
 
 # C-04's `download_status` enum has no core.types StrEnum backing it (same
@@ -91,6 +94,11 @@ def build_inventory(scenes: list[SceneMeta]) -> pd.DataFrame:
                 "download_status": _DOWNLOAD_STATUS_PENDING,
                 "checksum": None,
                 "quarantine_reason": None,
+                # M04 (T-030) fields -- unset until process_batch touches this
+                # row; distinct from the download-stage fields above (C-04).
+                "sar_status": None,
+                "sar_output_path": None,
+                "sar_quarantine_reason": None,
             }
         )
     if n_duplicate:

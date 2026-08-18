@@ -35,6 +35,9 @@ _CONTRACT_COLUMNS = {
     "download_status",
     "checksum",
     "quarantine_reason",
+    "sar_status",
+    "sar_output_path",
+    "sar_quarantine_reason",
 }
 _AOI = box(75.7, 30.8, 75.9, 31.0)
 

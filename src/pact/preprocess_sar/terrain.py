@@ -169,6 +169,33 @@ def terrain_flatten(beta0: xr.DataArray, dem: xr.DataArray, geom: SarGeometry) -
     return result
 
 
+def local_incidence_angle_deg(dem: xr.DataArray, geom: SarGeometry) -> xr.DataArray:
+    """Local incidence angle (θ_lia), degrees.
+
+    Amendment 2026-08-18 (T-030): `terrain_flatten` computes θ_lia internally
+    (via `_local_incidence_geometry`) but never returned it — T-029's
+    `angle_norm.normalize_incidence_angle` needs it as its `theta` input, and
+    C-05's retained `local_incidence_angle_deg` feature (T-029's own DoD) is
+    this value, not the ellipsoidal θ_i. See module docstring's formula;
+    reduces to θ_i on flat terrain.
+
+    Args:
+        dem: Elevation, metres, same `(line, pixel)` grid as `beta0`.
+        geom: Per-pixel radar geometry (see `SarGeometry`).
+
+    Returns:
+        θ_lia, degrees, same shape as `dem`.
+    """
+    cos_lia, _, _ = _local_incidence_geometry(dem, geom)
+    theta_lia_deg = np.rad2deg(np.arccos(cos_lia))
+    return xr.DataArray(
+        theta_lia_deg.astype(np.float32),
+        dims=dem.dims,
+        coords=dem.coords,
+        name="local_incidence_angle_deg",
+    )
+
+
 def layover_shadow_mask(dem: xr.DataArray, geom: SarGeometry) -> xr.DataArray:
     """Flag layover and shadow pixels from DEM-derived local geometry.
 
