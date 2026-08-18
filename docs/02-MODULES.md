@@ -200,9 +200,14 @@ def fill_voids(dem: Array, void_mask: Array, coarse_dem: Array) -> Array: ...  #
 def acquire_dem(aoi: Polygon, dest: Path, cfg) -> DemResult: ...
     # DemResult: path, n_void_pixels, n_filled_pixels, quarantined_tiles
 
-# terrain.py
-def terrain_flatten(beta0: Array, dem: Array, geom: Geometry) -> Array: ...   # → gamma0
+# terrain.py — amendment 2026-08-18 (T-028): `geom: Geometry` was never given a
+# concrete shape, and neither function named a geocoding step even though the
+# chain description and this task's own DoD both require one ("Output CRS
+# recorded and consistent"). `SarGeometry`/`geocode` fill both gaps.
+def terrain_flatten(beta0: Array, dem: Array, geom: Geometry) -> Array: ...   # → gamma0, dB
 def layover_shadow_mask(dem: Array, geom: Geometry) -> Array: ...             # critical for hills
+def geocode(raster: Array, geom: Geometry, dst_crs: str, resolution_m: float) -> Array: ...
+    # SarGeometry: incidence_angle_deg, azimuth_spacing_m, range_spacing_m, gcp
 
 # speckle.py
 # NOTE: no spatial speckle filter is applied at pixel level — ADR-0004.
