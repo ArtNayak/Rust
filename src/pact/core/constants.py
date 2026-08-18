@@ -2,7 +2,8 @@
 
 Config (`configs/`) holds values a researcher might reasonably sweep or
 override per run. This file holds values that never change with the
-experiment — currently just HTTP retry policy for M03's CDSE client.
+experiment — currently just HTTP retry policy for CDSE clients (M03's STAC
+search/download, and M04's orbit-file lookup as of T-027).
 """
 
 from __future__ import annotations

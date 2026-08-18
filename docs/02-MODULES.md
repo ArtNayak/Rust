@@ -188,6 +188,9 @@ def process_batch(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...
 
 # calibrate.py
 def apply_orbit(...), def thermal_noise_removal(...), def calibrate_beta0(...)
+# border_noise_mask — amendment 2026-08-18 (T-027): the chain description and
+# T-027's own DoD both name "border noise removal" as a step; this stub never did.
+def border_noise_mask(digital_number: Array) -> Array: ...   # bool mask, True = invalid margin
 
 # dem.py — amendment 2026-08-18 (T-026): `terrain_flatten` below always took a
 # `dem: Array` as a given input; nothing declared where that DEM comes from.
