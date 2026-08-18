@@ -1,8 +1,8 @@
 # PROGRESS
 
 **Current phase:** P0 complete (G0 PASS) — P1 (ground truth) done; P2 (acquisition) in progress
-**Current task:** T-028 DONE — `terrain.py` (M04): `terrain_flatten` (β⁰→γ⁰, dB), `layover_shadow_mask`, `geocode` (map-CRS reprojection). Scope fork escalated to the operator: full orbit-based Range-Doppler simulation vs. a GCP+cosine approximation of Small (2011) using Sentinel-1's own geolocation grid points (no `.EOF` orbit parsing needed) — operator chose the GCP+cosine approximation, logged as a documented, flagged simplification with a stated upgrade path. `02-MODULES.md` amended to add `SarGeometry`/`geocode`. 355/355 tests pass. Next unblocked task: **T-029** (Incidence angle normalization, M04, deps: T-028 ✅) — next in task-table order.
-**Last updated:** 2026-08-18 (T-028)
+**Current task:** T-029 DONE — `angle_norm.py` (M04): `normalize_incidence_angle`, cosine-power correction to a reference angle, identity at the reference. Reference angle (38°) and exponent (n=2.0) added to `core/constants.py` per Q17's pre-selected default. 358/358 tests pass. Next unblocked task: **T-030** (SAR batch runner, M04, deps: T-029 ✅) — next in task-table order.
+**Last updated:** 2026-08-18 (T-029)
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
 > Never rewrite a plan to match what was built — the gap between plan and actual is the most
@@ -123,7 +123,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-026 DEM acquisition | DONE | GLO-30 + GLO-90 void fill, `dem.py` added to M04 by amendment — see Task log and OBS-014 |
 | T-027 SAR calibration | DONE | Orbit resolution via CDSE OData (not the AWS bucket — unpredictable key names); calibration/noise formulas double-confirmed — see Task log |
 | T-028 Terrain flattening / geocoding | DONE | GCP+cosine approximation of Small (2011), not full orbit-based Range-Doppler simulation — operator-approved scope fork, see Task log |
-| T-029 Incidence angle normalization | TODO | |
+| T-029 Incidence angle normalization | DONE | `normalize_incidence_angle`, identity at reference — see Task log |
 | T-030 SAR batch runner | TODO | **Critical path** |
 | T-031 Optical masking | TODO | |
 | T-032 Optical indices | TODO | |
@@ -1737,6 +1737,33 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 - **New ADRs proposed:** none — ADR-0004 already covers the chain order and rationale; this task implements one documented, flagged simplification of it, not a new frozen-protocol decision.
 - **Follow-ups filed:** none new. (Full orbit-based Range-Doppler terrain correction, if ever wanted, is a future upgrade behind the same function signatures — module docstring states the upgrade path; not filed as a numbered task since no one has asked for it yet.)
 - **Verification:** DoD confirmed item by item — "β⁰ → γ⁰ with DEM; Range-Doppler terrain correction; layover/shadow masking": `terrain_flatten` (γ⁰), `geocode` (map-CRS reprojection — GCP-based, not full Range-Doppler simulation, per the logged scope decision), `layover_shadow_mask` all implemented and tested. "γ⁰ falls in a physically plausible dB range for vegetated land, else raises": `test_terrain_flatten_hand_computed_flat_terrain` (passes, exact expected value) and `test_terrain_flatten_raises_on_implausible` (raises `PactError(reason_code="gamma0_implausible")`). "Layover mask non-empty on a steep-terrain fixture": `test_layover_shadow_mask_nonempty_on_steep_fixture` passes; `test_layover_shadow_mask_empty_on_flat_fixture` is the regression counterpart. "Output CRS recorded and consistent": `test_geocode_output_crs_recorded_and_consistent` — `.rio.crs` matches the requested `dst_crs`, two calls with identical inputs produce byte-identical output. Full suite: **355/355 pass** (350 T-027 baseline + 5 new in `test_terrain.py`). `ruff check .` / `ruff format --check .` clean (both new files needed a `ruff format` pass, no manual line-wrapping). `uv run mypy`: clean, 45 files, 0 issues, no suppressions added. No file created outside the declared structure (`02-MODULES.md` amended for `SarGeometry`/`geocode` before creating them). No `TODO` left in code. No commented-out code. No new C-01..C-14 contract artifact (interim SAR raster, same precedent as T-026/T-027). No new magic numbers beyond the named, sourced constants (`_GAMMA0_DB_MIN`/`_GAMMA0_DB_MAX`, WebSearch-sourced). No unseeded randomness. Confirmed **falsifiable** twice: (1) replaced the plausibility `if` with `if False` — `test_terrain_flatten_raises_on_implausible` failed (`DID NOT RAISE`), restored; (2) replaced `layover_shadow_mask`'s body with an always-`False` array — `test_layover_shadow_mask_nonempty_on_steep_fixture` failed (`assert False`), restored. Leakage/scientific-integrity checklists: not mandatory for Phase 2 (only P3–P8/P5–P9) — reasoned through anyway: no fold, no fit, no neighbourhood, no pseudo-label, nothing test-fold; per-scene deterministic geometric transform, upstream of all of them.
+
+---
+
+### T-029 — Incidence angle normalization
+**Status:** DONE
+**Started:** 2026-08-18   **Completed:** 2026-08-18
+
+**Plan**
+- **Files created:** `src/pact/preprocess_sar/angle_norm.py`, `tests/unit/preprocess_sar/test_angle_norm.py`.
+- **Files modified:** `src/pact/core/constants.py` — add `REF_INCIDENCE_ANGLE_DEG = 38.0` and `INCIDENCE_ANGLE_EXPONENT = 2.0`, sourced from Q17's pre-selected default ("Reference 38°, exponent n=2.0 (standard for vegetated surfaces)"). No `02-MODULES.md` amendment needed — `angle_norm.py`'s `normalize_incidence_angle(gamma0_db, theta, ref_theta, n)` signature is already declared there.
+- **Public API added:** `normalize_incidence_angle(gamma0_db: xr.DataArray, theta: xr.DataArray, ref_theta: float, n: float) -> xr.DataArray` — cosine-power correction to a reference angle, in dB.
+- **Contracts touched:** none directly (pure function on an in-memory raster, same precedent as `terrain.py`); its output is what T-030 will eventually write to `gamma0_*_db` (C-0x SAR feature store), and `theta` (θ_lia, T-028's local incidence angle, not ellipsoidal θ_i) is what T-030 will write to the store's existing `local_incidence_angle_deg` column (`docs/05-DATA-CONTRACTS.md:139`) — this function doesn't write either column itself, it just doesn't discard `theta` internally, satisfying the DoD's "local incidence angle retained as a feature" at the design level.
+- **Formula** (standard cosine-power correction — ADR-0004 names it by name; γ⁰ in dB, so linear `(cos ref_theta / cos theta)^n` becomes an additive dB term): `gamma0_norm_db = gamma0_db + 10·n·log10(cos(ref_theta)/cos(theta))`. At `theta == ref_theta` the correction term is `10·n·log10(1) = 0` — identity, satisfying the DoD's literal claim and ADR-0004's verification line.
+- **Tests to add** (no network; small synthetic fixtures):
+  - `test_identity_at_reference_angle` — `theta` filled with `ref_theta` everywhere → output equals input exactly.
+  - `test_hand_computed_off_reference` — pick `theta`, `ref_theta`, `n` with a clean closed-form correction, assert against a hand-computed dB value.
+  - `test_lower_theta_than_reference_increases_gamma0` — sanity check on the correction's sign (steeper incidence angle needs upward correction to match the reference), guards against a sign-flip regression.
+- **Risks:** none of substance — this is a one-line dB-domain transform with no branching, no I/O, no external data. The only real judgment call is confirming dB-domain additivity is equivalent to the linear-domain cosine-power formula, which is standard log-identity algebra, not something needing a design fork.
+- **Defaults assumed:** Q17 (reference angle 38°, exponent n=2.0) — pre-selected default, not BLOCKING, applied and logged per `CLAUDE.md` R9.
+
+**Actual**
+- **What was built:** exactly as planned. `src/pact/core/constants.py` — `REF_INCIDENCE_ANGLE_DEG = 38.0`, `INCIDENCE_ANGLE_EXPONENT = 2.0`, Q17-sourced, comment cites it. `src/pact/preprocess_sar/angle_norm.py` — `normalize_incidence_angle`, one function, no helpers needed. `tests/unit/preprocess_sar/test_angle_norm.py` — 3 tests.
+- **Deviations from plan:** one, in a test, not the implementation. `test_lower_theta_than_reference_increases_gamma0` was written with the wrong physical-intuition sign (assumed a shallower local angle than reference corrects *upward*; it's the opposite — `cos(theta) > cos(ref_theta)` when `theta < ref_theta`, so the ratio is `< 1` and the correction is negative). Caught by actually running the test, not just reasoning about it. Renamed to `test_theta_below_reference_decreases_gamma0` and fixed the assertion direction; the implementation itself was never wrong.
+- **Decisions taken:** none beyond applying Q17's default directly — no new fork, no ADR/open-question gap this time (T-028 already amended `02-MODULES.md`'s declared API in a way that covered this task's signature too).
+- **New ADRs proposed:** none.
+- **Follow-ups filed:** none new.
+- **Verification:** DoD confirmed item by item — "Identity when θ equals reference (tested)": `test_identity_at_reference_angle`, exact match via `xr.testing.assert_allclose`. "Reference angle and exponent are config values with a documented source": `REF_INCIDENCE_ANGLE_DEG`/`INCIDENCE_ANGLE_EXPONENT` in `core/constants.py`, comment cites Q17 verbatim. "Local incidence angle retained as a feature": `theta` is an explicit, undiscarded function parameter (θ_lia per the module docstring, not ellipsoidal θ_i); the SAR feature store's `local_incidence_angle_deg` column (`docs/05-DATA-CONTRACTS.md:139`) is T-030's job to populate from it — noted explicitly in the module docstring so the connection isn't lost. Full suite: **358/358 pass** (355 T-028 baseline + 3 new). `ruff check .` / `ruff format --check .`: clean, no reformatting needed. `mypy` on the two touched files: clean, 0 issues. No file outside the declared structure (`angle_norm.py` was already named in `02-MODULES.md`, no amendment needed this time). No TODOs, no commented-out code, no new contract artifact, no magic numbers beyond the two named/sourced constants, no unseeded randomness. Confirmed **falsifiable**: inverted the correction ratio (`cos(theta)/cos(ref_theta)` instead of `cos(ref_theta)/cos(theta)`) — 2 of 3 tests failed as expected (`test_hand_computed_off_reference`, `test_theta_below_reference_decreases_gamma0`); the identity test still passed, correctly, since the ratio is 1 either way at `theta == ref_theta` — restored immediately after. Leakage/scientific-integrity checklist: not applicable — no fold, no fit, no data-dependent statistic; a deterministic per-pixel geometric correction, upstream of any fold split.
 
 ---
 

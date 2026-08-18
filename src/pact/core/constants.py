@@ -3,12 +3,20 @@
 Config (`configs/`) holds values a researcher might reasonably sweep or
 override per run. This file holds values that never change with the
 experiment — currently just HTTP retry policy for CDSE clients (M03's STAC
-search/download, and M04's orbit-file lookup as of T-027).
+search/download, and M04's orbit-file lookup as of T-027), and the SAR
+incidence-angle normalization constants (M04, T-029).
 """
 
 from __future__ import annotations
 
 from urllib3.util.retry import Retry
+
+# Q17 default (docs/08-OPEN-QUESTIONS.md): "Reference 38°, exponent n=2.0
+# (standard for vegetated surfaces)". Cosine-power correction reference angle
+# and exponent for `angle_norm.normalize_incidence_angle` — ADR-0004's
+# "incidence-angle normalization" chain step.
+REF_INCIDENCE_ANGLE_DEG = 38.0
+INCIDENCE_ANGLE_EXPONENT = 2.0
 
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
