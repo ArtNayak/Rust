@@ -49,6 +49,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import zipfile
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
@@ -91,13 +92,46 @@ class _ScenePolData:
     geom: terrain.SarGeometry
 
 
+def _ensure_extracted(scene: Path) -> Path:
+    """Extract `scene` (a `.zip` SAFE product) to a sibling `.SAFE` directory, once.
+
+    Live-verified T-030: opening a SAFE product straight from its `.zip` —
+    whether passed raw (read as if the zip bytes *were* the manifest XML) or
+    via fsspec's `zip://` chaining — hits a genuine Windows bug in the
+    installed `xarray_sentinel`/fsspec stack: `find_available_groups`'s
+    internal `os.path.join` builds a backslash-separated path for *every*
+    annotation/calibration/noise/gcp file lookup, and a zip archive's
+    internal index is always forward-slash-only, so each one raises
+    `KeyError`. Not this module's bug to fix (or safely monkeypatch — that
+    would reach into third-party internals for every future zip open, not
+    just this scene). Extracting once, to a real directory, sidesteps the
+    whole class of it — a real filesystem accepts both separators.
+
+    Idempotent (skips if the target directory already exists) and named to
+    match `download_scenes`' own `dest/sensor/{scene_id}.zip` convention, so
+    the extraction target is always derivable, never guessed. An
+    already-extracted directory (no `.zip` suffix) passes through unchanged.
+    """
+    if scene.suffix != ".zip":
+        return scene
+    dest = scene.parent / f"{scene.stem}.SAFE"
+    if not dest.exists():
+        with zipfile.ZipFile(scene) as zf:
+            zf.extractall(scene.parent)
+    return dest
+
+
 def _open_scene_meta(scene: Path) -> _SceneMeta:
     """Product-level metadata from a Sentinel-1 SAFE product's root group."""
-    root = xr.open_dataset(scene, engine="sentinel-1")
+    root = xr.open_dataset(str(_ensure_extracted(scene)), engine="sentinel-1")
     attrs = root.attrs
     return _SceneMeta(
         platform=f"S1{attrs['number']}",
-        acquisition_time=pd.Timestamp(attrs["start_time"]).to_pydatetime(),
+        # Manifest timestamps are UTC instants written without a tz suffix
+        # (live-verified T-030) -- localized, not just parsed naive, to match
+        # C-04's "acquisition_time: UTC" contract and apply_orbit's own
+        # "must be UTC-aware" requirement.
+        acquisition_time=pd.Timestamp(attrs["start_time"], tz="UTC").to_pydatetime(),
         mode=attrs["mode"],
         polarizations=tuple(attrs["transmitter_receiver_polarisations"]),
     )
@@ -110,15 +144,16 @@ def _open_scene_pol(scene: Path, mode: str, pol: str) -> _ScenePolData:
         ValueError: `{mode}/{pol}` isn't a group in this product
             (`open_sentinel1_dataset`'s own error for an unknown group).
     """
+    url = str(_ensure_extracted(scene))
     group = f"{mode}/{pol}"
-    measurement = xr.open_dataset(scene, engine="sentinel-1", group=group)
+    measurement = xr.open_dataset(url, engine="sentinel-1", group=group)
     dn = measurement["measurement"]
     if "azimuth_time" in dn.dims:  # GRD "Ground Range" products: restore (line, pixel)
         dn = dn.swap_dims({"azimuth_time": "line", "ground_range": "pixel"})
 
-    cal = xr.open_dataset(scene, engine="sentinel-1", group=f"{group}/calibration")
-    noise = xr.open_dataset(scene, engine="sentinel-1", group=f"{group}/noise_range")
-    gcp = xr.open_dataset(scene, engine="sentinel-1", group=f"{group}/gcp")
+    cal = xr.open_dataset(url, engine="sentinel-1", group=f"{group}/calibration")
+    noise = xr.open_dataset(url, engine="sentinel-1", group=f"{group}/noise_range")
+    gcp = xr.open_dataset(url, engine="sentinel-1", group=f"{group}/gcp")
     if "azimuth_time" in gcp.dims:
         gcp = gcp.swap_dims({"azimuth_time": "line", "slant_range_time": "pixel"})
 
@@ -234,9 +269,10 @@ def process_scene(scene: Path, dem: Path, cfg: DictConfig) -> Path:
         cfg: Composed config; reads `cfg.features.dst_crs`/`resolution_m`.
 
     Returns:
-        Path to the written interim GeoTIFF (`gamma0_{pol}_db` per available
-        polarization, `local_incidence_angle_deg`, `layover_shadow_mask`),
-        at `get_paths(cfg).interim / "sentinel1" / f"{scene.stem}.tif"`.
+        Path to the written interim GeoTIFF (`gamma0_{pol}_db` and
+        `gamma0_{pol}_range_flag` per available polarization,
+        `local_incidence_angle_deg`, `layover_shadow_mask`), at
+        `get_paths(cfg).interim / "sentinel1" / f"{scene.stem}.tif"`.
 
     Raises:
         PactError: orbit file unavailable, a polarization's border noise
@@ -286,11 +322,18 @@ def process_scene(scene: Path, dem: Path, cfg: DictConfig) -> Path:
 
         assert shared_dem_grid is not None and lia_deg is not None  # set above; mypy narrowing
         gamma0_db = terrain.terrain_flatten(beta0, shared_dem_grid, shared_geom)
+        # Flags the same finite-but-outside-[-30,5]dB pixels terrain_flatten's
+        # own bounded-fraction check tolerated (T-030 amendment) -- computed
+        # pre-angle-norm, on the exact values that check validated.
+        range_flag = terrain.gamma0_range_flag(gamma0_db)
         gamma0_norm_db = angle_norm.normalize_incidence_angle(
             gamma0_db, lia_deg, REF_INCIDENCE_ANGLE_DEG, INCIDENCE_ANGLE_EXPONENT
         )
         geocoded[f"gamma0_{pol.lower()}_db"] = terrain.geocode(
             gamma0_norm_db, shared_geom, dst_crs, resolution_m
+        )
+        geocoded[f"gamma0_{pol.lower()}_range_flag"] = terrain.geocode(
+            range_flag.astype(np.float32), shared_geom, dst_crs, resolution_m
         )
 
     if shared_geom is None:
@@ -373,7 +416,10 @@ def process_batch(inv: pd.DataFrame, cfg: DictConfig) -> pd.DataFrame:
             stage=_STAGE,
             reason_code="dem_missing",
         )
-    sensor_dir = paths.raw / "sentinel1"
+    # Matches download_scenes' own convention exactly: dest/sensor/{scene_id}.zip,
+    # sensor="sar" (C-04's literal value) -- live-verified T-030, this used to
+    # say "sentinel1" and never matched what download_scenes actually writes.
+    sensor_dir = paths.raw / "sar"
 
     is_sar = inv["sensor"] == "sar"
     todo = [i for i in inv.index[is_sar] if inv.at[i, "sar_status"] != "done"]

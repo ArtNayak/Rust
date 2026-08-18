@@ -76,8 +76,73 @@ from pact.core.exceptions import PactError
 # series); this gate is deliberately wider than any single crop/polarization
 # range — it exists to catch a broken chain (missed dB conversion, sign
 # error, near-zero-cosine blowup), not to discriminate crop condition.
-_GAMMA0_DB_MIN = -30.0
+#
+# T-030 live-verification follow-up made three amendments to this gate,
+# chronological order below (each one's own comment cross-references the
+# others by name, not position, since the fix each amendment made doesn't
+# sit next to the amendment that came after it):
+#
+# Amendment 1 -- _MAX_NODATA_FRACTION (below). Amendment 2 --
+# _MAX_OUT_OF_RANGE_FRACTION (below). Amendment 3 -- this constant,
+# _GAMMA0_DB_MIN, -30 -> -35: T-028 set -30 from the WebSearch line above
+# alone, never cross-checked against C-05's own contract
+# (`05-DATA-CONTRACTS.md`), which had already declared `gamma0_*_db within
+# [-35, 5] dB` from the start -- a plain code/contract misalignment. Surfaced
+# when amendment 2's 1% bound, grounded only on VV, didn't hold for VH (the
+# weaker cross-pol channel, naturally closer to the noise floor -- median
+# -18.4dB vs VV's -11.9dB on the same real scene): 1.37% out-of-range at -30,
+# but 0.37% at the contract's already-correct -35 (VV improves too, 0.077%
+# -> 0.056%). No new polarization-aware parameter needed -- the code just
+# had to catch up to the contract it was always supposed to match.
+_GAMMA0_DB_MIN = -35.0
 _GAMMA0_DB_MAX = 5.0
+
+# Amendment 1 (2026-08-19), first amendment to T-028's gate: a real
+# Sentinel-1 GRD swath is a rotated parallelogram inside its rectangular
+# (line, pixel) array (satellite heading isn't aligned to the array's axes)
+# -- even after cropping to the valid bounding box (chain._crop_to_valid),
+# the box's own corner wedges stay NaN. Live-verified against a real IW
+# scene: 0.11% NaN after cropping. T-028's original gate rejected on *any*
+# non-finite pixel anywhere, with no exception -- correct against the small
+# rectangular synthetic fixtures it was tested on, wrong against real,
+# non-rectangular data (see ADR-0004's amendment and PROGRESS.md's T-030
+# follow-up entry for the full reasoning). 5% is a generous bound above the
+# observed 0.11% -- wide enough for a steeper rotation angle or a real
+# partial dropout, still tight enough to catch a genuinely broken or
+# mostly-empty chain.
+_MAX_NODATA_FRACTION = 0.05
+
+# Amendment 2 (2026-08-19), second amendment to T-028's gate: even among
+# *finite* pixels, a real ~25x170 km swath is never 100% wheat/cropland -- a
+# small fraction legitimately falls outside the plausible dB range (bright
+# urban/built-up targets above +5 dB; water or radar shadow at the low end).
+# T-028's gate rejected on *any* finite pixel out of range; grounded here
+# against three independent real VV scenes (not just one -- a single
+# observation could have been a fluke), same test AOI, measured at the -30
+# bound in force at the time (amendment 3, above, later corrected that bound
+# to -35 -- re-measuring these three at -35 only tightens the margin below,
+# it doesn't change the conclusion):
+#
+#   scene                                        nodata%   out-of-range%
+#   ..._20230215T130423..._B2F1_COG (the first)   0.113      0.077
+#   ..._20230211T010004..._AB3C_COG                0.132      0.126
+#   ..._20230122T130424..._0F68_COG                0.129      0.065
+#
+# All three medians cluster tightly (-11.85, -11.02, -10.96 dB), matching
+# the literature range above almost exactly -- strong evidence the chain
+# itself is correct and this is real land-cover variation, not a formula
+# bug. Out-of-range fraction never exceeded 0.126% across the three. 1% is
+# an ~8x margin above that observed max -- deliberately *tighter* than
+# _MAX_NODATA_FRACTION's ~45x margin, since this is a data-quality check
+# (should catch a chain that's subtly wrong across many pixels, not just
+# grossly broken) rather than a geometry check (swath rotation is highly
+# regular scene to scene). Confirmed still comfortably satisfied by VH too
+# once amendment 3 corrected the range bound (0.37%, see that amendment's
+# comment). Out-of-range pixels are never clamped into range or silently
+# passed as if they were normal data -- `gamma0_range_flag` marks them so a
+# downstream consumer (M08) can exclude or weight them explicitly
+# (ADR-0028: flag, don't silently impute or discard).
+_MAX_OUT_OF_RANGE_FRACTION = 0.01
 
 
 @dataclass(frozen=True)
@@ -114,11 +179,25 @@ def _local_incidence_geometry(
     dem: xr.DataArray, geom: SarGeometry
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """`(cos(θ_lia), ∂h/∂x, θ_i)` on `dem`'s grid — shared by `terrain_flatten`
-    and `layover_shadow_mask`, see module docstring for the formula."""
+    and `layover_shadow_mask`, see module docstring for the formula.
+
+    `float32` throughout: live-verified T-030, a real full-resolution scene
+    (~420M pixels) crashed (`_ArrayMemoryError`, 3+ GiB for one intermediate)
+    at the default `float64` this produces `geom.incidence_angle_deg`'s GCP
+    array is `open_gcp_dataset`'s `np.full(..., np.nan)`, no dtype given, so
+    it's `float64` by numpy's own default, not a deliberate choice anywhere
+    upstream. dB-range backscatter has no use for `float64`'s extra
+    precision; every other array in this chain (`beta0`, `dem`) is already
+    `float32`.
+    """
     theta_i = np.deg2rad(
-        geom.incidence_angle_deg.interp(line=dem["line"], pixel=dem["pixel"]).to_numpy()
+        geom.incidence_angle_deg.interp(line=dem["line"], pixel=dem["pixel"])
+        .to_numpy()
+        .astype(np.float32)
     )
-    dh_dy, dh_dx = np.gradient(dem.to_numpy(), geom.azimuth_spacing_m, geom.range_spacing_m)
+    dh_dy, dh_dx = np.gradient(
+        dem.to_numpy().astype(np.float32), geom.azimuth_spacing_m, geom.range_spacing_m
+    )
     denom = np.sqrt(dh_dx**2 + dh_dy**2 + 1.0)
     cos_lia = np.clip((dh_dx * np.sin(theta_i) + np.cos(theta_i)) / denom, -1.0, 1.0)
     return cos_lia, dh_dx, theta_i
@@ -141,32 +220,87 @@ def terrain_flatten(beta0: xr.DataArray, dem: xr.DataArray, geom: SarGeometry) -
         γ⁰, dB, same shape as `beta0`.
 
     Raises:
-        PactError (`reason_code="gamma0_implausible"`): the result is
-            non-finite anywhere, or falls outside `[-30, 5]` dB anywhere —
-            a broken chain, not a real land-cover reading (ADR-0028: fail
-            loud, never impute). Deliberately **not** composed with
-            `layover_shadow_mask` — excluding those pixels first is the
-            caller's job (see module docstring).
+        PactError (`reason_code="gamma0_too_much_nodata"`): more than
+            `_MAX_NODATA_FRACTION` of pixels are non-finite — more than a
+            rotated real swath's corner wedges account for (see
+            `_MAX_NODATA_FRACTION`'s amendment comment); a genuinely broken
+            or mostly-empty chain, not real swath geometry.
+        PactError (`reason_code="gamma0_implausible"`): among the *finite*
+            pixels, more than `_MAX_OUT_OF_RANGE_FRACTION` fall outside
+            `[-35, 5]` dB — a broken chain, not real land-cover variation
+            (ADR-0028: fail loud, never impute; see
+            `_MAX_OUT_OF_RANGE_FRACTION`'s amendment comment for the
+            multi-scene grounding). Non-finite pixels (real swath-rotation
+            nodata, bounded above) are excluded from this check, not
+            silently treated as data — they stay non-finite in the output,
+            same "NaN means no data" convention `geocode`'s `dst_nodata`
+            already uses. Finite-but-out-of-range pixels, when under the
+            bound, are **not** clamped or discarded either — they pass
+            through at their real computed value; `gamma0_range_flag` marks
+            them for a downstream consumer to act on explicitly. Deliberately
+            **not** composed with `layover_shadow_mask` — excluding those
+            pixels first is the caller's job (see module docstring).
     """
     cos_lia, _, theta_i = _local_incidence_geometry(dem, geom)
     gamma0_linear = beta0.to_numpy() * np.sin(theta_i) / cos_lia
     with np.errstate(divide="ignore", invalid="ignore"):
         gamma0_db = 10.0 * np.log10(gamma0_linear)
-    if (
-        not np.isfinite(gamma0_db).all()
-        or gamma0_db.min() < _GAMMA0_DB_MIN
-        or (gamma0_db.max() > _GAMMA0_DB_MAX)
-    ):
+
+    finite = np.isfinite(gamma0_db)
+    nodata_fraction = 1.0 - finite.mean()
+    if nodata_fraction > _MAX_NODATA_FRACTION:
         raise PactError(
-            f"gamma0 outside plausible [{_GAMMA0_DB_MIN}, {_GAMMA0_DB_MAX}] dB range "
-            "(or non-finite) — broken chain, not a real reading.",
+            f"{nodata_fraction:.1%} of gamma0 is non-finite, exceeding the "
+            f"{_MAX_NODATA_FRACTION:.0%} bound for real swath-rotation nodata — "
+            "broken chain, not real geometry.",
             stage="preprocess_sar",
             record_id=str(beta0.name or "beta0"),
-            reason_code="gamma0_implausible",
+            reason_code="gamma0_too_much_nodata",
         )
+    n_finite = int(finite.sum())
+    if n_finite:
+        out_of_range = finite & ((gamma0_db < _GAMMA0_DB_MIN) | (gamma0_db > _GAMMA0_DB_MAX))
+        out_of_range_fraction = out_of_range.sum() / n_finite
+        if out_of_range_fraction > _MAX_OUT_OF_RANGE_FRACTION:
+            raise PactError(
+                f"{out_of_range_fraction:.1%} of finite gamma0 pixels fall outside "
+                f"[{_GAMMA0_DB_MIN}, {_GAMMA0_DB_MAX}] dB, exceeding the "
+                f"{_MAX_OUT_OF_RANGE_FRACTION:.0%} bound for real land-cover variation — "
+                "broken chain, not a real reading.",
+                stage="preprocess_sar",
+                record_id=str(beta0.name or "beta0"),
+                reason_code="gamma0_implausible",
+            )
+
     result = xr.DataArray(gamma0_db.astype(np.float32), dims=beta0.dims, coords=beta0.coords)
     result.attrs["units"] = "dB, gamma0 (terrain-flattened)"
     return result
+
+
+def gamma0_range_flag(gamma0_db: xr.DataArray) -> xr.DataArray:
+    """Flag finite γ⁰ pixels outside the plausible `[-35, 5]` dB range.
+
+    `terrain_flatten` tolerates a small *fraction* of these (real land-cover
+    variation — bright urban targets, water, shadow — see
+    `_MAX_OUT_OF_RANGE_FRACTION`'s amendment comment) rather than clamping or
+    discarding them; this is the companion flag (ADR-0028: flag, don't
+    silently impute) a downstream consumer (M08's parcel aggregation) uses to
+    exclude or weight them explicitly. Non-finite (nodata) pixels are never
+    flagged here — that's a different condition, already self-evident from
+    the value itself.
+
+    Args:
+        gamma0_db: `terrain_flatten`'s output.
+
+    Returns:
+        Bool mask, same shape. `True` = finite but outside `[-35, 5]` dB.
+    """
+    values = gamma0_db.to_numpy()
+    finite = np.isfinite(values)
+    flagged = finite & ((values < _GAMMA0_DB_MIN) | (values > _GAMMA0_DB_MAX))
+    return xr.DataArray(
+        flagged, dims=gamma0_db.dims, coords=gamma0_db.coords, name="gamma0_range_flag"
+    )
 
 
 def local_incidence_angle_deg(dem: xr.DataArray, geom: SarGeometry) -> xr.DataArray:

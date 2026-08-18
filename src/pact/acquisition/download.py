@@ -50,11 +50,23 @@ def _data_asset(item: pystac.Item) -> pystac.Asset:
     CDSE-specific asset key. Falls back to the sole asset when there's
     exactly one and none is role-tagged.
 
+    Live-verified T-030: CDSE's `sentinel-1-grd` collection tags *three*
+    `role="data"` assets on a real item (per-band COG `vv`/`vh` tiffs, plus
+    the full SAFE archive under the `Product` key) -- the original
+    "exactly one `data`-role asset" rule is ambiguous on real data, not just
+    a theoretical edge case. The SAFE zip (`media_type="application/zip"`) is
+    what every downstream consumer (`chain.py`'s `xarray_sentinel` opener)
+    needs, not a single-band COG, so it wins when it's the sole zip among
+    multiple `data`-role candidates.
+
     Raises:
-        PactError (`reason_code="no_data_asset"`): zero or more than one
-            candidate — never guessed.
+        PactError (`reason_code="no_data_asset"`): zero, or more than one
+            with no single zip to prefer — never guessed.
     """
     data_assets = [a for a in item.assets.values() if a.roles and "data" in a.roles]
+    zip_assets = [a for a in data_assets if a.media_type == "application/zip"]
+    if len(zip_assets) == 1:
+        return zip_assets[0]
     if len(data_assets) == 1:
         return data_assets[0]
     if not data_assets and len(item.assets) == 1:

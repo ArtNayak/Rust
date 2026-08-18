@@ -63,6 +63,14 @@ def test_border_noise_mask_flags_zero_dn() -> None:
     assert mask.values.tolist() == [[True, False], [False, True]]
 
 
+def test_border_noise_mask_flags_nan_dn() -> None:
+    # Regression (T-030, live-verified against a real CDSE COG-converted
+    # scene): that product family uses NaN, not 0, for the border margin.
+    dn = _grid([[float("nan"), 5.0], [7.0, float("nan")]], [0, 1], [0, 1])
+    mask = calibrate.border_noise_mask(dn)
+    assert mask.values.tolist() == [[True, False], [False, True]]
+
+
 def test_border_noise_mask_all_valid_when_no_zero() -> None:
     dn = _grid([[1.0, 2.0], [3.0, 4.0]], [0, 1], [0, 1])
     assert not calibrate.border_noise_mask(dn).values.any()

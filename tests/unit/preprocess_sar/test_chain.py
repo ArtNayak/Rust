@@ -136,9 +136,14 @@ def test_process_scene_writes_expected_bands(
 
     assert out_path == get_paths(cfg).interim / "sentinel1" / "S1A_FAKE_SCENE.tif"
     with rasterio.open(out_path) as ds:
-        assert ds.count == 3
+        assert ds.count == 4
         descriptions = set(ds.descriptions)
-        assert descriptions == {"gamma0_vv_db", "local_incidence_angle_deg", "layover_shadow_mask"}
+        assert descriptions == {
+            "gamma0_vv_db",
+            "gamma0_vv_range_flag",
+            "local_incidence_angle_deg",
+            "layover_shadow_mask",
+        }
         assert ds.crs.to_string() == "EPSG:32643"
 
 

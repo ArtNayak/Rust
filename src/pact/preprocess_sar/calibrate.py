@@ -55,7 +55,14 @@ from pact.core.exceptions import PactError
 # forum thread reporting the same STAC gap). Search needs no bearer token;
 # `$value` download does.
 _ODATA_URL = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
-_ODATA_DOWNLOAD_TMPL = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products({id})/$value"
+# Live-verified T-030: the catalogue host 301-redirects $value downloads to
+# download.dataspace.copernicus.eu -- a *different* host, so `requests`
+# (correctly, by design) strips the Authorization header before following
+# it, turning every real download into an unauthenticated 401. Pointing
+# directly at the download host avoids the redirect (and the header-drop)
+# entirely; matches download.py's own STAC-resolved asset hrefs, which
+# already use this host.
+_ODATA_DOWNLOAD_TMPL = "https://download.dataspace.copernicus.eu/odata/v1/Products({id})/$value"
 
 # Precise (best accuracy, ~20-day publication latency) tried first;
 # restituted (same-day, lower accuracy) is the fallback — mirrors SNAP's
@@ -232,12 +239,16 @@ def thermal_noise_removal(
 def border_noise_mask(digital_number: xr.DataArray) -> xr.DataArray:
     """Flag Sentinel-1 GRD border-noise pixels.
 
-    `ponytail:` treats `DN == 0` as the invalid swath-edge margin — true
-    for the IPF versions covering this project's acquisition window
-    (2018 onward), which already null the invalid margin to 0 in the raw
-    digital number. Pre-2018 products can carry noisy non-zero border
-    artifacts that SNAP's `Remove-GRD-Border-Noise` operator specifically
-    targets; upgrade to that heuristic if older scenes ever enter the
+    `ponytail:` treats `DN == 0` *or* NaN as the invalid swath-edge margin.
+    `== 0` is true for the IPF versions covering this project's acquisition
+    window (2018 onward), which null the invalid margin to 0 in the raw
+    digital number. NaN is CDSE's COG-converted product family's own
+    convention for the same margin instead — live-verified T-030 against a
+    real scene (`S1A_IW_GRDH..._COG`): ~2% of a sampled real product was NaN
+    at the edges, 0% was literal 0, so `== 0` alone silently missed every
+    real border pixel. Pre-2018, non-COG products can carry noisy non-zero
+    border artifacts that SNAP's `Remove-GRD-Border-Noise` operator
+    specifically targets; upgrade to that heuristic if those enter the
     pipeline.
 
     Args:
@@ -246,7 +257,7 @@ def border_noise_mask(digital_number: xr.DataArray) -> xr.DataArray:
     Returns:
         Boolean mask, same shape, `True` = invalid border pixel.
     """
-    return digital_number == 0
+    return (digital_number == 0) | digital_number.isnull()
 
 
 def calibrate_beta0(denoised_power: xr.DataArray, beta_nought_lut: xr.DataArray) -> xr.DataArray:

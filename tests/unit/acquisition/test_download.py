@@ -344,6 +344,28 @@ def test_data_asset_single_unroled_fallback() -> None:
     assert download._data_asset(item).href == "https://cdse/prod.zip"
 
 
+def test_data_asset_prefers_zip_among_multiple_data_roled_assets() -> None:
+    # Regression (T-030, live-verified): CDSE's real sentinel-1-grd items tag
+    # per-band COG tiffs AND the full SAFE zip all role="data".
+    item = _make_item(
+        "scene-a",
+        {
+            "vv": pystac.Asset(
+                href="https://cdse/vv.tif", roles=["data"], media_type="image/tiff; profile=cog"
+            ),
+            "vh": pystac.Asset(
+                href="https://cdse/vh.tif", roles=["data"], media_type="image/tiff; profile=cog"
+            ),
+            "Product": pystac.Asset(
+                href="https://cdse/prod.zip",
+                roles=["data", "metadata", "archive"],
+                media_type="application/zip",
+            ),
+        },
+    )
+    assert download._data_asset(item).href == "https://cdse/prod.zip"
+
+
 def test_data_asset_ambiguous_raises() -> None:
     item = _make_item(
         "scene-a",
