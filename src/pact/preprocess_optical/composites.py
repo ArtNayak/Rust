@@ -1,0 +1,131 @@
+"""Seasonal optical composites — M05, ADR-0008, T-034.
+
+# NOTE: composites are used ONLY for crop masking and parcel segmentation
+# (M07). They are NEVER used as model input -- ADR-0008 forbids temporal
+# compositing anywhere in the modelling path. Enforced by a static-import
+# test (`tests/unit/test_import_rules.py`), since nothing in the modelling
+# path (M11/M13/M14) exists yet to runtime-test against.
+
+`seasonal_composite` takes a list of `process_scene`'s own output paths
+(T-033's already masked/resampled/index-augmented interim GeoTIFFs -- not raw
+SAFE products, reusing what's already computed rather than re-deriving it)
+and reduces them, per pixel per band, with a **nanmedian** across the scene
+(time) dimension. Median is standard cloud-robust seasonal-compositing
+practice, and matches ADR-0006's "multi-date Sentinel-2 seasonal composite"
+(the real consumer, the wheat-mask classifier -- M07, unbuilt as of this
+task). Not config-driven: a fixed algorithmic choice, same bar as
+`indices.py`'s `_safe_div` NaN convention.
+
+**Grid alignment, explicit, never assumed.** Each scene's own `process_scene`
+output was reprojected from *that scene's own* native footprint (T-033's
+`chain.process_scene`), so two scenes covering the same tile can still land
+on slightly different extents. The first scene in `scenes` is the reference
+grid; every other scene is explicitly `.rio.reproject_match(reference,
+resampling=Resampling.bilinear)` before stacking -- the same explicit-
+resampling discipline T-033 already established, not a new pattern.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+from typing import cast
+
+import rasterio
+import rioxarray  # noqa: F401 -- registers the `.rio` accessor
+import xarray as xr
+from omegaconf import DictConfig
+from rasterio.enums import Resampling
+
+from pact.core.exceptions import PactError
+from pact.core.manifest import hash_dataset
+from pact.core.paths import get_paths
+from pact.preprocess_optical.chain import _write_interim_geotiff
+
+_STAGE = "preprocess_optical"
+
+
+def _read_composite_scene(scene: Path) -> tuple[xr.DataArray, list[str]]:
+    """Open one `process_scene` output GeoTIFF (T-033) with its band names.
+
+    Raises:
+        PactError (`reason_code="missing_band_description"`): a band has no
+            recorded name -- `_write_interim_geotiff` always sets one, so its
+            absence means the file wasn't produced by this pipeline.
+    """
+    with rasterio.open(scene) as src:
+        names = list(src.descriptions)
+    if any(n is None for n in names):
+        raise PactError(
+            f"{scene}: missing band description(s) {names}.",
+            stage=_STAGE,
+            record_id=scene.stem,
+            reason_code="missing_band_description",
+        )
+    # Same single-file default-args guarantee as chain._open_jp2.
+    arr = cast(xr.DataArray, rioxarray.open_rasterio(scene))
+    return arr, names
+
+
+def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
+    """Per-pixel, per-band nanmedian composite across `scenes`.
+
+    Args:
+        scenes: `process_scene`'s own output paths (T-033) for one season/
+            parcel-window -- already masked, resampled onto
+            `cfg.features.dst_crs`/`resolution_m`, index-augmented.
+        cfg: Composed config; reads `cfg.features.dst_crs`.
+
+    Returns:
+        Path to the written composite GeoTIFF, same band names as every
+        input scene, at `get_paths(cfg).interim / "sentinel2_composite" /
+        f"{hash_dataset(scenes)}.tif"` (content-addressed, order-independent
+        -- the same scene set always resolves to the same output path).
+
+    Raises:
+        PactError: `scenes` is empty, a scene's CRS doesn't match
+            `cfg.features.dst_crs`, or two scenes carry different band sets
+            -- a composite from zero, wrongly-projected, or inconsistent
+            inputs is undefined, never silently produced (ADR-0028).
+    """
+    if not scenes:
+        raise PactError(
+            "seasonal_composite: no scenes given -- a composite from zero inputs is undefined.",
+            stage=_STAGE,
+            reason_code="empty_scene_list",
+        )
+    dst_crs = str(cfg.features.dst_crs)
+
+    reference, band_names = _read_composite_scene(scenes[0])
+    if reference.rio.crs.to_string() != dst_crs:
+        raise PactError(
+            f"{scenes[0]}: CRS {reference.rio.crs} != cfg.features.dst_crs {dst_crs}.",
+            stage=_STAGE,
+            record_id=scenes[0].stem,
+            reason_code="crs_mismatch",
+        )
+
+    aligned = [reference]
+    for scene in scenes[1:]:
+        arr, names = _read_composite_scene(scene)
+        if names != band_names:
+            raise PactError(
+                f"{scene}: band set {names} != {scenes[0]}'s {band_names}.",
+                stage=_STAGE,
+                record_id=scene.stem,
+                reason_code="band_mismatch",
+            )
+        aligned.append(arr.rio.reproject_match(reference, resampling=Resampling.bilinear))
+
+    stacked = xr.concat(aligned, dim="_scene")
+    with warnings.catch_warnings():
+        # A pixel masked (cloud) in every scene is legitimately all-NaN --
+        # nanmedian's "Mean/median of empty slice" warning is expected, not
+        # a bug; the resulting NaN is correct (no fabrication, ADR-0028).
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        composite = stacked.median(dim="_scene", skipna=True)
+
+    out_bands = {name: composite.sel(band=i + 1) for i, name in enumerate(band_names)}
+    out_path = get_paths(cfg).interim / "sentinel2_composite" / f"{hash_dataset(scenes)}.tif"
+    _write_interim_geotiff(out_path, out_bands, dst_crs, reference.rio.transform())
+    return out_path

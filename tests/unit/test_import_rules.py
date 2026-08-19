@@ -26,6 +26,13 @@ _FOLD_AGNOSTIC_MODULES = (
 )
 _FORBIDDEN_FOR_FOLD_AGNOSTIC = {"splits", "datasets", "training", "experiments"}
 
+# ADR-0008: "composites" (M05, T-034) is the single narrow exception to
+# "no compositing anywhere in the modelling path" -- used only by M07 crop
+# masking/segmentation. M11/M13/M14 don't exist yet, so this can't be a
+# runtime test; it's the same "static-check what will eventually be built"
+# reasoning the fold-aware checks above already use.
+_MODELLING_PATH_MODULES = ("datasets", "models", "training")
+
 
 def _imported_top_modules(py_file: Path) -> set[str]:
     """Top-level `pact.<module>` names `py_file` imports (absolute imports only)."""
@@ -79,6 +86,44 @@ def test_src_never_imports_notebooks() -> None:
                 assert not any(a.name.startswith("notebooks") for a in node.names), py_file
             elif isinstance(node, ast.ImportFrom):
                 assert not (node.module and node.module.startswith("notebooks")), py_file
+
+
+def _imports_composites(py_file: Path) -> bool:
+    """Whether `py_file` imports `pact.preprocess_optical.composites` specifically."""
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.module == "pact.preprocess_optical" and any(
+                a.name == "composites" for a in node.names
+            ):
+                return True
+            if node.module == "pact.preprocess_optical.composites":
+                return True
+        elif isinstance(node, ast.Import):
+            if any(a.name == "pact.preprocess_optical.composites" for a in node.names):
+                return True
+    return False
+
+
+def test_composites_never_imported_by_modelling_path() -> None:
+    violations = [
+        str(py_file.relative_to(_PACT_ROOT))
+        for module in _MODELLING_PATH_MODULES
+        if (_PACT_ROOT / module).exists()
+        for py_file in (_PACT_ROOT / module).rglob("*.py")
+        if _imports_composites(py_file)
+    ]
+    assert not violations, f"modelling-path file(s) import composites: {violations}"
+
+
+def test_composites_checker_detects_violation_synthetic_fixture(tmp_path: Path) -> None:
+    """ADR-0008: proven to actually fail on a violating import, not just never triggered."""
+    bad_file = tmp_path / "leaky.py"
+    bad_file.write_text("from pact.preprocess_optical import composites\n")
+    assert _imports_composites(bad_file)
+
+    bad_file.write_text("from pact.preprocess_optical import chain\n")
+    assert not _imports_composites(bad_file)
 
 
 def test_checker_detects_violation_synthetic_fixture(tmp_path: Path) -> None:
