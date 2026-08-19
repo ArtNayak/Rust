@@ -40,6 +40,9 @@ _INVENTORY_COLUMNS = [
     "sar_status",
     "sar_output_path",
     "sar_quarantine_reason",
+    "opt_status",
+    "opt_output_path",
+    "opt_quarantine_reason",
 ]
 
 # C-04's `download_status` enum has no core.types StrEnum backing it (same
@@ -99,6 +102,11 @@ def build_inventory(scenes: list[SceneMeta]) -> pd.DataFrame:
                 "sar_status": None,
                 "sar_output_path": None,
                 "sar_quarantine_reason": None,
+                # M05 (T-033) fields -- same convention, unset until
+                # preprocess_optical.chain.process_batch touches this row.
+                "opt_status": None,
+                "opt_output_path": None,
+                "opt_quarantine_reason": None,
             }
         )
     if n_duplicate:
