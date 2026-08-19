@@ -1,8 +1,8 @@
 # PROGRESS
 
 **Current phase:** P0 complete (G0 PASS) — P1 (ground truth) done; P2 (acquisition) in progress
-**Current task:** T-030 DONE, plus a same-day live-verification follow-up — `chain.py` (M04) verified against 3 real Sentinel-1 scenes from CDSE, not just fixtures. Found and fixed 5 real bugs (STAC asset ambiguity, Windows zip-path bug, NaN border convention, orbit-download redirect, float64 memory) and made 3 operator-approved amendments to T-028's `terrain_flatten` plausibility gate (NaN-tolerant, bounded out-of-range fraction, −30→−35dB contract alignment — the code had never matched C-05's own declared bound). Full chain incl. `geocode`+write confirmed working end to end on real data. 373/373 tests pass. M04 (`preprocess_sar`) is complete end to end and live-verified. Next unblocked task: **T-031** (Optical masking, M05, deps: T-025 ✅) — next in task-table order.
-**Last updated:** 2026-08-19 (T-030 follow-up)
+**Current task:** T-031 DONE — `preprocess_optical.masking` (M05): `scl_mask`, `cloud_proximity`, `valid_fraction`. SCL exclusion classes (cloud/shadow/cirrus/snow/saturated/no-data) WebSearch-confirmed against ESA/CDSE's published Sen2Cor definition, sourced in `configs/features/optical.yaml`. 384/384 tests pass (11 new). Next unblocked task: **T-032** (Optical indices, M05, deps: T-031 ✅) — next in task-table order.
+**Last updated:** 2026-08-19 (T-031)
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
 > Never rewrite a plan to match what was built — the gap between plan and actual is the most
@@ -125,7 +125,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-028 Terrain flattening / geocoding | DONE | GCP+cosine approximation of Small (2011), not full orbit-based Range-Doppler simulation — operator-approved scope fork, see Task log. `terrain_flatten`'s plausibility gate amended 3x by T-030's live-verification follow-up (NaN-tolerant, out-of-range-fraction-tolerant, -30→-35dB contract alignment) — see T-030 follow-up entry |
 | T-029 Incidence angle normalization | DONE | `normalize_incidence_angle`, identity at reference — see Task log |
 | T-030 SAR batch runner | DONE | **Critical path** — M04 complete end to end; border-crop resolves a real terrain_flatten/border_noise_mask incompatibility; `ProcessPoolExecutor` path untested (Windows `spawn`) — see Task log |
-| T-031 Optical masking | TODO | |
+| T-031 Optical masking | DONE | `scl_mask`/`cloud_proximity`/`valid_fraction`, SCL codes WebSearch-confirmed against ESA/CDSE — see Task log |
 | T-032 Optical indices | TODO | |
 | T-033 Optical batch runner | TODO | |
 | T-034 Seasonal composites | TODO | Masking/segmentation only |
@@ -1835,6 +1835,46 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 **Files touched this follow-up:** `src/pact/acquisition/download.py`, `src/pact/preprocess_sar/{calibrate,chain,terrain}.py`, and their test files (`tests/unit/acquisition/test_download.py`, `tests/unit/preprocess_sar/test_{calibrate,chain,terrain}.py`). No contract changes beyond what T-030 already made. `docs/05-DATA-CONTRACTS.md` was **read**, not modified — amendment 3 corrected the code to match it, not the other way round.
 
 **Verification:** full suite **373/373 pass** (366 T-030 baseline + 5 new regression tests: `_data_asset` zip-preference, `border_noise_mask` NaN, 2× `terrain_flatten` fraction-tolerance pairs, `gamma0_range_flag`). `ruff check .` / `ruff format --check .`: clean, whole repo. `mypy` on `src/pact` (47 files): clean. Falsifiability re-confirmed for the amended gates (nodata-fraction and out-of-range-fraction tests both have a "tolerates under the bound" and a "raises over the bound" pair). No leakage/scientific-integrity concern — same as T-030, deterministic per-scene processing upstream of any fold split.
+
+---
+
+### T-031 — Optical masking
+**Status:** DONE
+**Started:** 2026-08-19   **Completed:** 2026-08-19
+
+**Plan**
+- **Files created:** `src/pact/preprocess_optical/masking.py`, `tests/unit/preprocess_optical/__init__.py`, `tests/unit/preprocess_optical/test_masking.py`, `configs/features/optical.yaml` (declared in `01-ARCHITECTURE.md`, not yet populated — same "placeholder filled by its first consuming task" precedent as `configs/features/sar.yaml` under T-027-030).
+- **Files modified:** none.
+- **Public API added:** `scl_mask(scl: xr.DataArray, cfg) -> xr.DataArray`, `cloud_proximity(mask: xr.DataArray, max_dist_px: int) -> xr.DataArray`, `valid_fraction(mask: xr.DataArray, geom: BaseGeometry) -> float` — all three already declared in `02-MODULES.md` M05, no module-spec amendment needed.
+- **Contracts touched:** none directly (C-05's `valid_pixel_frac`/`cloud_proximity_px` are M08's write, populated from these functions' output later — T-031 only builds the raster-level functions, matching `preprocess_sar.calibrate`'s "return a flag, caller applies it" convention, not a store row).
+- **Design:**
+  - SCL class codes: Sen2Cor L2A Scene Classification (`WebSearch`-confirmed against ESA/CDSE's published definition, not guessed) — 0 no_data, 1 saturated_or_defective, 2 topographic_shadow, 3 cloud_shadow, 4 vegetation, 5 not_vegetated, 6 water, 7 unclassified, 8 cloud_medium_probability, 9 cloud_high_probability, 10 thin_cirrus, 11 snow_or_ice. `scl_mask` excludes exactly `02-MODULES.md`'s own named categories — "cloud, shadow, cirrus, snow, saturated" (1, 3, 8, 9, 10, 11) — plus 0 (no-data is never a valid observation regardless). Classes 2/5/6/7 are real land-cover, left unmasked; not in the module's declared scope. No ADR/open-question covers this exact class list (checked both) — a design decision, not a fork with scientific consequence, recorded here per `CLAUDE.md` §6.4 rather than asked. Codes live in `configs/features/optical.yaml`'s new `mask_scl_classes` (a value a researcher might reasonably sweep, per `core/config.py`'s own config-vs-constant boundary), not hardcoded.
+  - `cloud_proximity`: `scipy.ndimage.distance_transform_edt` on `~mask` (already an installed dependency, same precedent as T-030's DEM resampling) — Euclidean pixel-distance from every pixel to the nearest masked (cloudy) pixel, clipped at the caller-supplied `max_dist_px` (declared API takes it as a plain param, not cfg — so no config key added for it, YAGNI until T-033's chain wires a caller). All-clear scenes (no masked pixel at all) handled explicitly (`distance_transform_edt` is undefined with no background pixel) — full array of `max_dist_px`.
+  - `valid_fraction`: rasterizes `geom` onto `mask`'s grid via `rasterio.features.geometry_mask` (`mask.rio.transform()` — `rioxarray` accessor, same `import rioxarray  # noqa: F401` convention as `chain.py`/`terrain.py`), fraction of in-geometry pixels that are unmasked. Raises (`DataContractViolation`, `reason_code="geom_outside_raster"`) if `geom` doesn't overlap the grid at all — 0 pixels is not a valid `0.0`/`1.0`, it's a caller error (ADR-0028: never silently coerce). `geom` must already be in `mask`'s CRS — caller's job, matching `preprocess_sar`'s "caller pre-aligns inputs" convention (no parcel geometry exists yet — M07/T-040 unbuilt — so this is exercised against a generic polygon, same honest scope as T-026's DEM void-flag/parcel-QC gap).
+  - Invalid SCL codes (outside 0-11) raise (`DataContractViolation`, `reason_code="invalid_scl_code"`) rather than being silently treated as clean — ADR-0028.
+- **Tests to add** (inline synthetic `xr.DataArray` grids, same convention as `test_calibrate.py`/`test_terrain.py` — no `tests/fixtures/generate.py` change, that generator is for cross-suite "raw scene" stand-ins, not one function's unit-test input):
+  - `test_scl_mask_flags_labelled_cloudy_pixels` — hand-labelled 3x3-ish grid mixing clean (4 vegetation) and every masked class, asserts exact boolean output (DoD: "removes known-cloudy pixels on a labelled fixture").
+  - `test_scl_mask_leaves_land_cover_classes_unmasked` — classes 2/5/6/7 stay `False`.
+  - `test_scl_mask_raises_on_invalid_code` — code 12 (outside 0-11) raises `DataContractViolation`.
+  - `test_cloud_proximity_zero_at_cloud_pixel` — a masked pixel's own distance is 0.
+  - `test_cloud_proximity_hand_computed_distance` — known geometry (single masked pixel), hand-computed Euclidean distances at a few offsets.
+  - `test_cloud_proximity_clips_at_max_dist` — a far pixel clips to `max_dist_px`, not the true (larger) distance.
+  - `test_cloud_proximity_all_clear_scene` — no masked pixel anywhere → every pixel equals `max_dist_px` (not a crash/NaN).
+  - `test_cloud_proximity_rejects_non_positive_max_dist` — `max_dist_px=0` raises `ValueError`.
+  - `test_valid_fraction_partially_masked_parcel` — DoD's own phrase: a square geometry half inside a masked region → fraction matches hand count.
+  - `test_valid_fraction_fully_clean_parcel` — geometry entirely over unmasked pixels → `1.0`.
+  - `test_valid_fraction_raises_when_geom_outside_grid` — geometry outside the raster's extent → `DataContractViolation`.
+- **Risks / what could break:** none downstream yet — T-032/T-033 (optical indices, batch runner) are the first consumers and are separate, not-yet-started tasks; no existing tested function calls into `preprocess_optical`.
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` (no open question covers SCL class selection or cloud-proximity capping — checked, not present). The SCL-class-list and `max_dist_px`-as-plain-param-not-cfg choices are recorded above per `CLAUDE.md` §6.4, same category as T-030's CRS/resolution/worker-count defaults (plumbing/scope choices, not scientific-conservatism forks).
+
+**Actual**
+- **What was built:** exactly as planned — `src/pact/preprocess_optical/masking.py` (`scl_mask`, `cloud_proximity`, `valid_fraction`), `configs/features/optical.yaml` (`mask_scl_classes`), `tests/unit/preprocess_optical/{__init__.py,test_masking.py}` (11 tests).
+- **Deviations from plan:** none.
+- **Decisions taken:** SCL exclusion-class list and the `all-clear scene` / `zero-overlap geometry` edge cases (both handled explicitly rather than left to `scipy`/`rasterio`'s own undefined behaviour) — both described in the Plan's Design section above, no new ground.
+- **Defaults assumed:** as planned — none from `08-OPEN-QUESTIONS.md`; SCL-class-list and `max_dist_px` scoping recorded there.
+- **New ADRs proposed:** none.
+- **Follow-ups filed:** none new. `valid_fraction` is exercised only against a generic `shapely` polygon (no parcel geometry exists yet — M07/T-040 unbuilt, same honest gap prior tasks already logged, e.g. T-026's OBS-014) — its real caller is T-033/M08, not this task.
+- **Verification:** DoD confirmed item by item — "Removes known-cloudy pixels on a labelled fixture": `test_scl_mask_flags_labelled_cloudy_pixels` (falsifiability-checked: reverting `scl_mask` to `scl.isin([])` — i.e. masking nothing — makes it fail, confirmed, then restored). "`cloud_proximity`/`valid_fraction` produced as retained features": both are the module's only output for their inputs (no discard path), consistent with `02-MODULES.md`'s "retain as features" framing. Full suite: **384/384 pass** (373 T-030-follow-up baseline + 11 new). `ruff check .` / `ruff format --check .`: clean, whole repo. `mypy` on `src/pact` (48 files, +1 from T-030's 47): clean, 0 issues — no new override needed (`rasterio.*`/`scipy.*` already covered; `shapely` ships its own stubs). No file outside the declared structure (`preprocess_optical/masking.py` and `configs/features/optical.yaml` were both already named in `01-ARCHITECTURE.md`). No TODOs, no commented-out code. No new contract artifact written (C-05 is M08's write, not this task's — see Plan). No magic numbers beyond the one sourced/commented config value (`mask_scl_classes`, ESA/CDSE-cited). No unseeded randomness. Leakage/scientific-integrity checklist: not applicable — pure per-raster masking upstream of any fold split, no statistic fit across records.
 
 ---
 
