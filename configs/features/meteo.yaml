@@ -1,0 +1,10 @@
+# Populated by T-035 (ERA5-Land ingest).
+modality: met
+
+# ERA5-Land's native grid -- WebSearch-confirmed, ECMWF-documented product
+# spec, not guessed. Recorded per T-035's DoD ("grid resolution recorded --
+# met features are district-scale, not parcel-scale, must be stated in the
+# paper"): 0.1 deg x 0.1 deg, roughly 9km at this AOI's latitude. A single
+# ERA5-Land cell typically spans many parcels -- these features describe
+# regional weather, not per-parcel conditions.
+grid_resolution_deg: 0.1

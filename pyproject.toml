@@ -35,6 +35,7 @@ geo = [
     "rioxarray>=0.15,<1",
     "sarsen>=0.9,<1",         # SAR terrain-flattening fallback chain — ADR/Q6
     "pyroSAR>=0.24,<1",       # primary SAR chain, requires SNAP `gpt` on PATH — ADR/Q6
+    "cdsapi>=0.7,<1",         # ERA5-Land ingest — M06 ingest.py (T-035)
 ]
 # Model training / baselines (M13-M14). Heavy binary deps (torch) isolated from base.
 ml = [
@@ -84,6 +85,11 @@ ignore_missing_imports = true
 # (T-030, first src/pact user of scipy) -- not worth a new dependency for one
 # function's types.
 module = "scipy.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# cdsapi ships no py.typed marker/stubs (T-035, first src/pact user).
+module = "cdsapi.*"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

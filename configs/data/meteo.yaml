@@ -1,0 +1,28 @@
+# Populated by T-035 (ERA5-Land ingest).
+source: era5_land
+
+# Q9 default (08-OPEN-QUESTIONS.md): ERA5-Land over IMD gridded data --
+# globally consistent, hourly, freely accessible, same product every
+# district. Grid resolution recorded per M06's own "Failure modes" note
+# (met features are district-scale, not parcel-scale) -- see
+# configs/features/meteo.yaml.
+dataset: reanalysis-era5-land
+
+# T-035: hourly variables fetch_era5 requests. Short names match the
+# downloaded NetCDF's own variable names, used directly by to_daily.
+variables:
+  - 2m_temperature            # t2m, K
+  - 2m_dewpoint_temperature   # d2m, K -- to_daily derives RH from this, never assumed present
+  - total_precipitation       # tp, m, forecast-accumulated since 00 UTC each day
+  - 10m_u_component_of_wind   # u10, m/s
+  - 10m_v_component_of_wind   # v10, m/s
+
+# T-009-style throwaway AOI/date range for CDS connectivity verification
+# only (not attempted this session -- no CDSAPI_KEY in this environment,
+# see PROGRESS.md T-035). Not the study AOI -- Q2's real district list is
+# selected data-driven in Phase 1, not chosen up front (same convention as
+# configs/data/sentinel1.yaml's test_aoi).
+test_aoi:
+  bbox: [75.7, 30.8, 75.9, 31.0] # small box near Ludhiana, Punjab, India
+  start: "2023-01-01"
+  end: "2023-01-03"

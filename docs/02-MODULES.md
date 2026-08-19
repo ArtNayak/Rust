@@ -276,6 +276,10 @@ def seasonal_composite(scenes: list[Path], cfg) -> Path: ...
 
 ```python
 # ingest.py
+def get_cds_credentials() -> str: ...                  # CDSAPI_KEY, never in code/config
+def dewpoint_to_rh(t_c: xr.DataArray, td_c: xr.DataArray) -> xr.DataArray: ...  # T-035 addendum: split
+    # out of to_daily so the DoD's "tested against reference values" has a standalone unit to test,
+    # and so T-037's conducive.py can reuse it on hourly data directly.
 def fetch_era5(aoi, start, end, cfg) -> Path: ...
 def to_daily(hourly: xr.Dataset) -> xr.Dataset: ...    # Tmin/Tmax/Tmean, RHmean/RHmax, precip, wind
 
