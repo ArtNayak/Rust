@@ -15,7 +15,6 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from pact.core.exceptions import DataContractViolation
 from pact.preprocess_optical import indices
 
 
@@ -118,20 +117,25 @@ def test_ndmi_hand_computed_and_zero_denom():
     assert np.isnan(result[2]).all()
 
 
-def test_ndvi_raises_outside_valid_range():
-    # Negative reflectance is unphysical -- a corrupted band, not real land
-    # cover. (a-b)/(a+b) can only exceed [-1,1] when an input is negative.
-    nir = _b([[-2.0]])
-    red = _b([[1.0]])
-    with pytest.raises(DataContractViolation):
-        indices.ndvi(nir, red)
+def test_ndvi_masks_out_of_range_pixel_to_nan():
+    # Real BOA reflectance can legitimately go slightly negative at
+    # dark-target/shadow pixels (T-038 live pilot, PROGRESS.md OBS-018) --
+    # (a-b)/(a+b) can then exceed [-1,1] for a real, uncorrupted scene.
+    # The out-of-range pixel is masked (undefined ratio), not raised on --
+    # a whole real scene must not be quarantined over this.
+    nir = _b([[-2.0, 0.5], [0.5, 0.5]])
+    red = _b([[1.0, 0.5], [0.5, 0.5]])
+    result = indices.ndvi(nir, red).values
+    assert np.isnan(result[0, 0])  # the out-of-range pixel
+    assert result[0, 1] == pytest.approx(0.0)  # unaffected pixels pass through
 
 
-def test_ndwi_raises_outside_valid_range():
-    green = _b([[-2.0]])
-    nir_narrow = _b([[1.0]])
-    with pytest.raises(DataContractViolation):
-        indices.ndwi(green, nir_narrow)
+def test_ndwi_masks_out_of_range_pixel_to_nan():
+    green = _b([[-2.0, 0.5], [0.5, 0.5]])
+    nir_narrow = _b([[1.0, 0.5], [0.5, 0.5]])
+    result = indices.ndwi(green, nir_narrow).values
+    assert np.isnan(result[0, 0])
+    assert result[0, 1] == pytest.approx(0.0)
 
 
 def test_unranged_index_no_raise_on_extreme_value():

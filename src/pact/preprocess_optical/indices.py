@@ -43,6 +43,14 @@ non-negative reflectance inputs (`evi2` is the one exception, see above).
 Every formula routes its division through `_safe_div`, which returns NaN
 (never 0) wherever the denominator is exactly 0 — the NaN value itself is
 the "flag" (`result.isnull()`); DoD's own phrase, no second return channel.
+`_mask_out_of_range` extends the same NaN-is-the-flag rule to a computed
+value that falls outside its `valid_range`: real BOA reflectance can go
+slightly negative at dark-target/shadow pixels (confirmed against real
+Sentinel-2 data, T-038's live pilot — see `_mask_out_of_range`'s docstring
+and `PROGRESS.md` OBS-018), which can push a near-zero denominator's ratio
+outside its physical range. NaN, not a clip to the boundary — the ratio is
+undefined there, not "very negative"/"very positive" (ADR-0028: "clipping
+requires a recorded decision"; the recorded decision is NaN, not clipping).
 """
 
 from __future__ import annotations
@@ -52,7 +60,9 @@ from typing import NamedTuple
 import numpy as np
 import xarray as xr
 
-from pact.core.exceptions import DataContractViolation
+from pact.core.logging import get_logger
+
+_LOGGER = get_logger(__name__)
 
 
 class IndexSpec(NamedTuple):
@@ -71,47 +81,84 @@ def _safe_div(num: xr.DataArray, denom: xr.DataArray) -> xr.DataArray:
     return xr.where(denom == 0, np.nan, result)
 
 
-def _check_range(value: xr.DataArray, valid_range: tuple[float, float] | None, name: str) -> None:
-    """Raise if any finite `value` pixel falls outside `valid_range` (NaN is skipped — that's
-    the divide-by-zero flag, not an error)."""
+def _mask_out_of_range(
+    value: xr.DataArray, valid_range: tuple[float, float] | None, name: str
+) -> xr.DataArray:
+    """NaN any finite `value` pixel falling outside `valid_range` — undefined, not clipped.
+
+    Originally raised `DataContractViolation` and quarantined the whole scene
+    (ADR-0028: "reflectance outside [0, 1.6]... all raise. Clipping requires
+    a recorded decision."). T-038's live pilot (PROGRESS.md OBS-018) found
+    this makes essentially every real Sentinel-2 scene unprocessable: real
+    BOA reflectance legitimately goes slightly negative at dark-target/
+    shadow pixels (a documented atmospheric-correction artifact, confirmed
+    against real pixel data this session — B04 min -0.022, 4,539/117.6M
+    NDVI pixels [0.004%] outside [-1,1] on one real scene), not a corrupted
+    band as the pre-live-run assumption here previously read.
+
+    Recorded decision (operator, T-038, 2026-08-21): NaN the affected
+    pixels, not clip them to the boundary. A near-zero/negative denominator
+    makes the ratio genuinely undefined, not "very negative" or "very
+    positive" — clipping would assign a specific fabricated value to an
+    undefined quantity. NaN is the existing convention for "no valid value
+    here" (`_safe_div`'s exact-zero case, same NaN-is-the-flag rule this
+    module's docstring already states) — this extends the same rule from
+    "denominator exactly 0" to "ratio outside its physical range", not a new
+    pattern. Logged (`_LOGGER.warning`), not silent (R7) — but no longer a
+    per-scene quarantine over what is expected sensor/atmospheric noise, not
+    scene-level corruption.
+
+    Args:
+        value: Computed index values.
+        valid_range: `(lo, hi)`, or `None` for an index with no enforced
+            range (see module docstring's "Divide-by-zero" section).
+        name: Index name, for the log message only.
+
+    Returns:
+        `value` with out-of-range finite pixels replaced by NaN. Unchanged
+        if `valid_range` is `None` or every finite pixel is already in range.
+    """
     if valid_range is None:
-        return
+        return value
     lo, hi = valid_range
-    finite = value.values[np.isfinite(value.values)]
-    if finite.size and ((finite < lo).any() or (finite > hi).any()):
-        raise DataContractViolation(
-            f"{name} value(s) outside its valid range [{lo}, {hi}].",
-            stage="preprocess_optical",
-            reason_code="index_out_of_range",
+    out_of_range = np.isfinite(value) & ((value < lo) | (value > hi))
+    n_bad = int(out_of_range.sum())
+    if n_bad:
+        n_total = int(np.isfinite(value).sum())
+        _LOGGER.warning(
+            "%s: %d/%d finite pixel(s) outside valid range [%s, %s], set to NaN "
+            "(undefined ratio, real atmospheric-correction noise -- see OBS-018).",
+            name,
+            n_bad,
+            n_total,
+            lo,
+            hi,
         )
+    return value.where(~out_of_range)
 
 
 def ndvi(nir: xr.DataArray, red: xr.DataArray) -> xr.DataArray:
     """Normalized Difference Vegetation Index (Rouse et al. 1974). Bands: B8, B4."""
     value = _safe_div(nir - red, nir + red)
-    _check_range(value, (-1.0, 1.0), "ndvi")
-    return value
+    return _mask_out_of_range(value, (-1.0, 1.0), "ndvi")
 
 
 def evi2(nir: xr.DataArray, red: xr.DataArray) -> xr.DataArray:
     """Two-band EVI (Jiang et al. 2008). Bands: B8, B4."""
     value = _safe_div(2.5 * (nir - red), nir + 2.4 * red + 1)
-    _check_range(value, (-1.04, 2.488), "evi2")
-    return value
+    return _mask_out_of_range(value, (-1.04, 2.488), "evi2")
 
 
 def ndre1(nir: xr.DataArray, re1: xr.DataArray) -> xr.DataArray:
     """NDRE, RE1=705nm (Barnes et al. 2000 numbering). Bands: B8A, B5."""
     value = _safe_div(nir - re1, nir + re1)
-    _check_range(value, (-1.0, 1.0), "ndre1")
-    return value
+    return _mask_out_of_range(value, (-1.0, 1.0), "ndre1")
 
 
 def ndre2(nir: xr.DataArray, re2: xr.DataArray) -> xr.DataArray:
     """NDRE, RE2=740nm (Barnes et al. 2000 numbering). Bands: B8A, B6."""
     value = _safe_div(nir - re2, nir + re2)
-    _check_range(value, (-1.0, 1.0), "ndre2")
-    return value
+    return _mask_out_of_range(value, (-1.0, 1.0), "ndre2")
 
 
 def cire(re3: xr.DataArray, re1: xr.DataArray) -> xr.DataArray:
@@ -141,15 +188,13 @@ def ari(green: xr.DataArray, re1: xr.DataArray) -> xr.DataArray:
 def ndwi(green: xr.DataArray, nir_narrow: xr.DataArray) -> xr.DataArray:
     """McFeeters 1996 water index. Bands: B3, B8A."""
     value = _safe_div(green - nir_narrow, green + nir_narrow)
-    _check_range(value, (-1.0, 1.0), "ndwi")
-    return value
+    return _mask_out_of_range(value, (-1.0, 1.0), "ndwi")
 
 
 def ndmi(nir_narrow: xr.DataArray, swir1: xr.DataArray) -> xr.DataArray:
     """Gao 1996 moisture index. Bands: B8A, B11."""
     value = _safe_div(nir_narrow - swir1, nir_narrow + swir1)
-    _check_range(value, (-1.0, 1.0), "ndmi")
-    return value
+    return _mask_out_of_range(value, (-1.0, 1.0), "ndmi")
 
 
 INDEX_REGISTRY: dict[str, IndexSpec] = {
