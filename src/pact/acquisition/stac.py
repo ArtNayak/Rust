@@ -246,9 +246,21 @@ def open_stac_client(token: str) -> Client:
 def _run_search(
     client: Client, collection: str, aoi: Polygon, start: date, end: date
 ) -> list[pystac.Item]:
+    # OBS-015 (PROGRESS.md, T-038 live-check): a real district boundary can be
+    # a MultiPolygon (e.g. one with an exclave) even though this function's
+    # signature says Polygon -- callers do pass one. CDSE's STAC search WAF
+    # rejects a MultiPolygon `intersects` body outright: HTTP 200 with an
+    # HTML "Request Rejected" page instead of JSON, which crashes
+    # pystac_client's JSON parser downstream with an unhelpful
+    # JSONDecodeError. `.convex_hull` is always a single Polygon (a no-op for
+    # an already-single-part aoi) -- a small, harmless search-area
+    # overestimate for a multi-part aoi is the right trade here: this is a
+    # discovery/inventory query, not the final per-pixel mask, and a few
+    # extra candidate scenes near the gap between an exclave and its parent
+    # district cost nothing but get filtered normally downstream.
     search = client.search(
         collections=[collection],
-        intersects=aoi,
+        intersects=aoi.convex_hull,
         datetime=f"{start.isoformat()}/{end.isoformat()}",
     )
     return list(search.items())  # pystac-client follows the STAC API's `next` links itself

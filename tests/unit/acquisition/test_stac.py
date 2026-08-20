@@ -13,11 +13,12 @@ import pystac
 import pytest
 from omegaconf import DictConfig
 from pystac_client.exceptions import APIError
-from shapely.geometry import Polygon, box, mapping
+from shapely.geometry import MultiPolygon, Polygon, box, mapping
 
 from pact.acquisition.stac import (
     _item_to_scene_meta,
     _platform_code,
+    _run_search,
     get_access_token,
     get_cdse_credentials,
     search_s1,
@@ -151,6 +152,50 @@ def test_item_to_scene_meta_unknown_orbit_state_raises() -> None:
 # --- search_s1 / search_s2: pagination is pystac-client's own job (verified
 # live, `scripts/02_acquire.py`); these test only the 401 refresh-and-retry
 # wiring this task adds on top, offline. -------------------------------------
+
+
+# --- _run_search: OBS-015, MultiPolygon AOI / CDSE WAF ----------------------
+
+
+class _FakeSearch:
+    def items(self) -> list[pystac.Item]:
+        return []
+
+
+class _FakeClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def search(self, **kwargs: object) -> _FakeSearch:
+        self.calls.append(kwargs)
+        return _FakeSearch()
+
+
+def test_run_search_convex_hulls_a_multipolygon_aoi() -> None:
+    """A real district can have an exclave (a MultiPolygon) -- OBS-015:
+    CDSE's STAC WAF rejects a MultiPolygon `intersects` body outright. The
+    geometry actually sent must always be a single Polygon.
+    """
+    exclave = box(0, 0, 1, 1)
+    main_part = box(2, 2, 3, 3)
+    multipolygon_aoi = MultiPolygon([exclave, main_part])
+    assert multipolygon_aoi.geom_type == "MultiPolygon"  # sanity: the fixture is what it claims
+
+    client = _FakeClient()
+    _run_search(client, "sentinel-2-l2a", multipolygon_aoi, date(2023, 1, 1), date(2023, 1, 15))
+
+    assert len(client.calls) == 1
+    sent_geometry = client.calls[0]["intersects"]
+    assert sent_geometry.geom_type == "Polygon"
+
+
+def test_run_search_leaves_a_single_polygon_aoi_unchanged() -> None:
+    client = _FakeClient()
+    _run_search(client, "sentinel-2-l2a", _AOI, date(2023, 1, 1), date(2023, 1, 15))
+
+    sent_geometry = client.calls[0]["intersects"]
+    assert sent_geometry.geom_type == "Polygon"
+    assert sent_geometry.equals(_AOI)  # _AOI is already convex -- convex_hull is a no-op
 
 
 def _patch_credentials_and_client(monkeypatch: pytest.MonkeyPatch, token_calls: list[str]) -> None:
