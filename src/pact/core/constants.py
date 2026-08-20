@@ -3,8 +3,9 @@
 Config (`configs/`) holds values a researcher might reasonably sweep or
 override per run. This file holds values that never change with the
 experiment — currently just HTTP retry policy for CDSE clients (M03's STAC
-search/download, and M04's orbit-file lookup as of T-027), and the SAR
-incidence-angle normalization constants (M04, T-029).
+search/download, and M04's orbit-file lookup as of T-027), the SAR
+incidence-angle normalization constants (M04, T-029), and the GDD thermal-time
+constants (M06, T-036).
 """
 
 from __future__ import annotations
@@ -17,6 +18,14 @@ from urllib3.util.retry import Retry
 # "incidence-angle normalization" chain step.
 REF_INCIDENCE_ANGLE_DEG = 38.0
 INCIDENCE_ANGLE_EXPONENT = 2.0
+
+# ADR-0007: thermal time tau(t) = sum(max(0, min(T_mean, t_cap) - t_base)),
+# t_base=0C/t_cap=30C "for wheat" -- the ADR's own stated decision, the
+# temporal axis lever L2 depends on. Passed explicitly to
+# `meteo.gdd.daily_gdd`, same "caller-supplied, not read from config
+# internally" convention as the incidence-angle pair above.
+GDD_T_BASE_C = 0.0
+GDD_T_CAP_C = 30.0
 
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).

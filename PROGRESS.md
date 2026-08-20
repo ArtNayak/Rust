@@ -1,8 +1,8 @@
 # PROGRESS
 
 **Current phase:** P0 complete (G0 PASS) — P1 (ground truth) done; P2 (acquisition) in progress
-**Current task:** T-035 DONE, live-verified — `meteo.ingest` (M06): `fetch_era5` (month-grouped `cdsapi` requests, avoiding CDS's cross-product date-list bug), `to_daily` (daily Tmin/Tmax/Tmean/RH/precip/wind — precip via the following day's 00:00 sample), `dewpoint_to_rh` (Magnus formula). Operator supplied `CDSAPI_KEY` and accepted the ERA5-Land licence same session; a real live request surfaced and fixed 4 real bugs (CDS zips results despite `unarchived`, missing `h5netcdf`/`h5py`, real time dim is `valid_time` not `time`, real `expver`/`number` coords crash a reindex) — see T-035 follow-up entry. 435/435 tests pass. Next unblocked task: **T-036** (GDD computation, M06, deps: T-035 ✅) — next in task-table order.
-**Last updated:** 2026-08-21 (T-035 follow-up)
+**Current task:** T-036 DONE — `meteo.gdd` (M06): `daily_gdd`, `accumulate_gdd`, `t_base`/`t_cap` config-driven from ADR-0007 (`core.constants.GDD_T_BASE_C`/`GDD_T_CAP_C`). `accumulate_gdd` matches sowing by calendar-day identity, not a `dayofyear >=` comparison, so it stays correct across a Dec→Jan Rabi-season boundary. 441/441 tests pass. Next unblocked task: **T-037** (Conducive-hours features, M06, deps: T-035 ✅) — next in task-table order.
+**Last updated:** 2026-08-21 (T-036)
 
 > This file is the project's memory. Update it during every task, not at the end of a session.
 > Never rewrite a plan to match what was built — the gap between plan and actual is the most
@@ -130,7 +130,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-033 Optical batch runner | DONE | Explicit bilinear/nearest resampling, uniform BOA offset (sourced) — see Task log |
 | T-034 Seasonal composites | DONE | nanmedian composite, explicit `reproject_match` grid alignment, static ADR-0008 import guard — see Task log |
 | T-035 ERA5-Land ingest | DONE | `fetch_era5`/`to_daily`/`dewpoint_to_rh`, month-grouped CDS requests, precip via next-day-hour0; live-verified, 4 real bugs fixed — see Task log |
-| T-036 GDD computation | TODO | |
+| T-036 GDD computation | DONE | `daily_gdd`/`accumulate_gdd`, ADR-0007-sourced `t_base`/`t_cap`, year-boundary-safe accumulation |
 | T-037 Conducive-hours features | TODO | |
 | T-038 Wheat mask labels | TODO | |
 | T-039 Wheat mask classifier | TODO | Fold-aware |
@@ -2062,6 +2062,38 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 **Files touched this follow-up:** `src/pact/meteo/ingest.py` (docstring, `_extract_netcdfs`, `valid_time` rename, `expver`/`number` drop), `tests/unit/meteo/test_ingest.py` (fake fixture writer now matches CDS's real `valid_time`/`expver`/`number` shape; added `test_extract_netcdfs_passthrough_when_not_a_zip`, `test_extract_netcdfs_unpacks_a_real_zip`, `test_to_daily_survives_real_expver_number_coords`; existing `fetch_era5` tests extended to assert `valid_time` is gone from the output), `pyproject.toml` (`h5netcdf`, `h5py`). No contract changes.
 
 **Verification:** falsifiability-checked both new fixes — (1) disabled the `valid_time` rename, confirmed both `fetch_era5` merge tests failed with `KeyError: "No variable named 'time'"`, restored; (2) disabled the `expver`/`number` drop, confirmed `test_to_daily_survives_real_expver_number_coords` failed (coordinate leaked into the output; the exact live `AttributeError` needs a real disk-backed lazy array a fast in-memory fixture can't reproduce, so the test asserts the observable contract instead — same honest scope call as T-030's untestable `ProcessPoolExecutor` path). Full suite: **435/435 pass** (432 baseline + 3 new). `ruff check .` / `ruff format --check .`: clean. `mypy` on `src/pact` (52 files, unchanged): clean. No leakage/scientific-integrity concern — same as the original T-035 entry.
+
+---
+
+### T-036 — GDD computation
+**Status:** DONE
+**Started:** 2026-08-21   **Completed:** 2026-08-21
+
+**Plan**
+- **Files created:** `src/pact/meteo/gdd.py` (declared in `01-ARCHITECTURE.md` L192), `tests/unit/meteo/test_gdd.py`.
+- **Files modified:** `src/pact/core/constants.py` (add `GDD_T_BASE_C`/`GDD_T_CAP_C`, ADR-0007-sourced — same "config-driven constant with a documented source, caller passes it explicitly" convention as `REF_INCIDENCE_ANGLE_DEG`/`INCIDENCE_ANGLE_EXPONENT` in `angle_norm.normalize_incidence_angle`, not a YAML config since it never changes with the experiment).
+- **Public API added:**
+  - `daily_gdd(tmean: xr.DataArray, t_base: float = GDD_T_BASE_C, t_cap: float = GDD_T_CAP_C) -> xr.DataArray` — `max(0, min(tmean, t_cap) - t_base)`, per ADR-0007's formula.
+  - `accumulate_gdd(daily: xr.DataArray, sowing_doy: float | xr.DataArray) -> xr.DataArray` — cumulative sum of `daily` (a `daily_gdd` output) along the `time` dim, starting at the first date whose `dayofyear == sowing_doy`, zero before it. Matches by calendar-day *identity* (not `dayofyear >=` magnitude), so it accumulates correctly across a Dec→Jan season boundary — a raw `>=` comparison would wrongly treat every January date's small `dayofyear` as "before" a November `sowing_doy`.
+- **Contracts touched:** none formally — `05-DATA-CONTRACTS.md`'s `gdd_daily` (raw, C-05 met feature) and `tau_gdd` (anchored, C-0X) columns are written later by M08's zonal writer and M09's `T-048` thermal-axis respectively; T-036 only supplies the two pure functions those tasks call, same "contracts touched: none formally" precedent as T-035.
+- **Tests to add:**
+  - `test_daily_gdd_hand_computed` — tmean `[-5, 0, 15, 29.999, 30, 35]` → gdd `[0, 0, 15, 29.999, 30, 30]`, default `t_base=0/t_cap=30`: exercises both base-floor and cap-clip in one sequence.
+  - `test_daily_gdd_custom_base_cap` — non-default `t_base=5, t_cap=25` hand-computed sequence, proving the params aren't hardcoded.
+  - `test_accumulate_gdd_simple` — 5-day daily-GDD series, sowing on day 3 → `[0, 0, 3, 7, 12]`.
+  - `test_accumulate_gdd_crosses_year_boundary` — 5-day series spanning Dec 30 → Jan 3, sowing on Dec 31 → proves accumulation continues correctly into January rather than being reset by `dayofyear` wraparound.
+  - `test_accumulate_gdd_sowing_not_present_raises` — `sowing_doy` absent from `daily`'s time index entirely → `MissingDataError` (R7: never silently return a fabricated all-zero curve).
+- **Risks / what could break:** `accumulate_gdd`'s "not present" guard is a coarse `.any()` over the whole match array, not a per-entity check when `sowing_doy` is a multi-element `xr.DataArray` (one parcel's valid sowing date could mask another's missing one) — noted as a `ponytail:` comment; full per-entity validation is properly M09/T-048's fold-aware anchoring job, not this task's generic utility.
+- **Defaults assumed:** ADR-0007 (`t_base=0°C`, `t_cap=30°C` for wheat — the task's own stated premise, not a T-036 judgment call).
+
+**Actual**
+- **What was built:** exactly as planned — `src/pact/meteo/gdd.py` (`daily_gdd`, `accumulate_gdd`), `tests/unit/meteo/test_gdd.py` (6 tests), `src/pact/core/constants.py` (`GDD_T_BASE_C = 0.0`, `GDD_T_CAP_C = 30.0`, ADR-0007-sourced).
+- **Deviations from plan:** none.
+- **Decisions taken:**
+  - `accumulate_gdd` matches sowing by calendar-day *identity* (`dayofyear == sowing_doy`, cumulative-OR'd forward along the sorted `time` axis) rather than a `dayofyear >= sowing_doy` magnitude comparison — the latter breaks across a Dec→Jan Rabi-season boundary (every January date's small `dayofyear` would look "before" a November sowing date). Confirmed by falsifiability check (below), not just reasoned about.
+  - Added the `MissingDataError` guard for "`sowing_doy` matches no date in `daily` at all" (R7) even though the task DoD text doesn't name it explicitly — CLAUDE.md's own non-negotiable R7 ("missing data raises... never quietly imputed") covers it, and the alternative (a silently-fabricated all-zero GDD curve) is exactly the failure mode R7 exists to prevent.
+- **New ADRs proposed:** none — ADR-0007 already specifies `t_base`/`t_cap`.
+- **Follow-ups filed:** none new.
+- **Verification:** DoD confirmed item by item — "Tested against hand-computed sequences including base and cap clipping": `test_daily_gdd_hand_computed` (floors below 0 *and* caps above 30 in one sequence), `test_daily_gdd_custom_base_cap` (non-default params, proving they aren't hardcoded). "Parameters config-driven with a documented source": `GDD_T_BASE_C`/`GDD_T_CAP_C` in `core/constants.py`, ADR-0007-cited, passed explicitly (same convention as `angle_norm.normalize_incidence_angle`'s `REF_INCIDENCE_ANGLE_DEG`/`INCIDENCE_ANGLE_EXPONENT`). Three falsifiability checks performed on the working tree (not just reasoned about): (1) removed the `t_cap` clip — `test_daily_gdd_hand_computed`/`test_daily_gdd_custom_base_cap` failed (`25` instead of capped `20`), restored; (2) replaced the identity match with `dayofyear >= sowing_doy` — `test_accumulate_gdd_crosses_year_boundary` failed (`[0,1,1,1,1]` instead of `[0,1,2,3,4]`, proving the year-wrap bug is real, not hypothetical), restored; (3) removed the `MissingDataError` guard — `test_accumulate_gdd_sowing_not_present_raises` failed ("DID NOT RAISE"), restored. Full suite: **441/441 pass** (435 baseline + 6 new). `ruff check .` / `ruff format --check .`: clean, whole repo. `mypy` on `src/pact` (53 files, +1 from T-035's 52): clean, 0 issues. No file outside the declared structure (`gdd.py` was already named in `01-ARCHITECTURE.md` L192; `tests/unit/meteo/` already existed from T-035). No TODOs, no commented-out code. No artifact written, so no data-contract validation applies (same as T-035's own "contracts touched: none formally"). No new magic numbers beyond the two ADR-0007-sourced, commented constants. No unseeded randomness. Leakage/scientific-integrity checklist: not applicable — `daily_gdd`/`accumulate_gdd` are deterministic per-record transforms with no statistic fit across records, no neighbourhood, no classifier, upstream of any fold split (same "not applicable" category as T-035).
 
 ---
 
