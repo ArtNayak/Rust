@@ -4,8 +4,8 @@ Config (`configs/`) holds values a researcher might reasonably sweep or
 override per run. This file holds values that never change with the
 experiment — currently just HTTP retry policy for CDSE clients (M03's STAC
 search/download, and M04's orbit-file lookup as of T-027), the SAR
-incidence-angle normalization constants (M04, T-029), and the GDD thermal-time
-constants (M06, T-036).
+incidence-angle normalization constants (M04, T-029), and the GDD
+thermal-time and conducive-hours constants (M06, T-036/T-037).
 """
 
 from __future__ import annotations
@@ -26,6 +26,18 @@ INCIDENCE_ANGLE_EXPONENT = 2.0
 # internally" convention as the incidence-angle pair above.
 GDD_T_BASE_C = 0.0
 GDD_T_CAP_C = 30.0
+
+# Q18 default (docs/08-OPEN-QUESTIONS.md): "8-15C with RH > 90%, per
+# stripe-rust infection epidemiology". WebSearch-confirmed against Chen, X.M.
+# (2005) "Epidemiology and control of stripe rust [Puccinia striiformis f.
+# sp. tritici] on wheat", Canadian Journal of Plant Pathology, and UC ANR
+# extension guidance: optimal infection/sporulation ~10-15.5C (50-60F),
+# pathogen active ~4-21C (40-70F), requiring several hours of free
+# moisture/high humidity on the leaf surface. Passed explicitly to
+# `meteo.conducive.conducive_hours`, same convention as the pairs above.
+CONDUCIVE_T_LO_C = 8.0
+CONDUCIVE_T_HI_C = 15.0
+CONDUCIVE_RH_THRESHOLD_PCT = 90.0
 
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
