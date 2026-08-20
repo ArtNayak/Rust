@@ -14,12 +14,34 @@ ADR-0024 forbids network access in tests -- this module's only real I/O
 boundary, `cdsapi.Client`, is monkeypatched there, never exercised live
 (same convention as `preprocess_sar.calibrate`'s `_query_orbit_products`).
 
-**No CDS credentials exist in this environment** (checked: no `CDSAPI_KEY`,
-no `~/.cdsapirc`) -- `fetch_era5` is therefore unverified against a live
-request this session, the same honest ceiling T-030's `chain.py` flagged
-before its own live-verification follow-up. The exact `cdsapi` request-dict
-key names (`data_format` vs `format`, etc.) are standard/documented but not
-live-confirmed here; verify against a real request once credentials exist.
+**Live-verified 2026-08-21** (operator-supplied `CDSAPI_KEY`, same "run once
+by hand" precedent as T-009's `check_connectivity`): a real 5-variable,
+3-day `reanalysis-era5-land` request against `configs/data/meteo.yaml`'s
+`test_aoi` ran end-to-end through `fetch_era5` and `to_daily`, producing
+physically plausible daily values (Punjab, early January: ~4-18°C,
+~80-99% RH, ~1-2 m/s wind). Four real bugs surfaced and were fixed, none
+guessable from documentation alone:
+
+1. CDS returns the result **zipped** even with `download_format:
+   "unarchived"` set -- a known, reported CDS behavior for multi-variable
+   requests (`WebSearch`-confirmed against the ECMWF forum). `_extract_netcdfs`
+   detects and unpacks this rather than trusting the requested flag.
+2. Reading a real (HDF5-backed) NetCDF4 file needs `h5netcdf`+`h5py` --
+   neither was installed; this repo's only prior `xarray` usage was
+   GeoTIFF-via-rioxarray, which never needed them. Added to `pyproject.toml`.
+3. The real time dimension is named **`valid_time`**, not CF-conventional
+   `time` -- ECMWF's own GRIB->CDM+CF conversion (`cfgrib`) names it that
+   way. `fetch_era5` renames it before returning, so `to_daily`'s declared
+   `time`-dim contract holds regardless of which CDS pipeline produced the
+   file.
+4. Real files also carry `expver`/`number` as extra time-indexed
+   coordinates (experiment-version marker, ensemble-member id) that crash
+   `to_daily`'s `precip_mm` reindex deep inside xarray's scipy backend
+   (`AttributeError: 'ScipyArrayWrapper' object has no attribute
+   'oindex'`) unless dropped first.
+
+`data_format`/`variable`/`area` request-dict keys were otherwise confirmed
+correct as built.
 
 **Grid resolution** (DoD): ERA5-Land's native grid is 0.1° x 0.1° (~9 km) --
 coarser than a parcel. Met features are district-scale, not parcel-scale;
@@ -30,6 +52,7 @@ implied otherwise.
 from __future__ import annotations
 
 import os
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -158,7 +181,33 @@ def _build_request(
         "time": [f"{h:02d}:00" for h in range(24)],
         "area": area,
         "data_format": "netcdf",
+        # Best-effort -- WebSearch-confirmed (ECMWF forum): CDS often zips
+        # ERA5-Land results anyway when multiple variables are requested,
+        # ignoring this flag. fetch_era5 handles either outcome (see
+        # _extract_netcdfs), so this isn't relied on for correctness.
+        "download_format": "unarchived",
     }
+
+
+def _extract_netcdfs(path: Path) -> list[Path]:
+    """`path` unchanged if it's a real NetCDF, else its `.nc` members extracted.
+
+    CDS returns `path` zipped anyway for a nontrivial fraction of real
+    ERA5-Land requests -- even multi-variable ones with `download_format:
+    "unarchived"` set (live-verified this session: a real 5-variable
+    request came back as a zip; `WebSearch`-confirmed as a known,
+    reported CDS behavior, not specific to this request). Detecting and
+    unpacking here, rather than trusting the requested flag, is what
+    actually works.
+    """
+    if not zipfile.is_zipfile(path):
+        return [path]
+    extract_dir = path.parent / f"{path.stem}_unzipped"
+    with zipfile.ZipFile(path) as zf:
+        names = [n for n in zf.namelist() if n.endswith(".nc")]
+        zf.extractall(extract_dir, members=names)
+    path.unlink()
+    return [extract_dir / n for n in names]
 
 
 def fetch_era5(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> Path:
@@ -201,7 +250,7 @@ def fetch_era5(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> Path:
             request = _build_request(area, year, month, days_of_month)
             part = dest.parent / f"{dest.stem}.part{i}.nc"
             client.retrieve(_CDS_DATASET, request, str(part))
-            part_paths.append(part)
+            part_paths.extend(_extract_netcdfs(part))
     except PactError:
         raise
     except Exception as exc:  # cdsapi raises its own exception types, not PactError
@@ -211,13 +260,24 @@ def fetch_era5(aoi: Polygon, start: date, end: date, cfg: DictConfig) -> Path:
             reason_code="era5_fetch_failed",
         ) from exc
 
-    if len(part_paths) == 1:
-        part_paths[0].replace(dest)
-    else:
-        with xr.open_mfdataset([str(p) for p in part_paths], combine="by_coords") as merged:
-            merged.to_netcdf(dest)
-        for p in part_paths:
-            p.unlink()
+    extract_dirs = {p.parent for p in part_paths if p.parent != dest.parent}
+    with xr.open_mfdataset([str(p) for p in part_paths], combine="by_coords") as merged:
+        if "valid_time" in merged.variables:
+            # CDS's real GRIB->CDM+CF conversion (cfgrib) names the time
+            # coordinate "valid_time", not CF-conventional "time" -- live-
+            # verified this session (not documented anywhere searched
+            # beforehand). Renamed here so to_daily's declared "time" dim
+            # contract holds regardless of which CDS internal pipeline
+            # produced the file.
+            merged = merged.rename({"valid_time": "time"})
+        merged.to_netcdf(dest)
+    for p in part_paths:
+        p.unlink()
+    for d in extract_dirs:
+        try:
+            d.rmdir()  # only removes it if _extract_netcdfs' unpacked files are all gone
+        except OSError:
+            pass
     return dest
 
 
@@ -238,12 +298,25 @@ def to_daily(hourly: xr.Dataset) -> xr.Dataset:
 
     Args:
         hourly: Must carry `t2m`/`d2m` (K), `tp` (m), `u10`/`v10` (m/s) --
-            ERA5-Land's own short variable names -- and an hourly `time` dim.
+            ERA5-Land's own short variable names -- and an hourly `time` dim
+            (as `fetch_era5` returns it). Real files' `expver`/`number`
+            coordinates, if present, are dropped internally -- see above.
 
     Returns:
         `xr.Dataset` with `t_min_c`, `t_max_c`, `t_mean_c`, `rh_mean_pct`,
         `rh_max_pct`, `precip_mm`, `wind_speed_ms`, one row per calendar day.
     """
+    # Real ERA5-Land files (live-verified) carry `expver`/`number` as extra
+    # time-indexed coordinates (experiment-version marker, ensemble member
+    # id -- irrelevant to a deterministic reanalysis request) that the
+    # scipy-backed lazy array can't survive an orthogonal-indexing reindex
+    # through (live-verified: `AttributeError: 'ScipyArrayWrapper' object
+    # has no attribute 'oindex'` from precip_mm's own reindex below).
+    # Dropped up front rather than worked around per derived array.
+    aux_coords = [c for c in ("expver", "number") if c in hourly.coords]
+    if aux_coords:
+        hourly = hourly.reset_coords(aux_coords, drop=True)
+
     t_c = hourly["t2m"] - 273.15
     td_c = hourly["d2m"] - 273.15
     rh = dewpoint_to_rh(t_c, td_c)

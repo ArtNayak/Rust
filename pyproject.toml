@@ -36,6 +36,10 @@ geo = [
     "sarsen>=0.9,<1",         # SAR terrain-flattening fallback chain — ADR/Q6
     "pyroSAR>=0.24,<1",       # primary SAR chain, requires SNAP `gpt` on PATH — ADR/Q6
     "cdsapi>=0.7,<1",         # ERA5-Land ingest — M06 ingest.py (T-035)
+    "h5netcdf>=1.3,<2",       # real CDS NetCDF4/HDF5 files -- xarray's default scipy
+                              # engine only reads classic NetCDF3 (live-verified T-035)
+    "h5py>=3.11,<4",          # h5netcdf's own backend -- not pulled in transitively
+                              # (live-verified T-035: ImportError without it)
 ]
 # Model training / baselines (M13-M14). Heavy binary deps (torch) isolated from base.
 ml = [

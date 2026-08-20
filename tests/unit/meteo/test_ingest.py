@@ -30,7 +30,14 @@ def _cfg(tmp_path: Path) -> DictConfig:
 
 
 def _write_fake_era5_netcdf(target: Path, request: dict) -> None:
-    """Write a small real NetCDF covering exactly `request`'s days/hours."""
+    """Write a small real NetCDF matching CDS's real (live-verified) shape.
+
+    Real CDS files name the time dim `valid_time`, not `time`, and carry
+    `expver`/`number` as extra time-indexed coordinates -- both confirmed
+    live this session, not `time`-only as a naive mock would assume.
+    `fetch_era5` normalizes both away; these fixtures exercise that for
+    real rather than only against a friendlier shape.
+    """
     times = [
         pd.Timestamp(f"{request['year'][0]}-{request['month'][0]}-{day}T{hour}")
         for day in request["day"]
@@ -39,13 +46,17 @@ def _write_fake_era5_netcdf(target: Path, request: dict) -> None:
     n = len(times)
     ds = xr.Dataset(
         {
-            "t2m": ("time", np.full(n, 300.0)),
-            "d2m": ("time", np.full(n, 290.0)),
-            "tp": ("time", np.zeros(n)),
-            "u10": ("time", np.ones(n)),
-            "v10": ("time", np.zeros(n)),
+            "t2m": ("valid_time", np.full(n, 300.0)),
+            "d2m": ("valid_time", np.full(n, 290.0)),
+            "tp": ("valid_time", np.zeros(n)),
+            "u10": ("valid_time", np.ones(n)),
+            "v10": ("valid_time", np.zeros(n)),
         },
-        coords={"time": times},
+        coords={
+            "valid_time": times,
+            "expver": ("valid_time", ["0001"] * n),
+            "number": 0,
+        },
     )
     ds.to_netcdf(target)
 
@@ -132,6 +143,43 @@ def test_build_request_covers_full_period_and_aoi() -> None:
     assert request["area"] == area == [31.0, 75.7, 30.8, 75.9]
 
 
+# --- _extract_netcdfs --------------------------------------------------------------
+
+
+def test_extract_netcdfs_passthrough_when_not_a_zip(tmp_path: Path) -> None:
+    path = tmp_path / "plain.nc"
+    xr.Dataset({"t2m": ("time", [1.0])}, coords={"time": [pd.Timestamp("2023-01-01")]}).to_netcdf(
+        path
+    )
+    assert ingest._extract_netcdfs(path) == [path]
+    assert path.exists()  # not touched
+
+
+def test_extract_netcdfs_unpacks_a_real_zip(tmp_path: Path) -> None:
+    # CDS zips ERA5-Land results anyway for a nontrivial fraction of real
+    # multi-variable requests, live-verified this session even with
+    # download_format="unarchived" set.
+    import zipfile
+
+    inner = tmp_path / "t2m.nc"
+    xr.Dataset({"t2m": ("time", [1.0])}, coords={"time": [pd.Timestamp("2023-01-01")]}).to_netcdf(
+        inner
+    )
+    zip_path = tmp_path / "bundle.nc"  # CDS names the download target .nc even when it's a zip
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.write(inner, arcname="t2m.nc")
+    inner.unlink()
+
+    extracted = ingest._extract_netcdfs(zip_path)
+
+    assert not zip_path.exists()  # the zip itself is removed
+    assert len(extracted) == 1
+    assert extracted[0].name == "t2m.nc"
+    assert extracted[0].exists()
+    with xr.open_dataset(extracted[0]) as ds:
+        assert ds["t2m"].item() == pytest.approx(1.0)
+
+
 # --- fetch_era5 -------------------------------------------------------------------
 
 
@@ -148,6 +196,7 @@ def test_fetch_era5_single_month_one_request(
     assert out.exists()
     with xr.open_dataset(out) as ds:
         assert len(ds["time"]) == 3 * 24  # Jan 5, 6, 7 (trailing day for precip)
+        assert "valid_time" not in ds.variables  # renamed, per CDS's real shape
 
 
 def test_fetch_era5_merges_multiple_month_groups(
@@ -163,8 +212,10 @@ def test_fetch_era5_merges_multiple_month_groups(
     with xr.open_dataset(out) as ds:
         # Jan 31, Feb 1, Feb 2 (trailing day) -- merged from both parts.
         assert len(ds["time"]) == 3 * 24
+        assert "valid_time" not in ds.variables
     # Part files cleaned up, only the merged output remains.
     assert list(out.parent.glob("*.part*.nc")) == []
+    assert list(out.parent.glob("*_unzipped")) == []
 
 
 def test_fetch_era5_raises_without_credentials(
@@ -250,6 +301,35 @@ def test_to_daily_wind_speed_hand_computed() -> None:
     daily = ingest.to_daily(_precip_test_hourly())
     jan1 = daily.sel(time="2023-01-01")
     assert jan1["wind_speed_ms"].item() == pytest.approx(5.0)
+
+
+def test_to_daily_survives_real_expver_number_coords() -> None:
+    # Real ERA5-Land files (live-verified) carry expver (object/string,
+    # time-indexed) and number (scalar) coordinates that crash a naive
+    # reindex deep inside xarray's scipy backend (AttributeError:
+    # 'ScipyArrayWrapper' object has no attribute 'oindex') unless dropped.
+    hours = pd.date_range("2023-01-01T00:00", periods=24, freq="1h")
+    n = len(hours)
+    hourly = xr.Dataset(
+        {
+            "t2m": ("time", np.full(n, 293.15)),
+            "d2m": ("time", np.full(n, 283.15)),
+            "tp": ("time", np.zeros(n)),
+            "u10": ("time", np.zeros(n)),
+            "v10": ("time", np.zeros(n)),
+        },
+        coords={
+            "time": hours,
+            "expver": ("time", ["0001"] * n),
+            "number": 0,
+        },
+    )
+
+    daily = ingest.to_daily(hourly)  # must not raise
+
+    assert "expver" not in daily.coords
+    assert "number" not in daily.coords
+    assert daily["t_mean_c"].item() == pytest.approx(20.0)
 
 
 def test_to_daily_covers_every_day_no_gaps() -> None:
