@@ -43,6 +43,7 @@ If a question arises that is not listed here, check the ADRs first — it is pro
 
 ### Q7 — Public crop map for the wheat mask?
 **Default.** Attempt to source one per season. If unavailable for a season, fall back to the supervised classifier of ADR-0006 with a manually labelled set of ~200 parcels for that season. Record the source per season; report mask accuracy either way.
+**Update (T-038, 2026-08-21):** ESA WorldCereal's scaled-final 2021 product is a real, usable source for the 2021 season only (see `PROGRESS.md` T-038). Bhuvan (ISRO) was investigated as an alternative but has no scriptable public download API found this session — noted as a **possible future validation cross-check**, not a primary source.
 
 ### Q8 — How many manual labels for the wheat mask, if needed?
 **Default.** ~200 parcels per season (~100 wheat, ~100 non-wheat), labelled from the seasonal composite plus the NDVI phenology curve. Hold out 30% for the accuracy report.

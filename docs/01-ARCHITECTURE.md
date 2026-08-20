@@ -193,6 +193,7 @@ pact/
 │   │   └── conducive.py
 │   ├── parcels/                   # M07
 │   │   ├── __init__.py
+│   │   ├── labels.py           # amendment 2026-08-21 (T-038): wheat-mask training-label assembly
 │   │   ├── cropmask.py
 │   │   ├── segment.py
 │   │   └── geometry_qc.py
@@ -362,8 +363,10 @@ Enforced by `tests/unit/test_import_rules.py`.
 ```
 data/
 ├── raw/{sentinel1,sentinel2,meteo,dem,groundtruth}/
+│   └── groundtruth/worldcereal/    # amendment 2026-08-21 (T-038): downloaded public crop-map source data
 ├── interim/{sar_processed,optical_processed,cropmask}/
 ├── processed/{parcels,meteo_daily}/
+│   └── parcels/wheat_mask_labels/  # amendment 2026-08-21 (T-038): C-15 WheatMaskLabel, per-season
 ├── featurestore/
 │   └── parcel_obs/state=<S>/district=<D>/season=<Y>/part-*.parquet
 └── quarantine/<stage>/<reason_code>/

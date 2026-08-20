@@ -309,6 +309,21 @@ def cumulative_conducive_since(anchor_doy: Array, daily: xr.DataArray) -> xr.Dat
 **Public API**
 
 ```python
+# labels.py — amendment 2026-08-21 (T-038): assembling `labels` (below) was never
+# specified anywhere in this module's original API; `fit_wheat_classifier` just
+# took it as a given input. Q7/Q8 (`08-OPEN-QUESTIONS.md`), ADR-0006.
+def assemble_worldcereal_labels(geoparquet_path: Path, districts: gpd.GeoDataFrame,
+                                season: int, cfg) -> gpd.GeoDataFrame: ...
+    # spatial-filters a WorldCereal scaled-final point table to `districts`,
+    # maps Crop -> binary wheat-proxy label, tags label_source (C-15)
+def sample_label_candidates(composite: Path, district: str, state: str, season: int,
+                            cfg, n: int = 200, seed: int = 0) -> gpd.GeoDataFrame: ...
+    # candidate points from a real composite, NDVI-stratified, label=None
+    # for a human to fill in (Q8's manual-labelling fallback)
+def split_holdout(labels: gpd.GeoDataFrame, holdout_frac: float,
+                  seed: int) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]: ...
+def write_label_manifest(rows: list[dict], path: Path) -> None: ...  # source per season
+
 # cropmask.py
 def fit_wheat_classifier(composite: Path, labels: gpd.GeoDataFrame,
                          fold_id: int, cfg) -> WheatClassifier: ...   # train-fold data only

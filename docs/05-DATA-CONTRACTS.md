@@ -351,6 +351,28 @@ Module M01. Format: JSON. Path: `data/<stage>/.manifest.json`.
 
 ---
 
+## C-15 — `WheatMaskLabel` (added T-038, amendment)
+
+Module M07 (`parcels/labels.py`). Format: GeoParquet. Path: `data/processed/parcels/wheat_mask_labels/season={season}/labels.parquet`.
+
+The wheat-mask classifier's **input** (training labels) — distinct from C-06 `Parcel`, which is the classifier's *output* (`wheat_prob`, post-fold).
+
+| Column | Type | Null? | Description |
+|---|---|---|---|
+| `label_id` | str | no | **PK.** `{season}_{district}_{seq}` |
+| `state`, `district`, `season` | str/str/int | no | `season` = Rabi start year (C-01 convention) |
+| `geometry` | Point | no | EPSG:4326 |
+| `label` | int8 | yes | `1` wheat(-proxy), `0` non-wheat. **Null iff `label_source="manual_pending"`** — an unfilled manual candidate, not a missing observation (R7: the null is the honest state, not an omission). |
+| `label_source` | enum | no | `worldcereal_wintercereals_2021_scaled_v1` \| `manual_pending` \| `manual` |
+| `label_confidence_note` | str | yes | Free-text caveat, e.g. WorldCereal's cereals class combining wheat/barley/rye |
+| `crop_raw` | str | yes | Source's own class string where applicable (e.g. `"Winter Cereals"`, `"Maize"`) |
+| `ndvi` | float | yes | Composite NDVI at the point, `manual_pending` candidates only |
+| `split` | enum | yes | `train` \| `holdout`, set by `split_holdout`; null before splitting |
+
+**Invariants.** `label` non-null iff `label_source != "manual_pending"`. `split` non-null only where `label` is non-null (never holdout an unlabelled row).
+
+---
+
 ## Contract change procedure
 
 1. Update the contract in this file.
