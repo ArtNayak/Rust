@@ -363,7 +363,7 @@ The wheat-mask classifier's **input** (training labels) — distinct from C-06 `
 | `state`, `district`, `season` | str/str/int | no | `season` = Rabi start year (C-01 convention) |
 | `geometry` | Point | no | EPSG:4326 |
 | `label` | int8 | yes | `1` wheat(-proxy), `0` non-wheat. **Null iff `label_source="manual_pending"`** — an unfilled manual candidate, not a missing observation (R7: the null is the honest state, not an omission). |
-| `label_source` | enum | no | `worldcereal_wintercereals_2021_scaled_v1` \| `manual_pending` \| `manual` |
+| `label_source` | enum | no | `worldcereal_wintercereals_2021_scaled_v1` \| `manual_pending` \| `manual` \| `claude_visual_review` (amendment 2026-08-25, T-038: AI-assisted visual review by Claude, operator-authorized -- distinct from `manual`, which is reserved for an independent human reviewer; see `PROGRESS.md` T-038 for methodology) |
 | `label_confidence_note` | str | yes | Free-text caveat, e.g. WorldCereal's cereals class combining wheat/barley/rye |
 | `crop_raw` | str | yes | Source's own class string where applicable (e.g. `"Winter Cereals"`, `"Maize"`) |
 | `ndvi` | float | yes | Composite NDVI at the point, `manual_pending` candidates only |

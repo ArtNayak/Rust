@@ -35,6 +35,20 @@ Two label sources, per Q7/Q8 (`08-OPEN-QUESTIONS.md`):
 `split_holdout` and `write_label_manifest` are source-agnostic: a stratified
 holdout split (Q8: 30%) and a per-season source/status record (mirrors
 `data/raw/groundtruth/boundaries/manifest.csv`'s convention).
+
+**`label_source="claude_visual_review"`** (season 2019, Ambala, 2026-08-25):
+not a function in this module -- a one-off, non-reproducible visual review
+Claude performed directly on `sample_label_candidates`' real output,
+operator-authorized after the operator found the composite crops alone too
+low-resolution to judge. Cross-referenced real ESRI World Imagery (~0.8m/px,
+live-fetched, keyless) for field geometry/land-cover type against the real
+in-season NDVI for vegetation state; genuinely ambiguous points left
+unlabelled rather than guessed. Explicitly **not** `"manual"` in C-15
+(`05-DATA-CONTRACTS.md`) -- that value is reserved for an independent human
+reviewer, and this is not that. Full methodology, the reasoned index lists,
+and the self-test (how often the review disagreed with the trivial
+NDVI-pool-membership guess) are recorded in `PROGRESS.md` T-038, not
+reproduced here since there is no function to document.
 """
 
 from __future__ import annotations
