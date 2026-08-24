@@ -23,6 +23,16 @@ on slightly different extents. The first scene in `scenes` is the reference
 grid; every other scene is explicitly `.rio.reproject_match(reference,
 resampling=Resampling.bilinear)` before stacking -- the same explicit-
 resampling discipline T-033 already established, not a new pattern.
+
+**Per-band, not all-bands-at-once (OBS-020, T-038 live pilot).** The
+reduction across scenes is per-pixel *and per-band independent* -- one
+band's median doesn't need any other band's data. Stacking all 21 bands
+together for that reduction wastes ~21x the memory the computation actually
+needs: `nanmedian`'s internal sort allocates a second same-size array
+transiently, so a real (district-clipped) 2-scene, 21-band stack exceeded
+available RAM on a real machine, when the same 2 scenes processed one band
+at a time did not. Every scene is still opened once (not once per band);
+only the reproject+stack+median loop is per-band.
 """
 
 from __future__ import annotations
@@ -105,7 +115,7 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
             reason_code="crs_mismatch",
         )
 
-    aligned = [reference]
+    others: list[xr.DataArray] = []
     for scene in scenes[1:]:
         arr, names = _read_composite_scene(scene)
         if names != band_names:
@@ -115,17 +125,23 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
                 record_id=scene.stem,
                 reason_code="band_mismatch",
             )
-        aligned.append(arr.rio.reproject_match(reference, resampling=Resampling.bilinear))
+        others.append(arr)
 
-    stacked = xr.concat(aligned, dim="_scene")
-    with warnings.catch_warnings():
-        # A pixel masked (cloud) in every scene is legitimately all-NaN --
-        # nanmedian's "Mean/median of empty slice" warning is expected, not
-        # a bug; the resulting NaN is correct (no fabrication, ADR-0028).
-        warnings.simplefilter("ignore", category=RuntimeWarning)
-        composite = stacked.median(dim="_scene", skipna=True)
+    out_bands: dict[str, xr.DataArray] = {}
+    for i, name in enumerate(band_names):
+        band_ref = reference.isel(band=i)
+        band_arrays = [band_ref] + [
+            other.isel(band=i).rio.reproject_match(band_ref, resampling=Resampling.bilinear)
+            for other in others
+        ]
+        stacked = xr.concat(band_arrays, dim="_scene")
+        with warnings.catch_warnings():
+            # A pixel masked (cloud) in every scene is legitimately all-NaN --
+            # nanmedian's "Mean/median of empty slice" warning is expected,
+            # not a bug; the resulting NaN is correct (no fabrication, ADR-0028).
+            warnings.simplefilter("ignore", category=RuntimeWarning)
+            out_bands[name] = stacked.median(dim="_scene", skipna=True)
 
-    out_bands = {name: composite.sel(band=i + 1) for i, name in enumerate(band_names)}
     out_path = get_paths(cfg).interim / "sentinel2_composite" / f"{hash_dataset(scenes)}.tif"
     _write_interim_geotiff(out_path, out_bands, dst_crs, reference.rio.transform())
     return out_path

@@ -132,6 +132,30 @@ def test_seasonal_composite_aligns_mismatched_grids(tmp_path: Path) -> None:
     np.testing.assert_allclose(ndvi, expected, atol=1e-5)
 
 
+def test_seasonal_composite_multi_band_each_band_keeps_its_own_values(tmp_path: Path) -> None:
+    # OBS-020's per-band restructuring means each band is sliced and
+    # reprojected independently -- distinct per-band values catch a "wrong
+    # band index" regression that every other test here (all single-band)
+    # cannot: they'd pass even if every band silently got band 0's data.
+    scene1 = tmp_path / "scene1.tif"
+    scene2 = tmp_path / "scene2.tif"
+    _write_scene(
+        scene1,
+        {"ndvi": np.array([[0.1, 0.2]]), "b02": np.array([[10.0, 20.0]])},
+        _TRANSFORM,
+    )
+    _write_scene(
+        scene2,
+        {"ndvi": np.array([[0.3, 0.4]]), "b02": np.array([[30.0, 40.0]])},
+        _TRANSFORM,
+    )
+
+    out = composites.seasonal_composite([scene1, scene2], _cfg(tmp_path))
+
+    np.testing.assert_allclose(_read_band(out, "ndvi"), [[0.2, 0.3]], atol=1e-6)
+    np.testing.assert_allclose(_read_band(out, "b02"), [[20.0, 30.0]], atol=1e-6)
+
+
 def test_seasonal_composite_deterministic(tmp_path: Path) -> None:
     scene1 = tmp_path / "scene1.tif"
     scene2 = tmp_path / "scene2.tif"
