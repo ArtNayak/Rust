@@ -96,9 +96,14 @@ def _write_composite(path: Path, ndvi: np.ndarray) -> None:
 
 
 def test_sample_label_candidates_stratifies_low_and_high_ndvi(tmp_path: Path) -> None:
-    # 10x10 grid, NDVI ramps 0..99 by flat index -- lowest 50 and highest 50
-    # are unambiguous halves.
-    ndvi = np.arange(100, dtype=np.float32).reshape(10, 10)
+    # 10x10 grid, half real bare/water-range NDVI (well under the 0.2
+    # threshold), half real dense-vegetation-range NDVI (well over 0.5) --
+    # unambiguous pools on either side of both thresholds.
+    ndvi = np.where(
+        np.arange(100).reshape(10, 10) < 50,
+        np.linspace(0.0, 0.1, 100).reshape(10, 10),
+        np.linspace(0.6, 0.9, 100).reshape(10, 10),
+    ).astype(np.float32)
     composite_path = tmp_path / "composite.tif"
     _write_composite(composite_path, ndvi)
 
@@ -110,10 +115,26 @@ def test_sample_label_candidates_stratifies_low_and_high_ndvi(tmp_path: Path) ->
     assert (result["label"].isna()).all()
     assert (result["label_source"] == "manual_pending").all()
     assert (result["district"] == "Ambala").all()
-    low_half = result["ndvi"] < 50
-    high_half = result["ndvi"] >= 50
-    assert low_half.sum() == 10
-    assert high_half.sum() == 10
+    assert (result["ndvi"] < 0.2).sum() == 10
+    assert (result["ndvi"] > 0.5).sum() == 10
+
+
+def test_sample_label_candidates_fewer_rows_when_a_pool_is_small(tmp_path: Path) -> None:
+    # T-038 live pilot (OBS-021): a densely-cultivated real district had
+    # <4% of pixels below the low threshold -- the function must return
+    # fewer than n rows, not pad the low pool with borderline (0.2-0.5)
+    # pixels that wouldn't actually be visually distinguishable.
+    ndvi = np.full((10, 10), 0.6, dtype=np.float32)
+    ndvi[0, :3] = 0.05  # only 3 pixels below the low threshold
+    composite_path = tmp_path / "composite.tif"
+    _write_composite(composite_path, ndvi)
+
+    result = sample_label_candidates(
+        composite_path, "Ambala", "Haryana", 2019, cfg=None, n=20, seed=0
+    )
+
+    assert (result["ndvi"] < 0.2).sum() == 3  # every real low-pool pixel, no more
+    assert len(result) == 3 + 10  # 3 low + min(n-10, high_pool_size=97)=10 high
 
 
 def test_sample_label_candidates_deterministic_under_fixed_seed(tmp_path: Path) -> None:

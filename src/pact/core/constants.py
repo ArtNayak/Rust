@@ -39,6 +39,18 @@ CONDUCIVE_T_LO_C = 8.0
 CONDUCIVE_T_HI_C = 15.0
 CONDUCIVE_RH_THRESHOLD_PCT = 90.0
 
+# Standard remote-sensing NDVI interpretation ranges (USGS EROS; widely cited
+# thresholds, not this project's own invention): <0.2 bare soil/water/built-up,
+# 0.2-0.4 sparse/stressed vegetation, >0.4 dense healthy vegetation. Used by
+# `parcels.labels.sample_label_candidates` to pick two visually distinguishable
+# candidate pools -- T-038's live pilot (PROGRESS.md OBS-021) found a naive
+# rank-based (bottom-half/top-half) split doesn't work in a densely-cultivated
+# district: only ~4% of Ambala's real Rabi-season pixels are below 0.2, so a
+# "bottom half" pool was still mostly cropland, just less peak-green,
+# genuinely indistinguishable by eye from the "top half".
+CANDIDATE_LOW_NDVI_THRESHOLD = 0.2
+CANDIDATE_HIGH_NDVI_THRESHOLD = 0.5
+
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
 # No documented quota is published, so this is a general-purpose HTTP retry

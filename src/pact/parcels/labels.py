@@ -53,6 +53,7 @@ import shapely.wkb
 from omegaconf import DictConfig
 from shapely.geometry import Point
 
+from pact.core.constants import CANDIDATE_HIGH_NDVI_THRESHOLD, CANDIDATE_LOW_NDVI_THRESHOLD
 from pact.core.exceptions import MissingDataError, PactError
 
 _STAGE = "parcels"
@@ -172,13 +173,20 @@ def sample_label_candidates(
     """Candidate points from a real composite for manual wheat/non-wheat labelling.
 
     Draws up to `n` points (Q8: "~200 parcels per season"), split evenly
-    between the highest- and lowest-NDVI valid pixels in the composite —
-    wheat's distinctive Rabi phenology (ADR-0006) makes NDVI a reasonable
-    pre-stratifier so a human reviewer sees a roughly balanced candidate set,
-    not a class call: `label` is left `None` here. Filling it in requires
-    real visual judgement on the composite/NDVI curve this function cannot
-    supply itself (R7 — fabricating it would be imputed ground truth, not a
-    shortcut).
+    between two NDVI pools: below `core.constants.CANDIDATE_LOW_NDVI_THRESHOLD`
+    (likely bare/water/built — a real non-wheat candidate) and above
+    `CANDIDATE_HIGH_NDVI_THRESHOLD` (likely dense vegetation — a real
+    wheat-leaning candidate). Absolute thresholds, not a rank-based
+    top-half/bottom-half split — T-038's live pilot found rank-based
+    splitting picks a visually indistinguishable "low" pool in a
+    densely-cultivated district, where even the bottom half of pixels is
+    still mostly cropland, just slightly less peak-green (OBS-021,
+    `PROGRESS.md`). If a pool has fewer than `n // 2` real pixels past its
+    threshold, this returns fewer than `n` rows rather than padding it with
+    borderline pixels that wouldn't actually be distinguishable by eye.
+    `label` is left `None` here regardless — filling it in requires real
+    visual judgement on the composite this function cannot supply itself
+    (R7 — fabricating it would be imputed ground truth, not a shortcut).
 
     Args:
         composite_path: `preprocess_optical.composites.seasonal_composite`'s
@@ -192,8 +200,8 @@ def sample_label_candidates(
 
     Returns:
         C-15-shaped `GeoDataFrame`, `label=None`, `label_source="manual_pending"`,
-        `ndvi` populated, up to `n` rows (fewer if the composite has fewer
-        than `n` valid pixels).
+        `ndvi` populated, up to `n` rows (fewer if either NDVI pool has fewer
+        than `n // 2` real pixels past its threshold).
 
     Raises:
         PactError: the composite has no `ndvi` band (`reason_code="missing_ndvi_band"`).
@@ -222,15 +230,14 @@ def sample_label_candidates(
             reason_code="no_valid_pixels",
         )
     ndvi_valid = ndvi[valid_rows, valid_cols]
-    order = np.argsort(ndvi_valid)  # ascending NDVI
+    low_pool = np.flatnonzero(ndvi_valid < CANDIDATE_LOW_NDVI_THRESHOLD)
+    high_pool = np.flatnonzero(ndvi_valid > CANDIDATE_HIGH_NDVI_THRESHOLD)
 
     rng = np.random.default_rng(seed)
     half = n // 2
-    pool_size = max(len(order) // 2, 1)
-    low_pool, high_pool = order[:pool_size], order[-pool_size:]
     low_pick = rng.choice(low_pool, size=min(half, len(low_pool)), replace=False)
     high_pick = rng.choice(high_pool, size=min(n - half, len(high_pool)), replace=False)
-    picked = np.concatenate([low_pick, high_pick])
+    picked = np.concatenate([low_pick, high_pick]).astype(int)
 
     rows = []
     for j, idx in enumerate(picked):
