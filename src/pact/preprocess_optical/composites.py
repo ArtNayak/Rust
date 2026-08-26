@@ -41,6 +41,7 @@ import warnings
 from pathlib import Path
 from typing import cast
 
+import numpy as np
 import rasterio
 import rioxarray  # noqa: F401 -- registers the `.rio` accessor
 import xarray as xr
@@ -50,7 +51,6 @@ from rasterio.enums import Resampling
 from pact.core.exceptions import PactError
 from pact.core.manifest import hash_dataset
 from pact.core.paths import get_paths
-from pact.preprocess_optical.chain import _write_interim_geotiff
 
 _STAGE = "preprocess_optical"
 
@@ -127,21 +127,44 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
             )
         others.append(arr)
 
-    out_bands: dict[str, xr.DataArray] = {}
-    for i, name in enumerate(band_names):
-        band_ref = reference.isel(band=i)
-        band_arrays = [band_ref] + [
-            other.isel(band=i).rio.reproject_match(band_ref, resampling=Resampling.bilinear)
-            for other in others
-        ]
-        stacked = xr.concat(band_arrays, dim="_scene")
-        with warnings.catch_warnings():
-            # A pixel masked (cloud) in every scene is legitimately all-NaN --
-            # nanmedian's "Mean/median of empty slice" warning is expected,
-            # not a bug; the resulting NaN is correct (no fabrication, ADR-0028).
-            warnings.simplefilter("ignore", category=RuntimeWarning)
-            out_bands[name] = stacked.median(dim="_scene", skipna=True)
-
+    # Write each band straight to disk as it's computed instead of collecting
+    # all of them in a dict first (OBS-020's sibling, found the same way --
+    # T-038 live pilot, this time on a much larger district): holding every
+    # band's full-size result in memory until the end is O(n_bands x
+    # band_size), which is fine for small districts but real-OOM'd on
+    # Bagalkot's ~10544x14348 grid (21 bands x ~605MB ~= 12.7GB retained on
+    # top of each iteration's own ~7GB working set). Per-band was already the
+    # fix for stacking all bands at once (OBS-020); this is per-band *and*
+    # write-as-you-go, so at most one band's worth of extra memory is live.
+    height, width = reference.isel(band=0).shape
     out_path = get_paths(cfg).interim / "sentinel2_composite" / f"{hash_dataset(scenes)}.tif"
-    _write_interim_geotiff(out_path, out_bands, dst_crs, reference.rio.transform())
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with rasterio.open(
+        out_path,
+        "w",
+        driver="GTiff",
+        height=height,
+        width=width,
+        count=len(band_names),
+        dtype="float32",
+        crs=dst_crs,
+        transform=reference.rio.transform(),
+        nodata=np.nan,
+    ) as dst:
+        for i, name in enumerate(band_names):
+            band_ref = reference.isel(band=i)
+            band_arrays = [band_ref] + [
+                other.isel(band=i).rio.reproject_match(band_ref, resampling=Resampling.bilinear)
+                for other in others
+            ]
+            stacked = xr.concat(band_arrays, dim="_scene")
+            with warnings.catch_warnings():
+                # A pixel masked (cloud) in every scene is legitimately all-NaN --
+                # nanmedian's "Mean/median of empty slice" warning is expected,
+                # not a bug; the resulting NaN is correct (no fabrication, ADR-0028).
+                warnings.simplefilter("ignore", category=RuntimeWarning)
+                median = stacked.median(dim="_scene", skipna=True)
+            dst.write(median.to_numpy().astype("float32"), i + 1)
+            dst.set_band_description(i + 1, name)
+            del band_arrays, stacked, median
     return out_path
