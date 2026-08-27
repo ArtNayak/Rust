@@ -33,6 +33,15 @@ transiently, so a real (district-clipped) 2-scene, 21-band stack exceeded
 available RAM on a real machine, when the same 2 scenes processed one band
 at a time did not. Every scene is still opened once (not once per band);
 only the reproject+stack+median loop is per-band.
+
+**Row-tiled, not whole-band, median (OBS-024, T-038 live pilot).** Per-band
+alone wasn't enough for a large district (Bagalkot, 10544x14348): NaN-aware
+`nanmedian` on real cloud-masked data routes through `numpy.ma.median`,
+which `argsort`s a full extra `(n_scenes, h, w)` int64 array -- ~4.5GB for
+one band there. Median is per-pixel independent (unlike `reproject_match`
+just above, which needs resampling context and stays whole-array), so it's
+computed and written row-tile by row-tile instead, bounding that argsort's
+peak size regardless of district size or scene count.
 """
 
 from __future__ import annotations
@@ -47,12 +56,16 @@ import rioxarray  # noqa: F401 -- registers the `.rio` accessor
 import xarray as xr
 from omegaconf import DictConfig
 from rasterio.enums import Resampling
+from rasterio.windows import Window
 
 from pact.core.exceptions import PactError
 from pact.core.manifest import hash_dataset
 from pact.core.paths import get_paths
 
 _STAGE = "preprocess_optical"
+# OBS-024: bounds one row-tile's (n_scenes x tile_rows x width) nanmedian
+# argsort to ~160MB (20M cells x 8-byte int64) regardless of district size.
+_COMPOSITE_TILE_TARGET_CELLS = 20_000_000
 
 
 def _read_composite_scene(scene: Path) -> tuple[xr.DataArray, list[str]]:
@@ -139,6 +152,16 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
     height, width = reference.isel(band=0).shape
     out_path = get_paths(cfg).interim / "sentinel2_composite" / f"{hash_dataset(scenes)}.tif"
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    # Row-tiled median (OBS-024). numpy's nanmedian on NaN data routes through
+    # numpy.ma.median, which argsorts a full extra (n_scenes, h, w) int64
+    # array -- for a large district (Bagalkot: 4 scenes x 10544x14348) that's
+    # ~4.5GB for one band alone, real-OOM'd even after per-band writing
+    # (above) removed the *cross-band* accumulation. The median is per-pixel
+    # independent (unlike reproject_match, which needs neighbourhood context
+    # and stays whole-array) -- tiling it row-wise is exact, not an
+    # approximation, it just bounds the argsort's peak size regardless of
+    # district size or scene count.
+    tile_rows = max(1, _COMPOSITE_TILE_TARGET_CELLS // (width * max(len(scenes), 1)))
     with rasterio.open(
         out_path,
         "w",
@@ -158,13 +181,21 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
                 for other in others
             ]
             stacked = xr.concat(band_arrays, dim="_scene")
-            with warnings.catch_warnings():
-                # A pixel masked (cloud) in every scene is legitimately all-NaN --
-                # nanmedian's "Mean/median of empty slice" warning is expected,
-                # not a bug; the resulting NaN is correct (no fabrication, ADR-0028).
-                warnings.simplefilter("ignore", category=RuntimeWarning)
-                median = stacked.median(dim="_scene", skipna=True)
-            dst.write(median.to_numpy().astype("float32"), i + 1)
+            for row0 in range(0, height, tile_rows):
+                row1 = min(row0 + tile_rows, height)
+                with warnings.catch_warnings():
+                    # A pixel masked (cloud) in every scene is legitimately all-NaN --
+                    # nanmedian's "Mean/median of empty slice" warning is expected,
+                    # not a bug; the resulting NaN is correct (no fabrication, ADR-0028).
+                    warnings.simplefilter("ignore", category=RuntimeWarning)
+                    tile = stacked.isel(y=slice(row0, row1))
+                    median_tile = tile.median(dim="_scene", skipna=True)
+                dst.write(
+                    median_tile.to_numpy().astype("float32"),
+                    i + 1,
+                    window=Window(0, row0, width, row1 - row0),
+                )
+                del median_tile
             dst.set_band_description(i + 1, name)
-            del band_arrays, stacked, median
+            del band_arrays, stacked
     return out_path

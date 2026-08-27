@@ -8,6 +8,7 @@ which these tests don't exercise.
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -154,6 +155,32 @@ def test_seasonal_composite_multi_band_each_band_keeps_its_own_values(tmp_path: 
 
     np.testing.assert_allclose(_read_band(out, "ndvi"), [[0.2, 0.3]], atol=1e-6)
     np.testing.assert_allclose(_read_band(out, "b02"), [[20.0, 30.0]], atol=1e-6)
+
+
+def test_seasonal_composite_multi_tile_matches_untiled_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OBS-024: row-tiling the median must be exact, not approximate -- force
+    # a tiny tile size (1 row) on a taller-than-one-tile raster so the tile
+    # loop actually runs multiple iterations, including a boundary between
+    # tiles, and check every row against a hand-computed nanmedian.
+    monkeypatch.setattr(composites, "_COMPOSITE_TILE_TARGET_CELLS", 1)
+    scene1 = tmp_path / "scene1.tif"
+    scene2 = tmp_path / "scene2.tif"
+    scene3 = tmp_path / "scene3.tif"
+    values1 = np.array([[0.1, 0.2], [np.nan, 0.4], [0.5, 0.6], [0.7, 0.8], [0.9, 1.0]])
+    values2 = np.array([[0.3, 0.0], [0.6, 0.8], [0.1, 0.2], [0.5, 0.4], [0.3, 0.6]])
+    values3 = np.array([[0.5, 0.4], [0.9, np.nan], [0.9, 0.8], [0.1, 0.0], [0.5, 0.2]])
+    _write_scene(scene1, {"ndvi": values1}, _TRANSFORM)
+    _write_scene(scene2, {"ndvi": values2}, _TRANSFORM)
+    _write_scene(scene3, {"ndvi": values3}, _TRANSFORM)
+
+    out = composites.seasonal_composite([scene1, scene2, scene3], _cfg(tmp_path))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        expected = np.nanmedian(np.stack([values1, values2, values3]), axis=0)
+    np.testing.assert_allclose(_read_band(out, "ndvi"), expected.astype(np.float32), atol=1e-6)
 
 
 def test_seasonal_composite_deterministic(tmp_path: Path) -> None:
