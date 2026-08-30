@@ -183,6 +183,31 @@ def test_seasonal_composite_multi_tile_matches_untiled_reference(
     np.testing.assert_allclose(_read_band(out, "ndvi"), expected.astype(np.float32), atol=1e-6)
 
 
+def test_seasonal_composite_multi_band_multi_tile_survives_and_matches_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Real bug (2026-08-31): compression + multiple row-tiles per band wrote
+    # a corrupt GeoTIFF under the default pixel interleaving -- each test
+    # above exercises multi-band OR multi-tile, never both together, which
+    # is exactly the combination that broke (out.write's band-outer,
+    # row-tile-inner loop revisits already-compressed blocks under
+    # INTERLEAVE=PIXEL). Force both at once and actually re-read every band.
+    monkeypatch.setattr(composites, "_COMPOSITE_TILE_TARGET_CELLS", 1)
+    scene1 = tmp_path / "scene1.tif"
+    scene2 = tmp_path / "scene2.tif"
+    ndvi1 = np.array([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]])
+    ndvi2 = np.array([[0.3, 0.0], [0.5, 0.6], [0.1, 0.2]])
+    b02_1 = np.array([[10.0, 20.0], [30.0, 40.0], [50.0, 60.0]])
+    b02_2 = np.array([[30.0, 40.0], [50.0, 20.0], [70.0, 80.0]])
+    _write_scene(scene1, {"ndvi": ndvi1, "b02": b02_1}, _TRANSFORM)
+    _write_scene(scene2, {"ndvi": ndvi2, "b02": b02_2}, _TRANSFORM)
+
+    out = composites.seasonal_composite([scene1, scene2], _cfg(tmp_path))
+
+    np.testing.assert_allclose(_read_band(out, "ndvi"), (ndvi1 + ndvi2) / 2, atol=1e-6)
+    np.testing.assert_allclose(_read_band(out, "b02"), (b02_1 + b02_2) / 2, atol=1e-6)
+
+
 def test_seasonal_composite_deterministic(tmp_path: Path) -> None:
     scene1 = tmp_path / "scene1.tif"
     scene2 = tmp_path / "scene2.tif"

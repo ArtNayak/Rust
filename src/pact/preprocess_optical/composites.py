@@ -42,6 +42,16 @@ one band there. Median is per-pixel independent (unlike `reproject_match`
 just above, which needs resampling context and stays whole-array), so it's
 computed and written row-tile by row-tile instead, bounding that argsort's
 peak size regardless of district size or scene count.
+
+**BigTIFF, always (OBS-025, T-038 Bagalkot/2018 live-run).** Standard TIFF
+uses 32-bit internal offsets, capped at ~4GB. Bagalkot's composite crossed
+that even after compression -- the write itself succeeded, but reading it
+back failed (`TIFFReadDirectory: Failed to read directory at offset
+4294965326`, i.e. ~2**32). GDAL normally auto-detects this and switches to
+BigTIFF, but that heuristic isn't reliable once compression is involved
+(final size isn't known upfront). `bigtiff="YES"` forces 64-bit offsets
+unconditionally -- a no-op cost for small files, and the only thing that
+actually fixes this for large ones.
 """
 
 from __future__ import annotations
@@ -175,6 +185,8 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         nodata=np.nan,
         compress="deflate",
         predictor=3,
+        interleave="band",
+        bigtiff="YES",
     ) as dst:
         for i, name in enumerate(band_names):
             band_ref = reference.isel(band=i)
