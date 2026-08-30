@@ -173,6 +173,8 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         crs=dst_crs,
         transform=reference.rio.transform(),
         nodata=np.nan,
+        compress="deflate",
+        predictor=3,
     ) as dst:
         for i, name in enumerate(band_names):
             band_ref = reference.isel(band=i)

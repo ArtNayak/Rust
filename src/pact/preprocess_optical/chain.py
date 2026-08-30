@@ -230,6 +230,8 @@ def _write_interim_geotiff(
         crs=dst_crs,
         transform=transform,
         nodata=np.nan,
+        compress="deflate",
+        predictor=3,
     ) as out:
         for i, name in enumerate(names, start=1):
             out.write(bands[name].to_numpy().astype(np.float32), i)
