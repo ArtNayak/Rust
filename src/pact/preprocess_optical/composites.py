@@ -172,8 +172,12 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
     # approximation, it just bounds the argsort's peak size regardless of
     # district size or scene count.
     tile_rows = max(1, _COMPOSITE_TILE_TARGET_CELLS // (width * max(len(scenes), 1)))
+    # Write to a sibling .tmp then rename on success (OBS-027) -- same reason
+    # as chain.py's writer: a killed process must never leave a corrupt file
+    # at the path a caller's existence-check would trust.
+    tmp_path = out_path.with_name(out_path.name + ".tmp")
     with rasterio.open(
-        out_path,
+        tmp_path,
         "w",
         driver="GTiff",
         height=height,
@@ -212,4 +216,5 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
                 del median_tile
             dst.set_band_description(i + 1, name)
             del band_arrays, stacked
+    tmp_path.replace(out_path)
     return out_path

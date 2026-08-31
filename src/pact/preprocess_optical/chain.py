@@ -219,8 +219,13 @@ def _write_interim_geotiff(
                 reason_code="band_shape_mismatch",
             )
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Write to a sibling .tmp then rename on success -- a process killed
+    # mid-write (OBS-027: a background pilot run stopped abruptly, e.g. by a
+    # session compaction) must never leave a corrupt file sitting at `path`,
+    # since pilot_district.py's resume logic trusts `path.exists()` alone.
+    tmp_path = path.with_name(path.name + ".tmp")
     with rasterio.open(
-        path,
+        tmp_path,
         "w",
         driver="GTiff",
         height=shape[0],
@@ -238,6 +243,7 @@ def _write_interim_geotiff(
         for i, name in enumerate(names, start=1):
             out.write(bands[name].to_numpy().astype(np.float32), i)
             out.set_band_description(i, name)
+    tmp_path.replace(path)
 
 
 def process_scene(scene: Path, cfg: DictConfig) -> Path:
