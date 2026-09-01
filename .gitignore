@@ -12,6 +12,9 @@ __pycache__/
 !/tests/fixtures/*.tif
 !/tests/fixtures/*.parquet
 !/tests/fixtures/*.geojson
+# graphify: track only the codebase map (graph.json); ignore per-run/local noise
+graphify-out/*
+!graphify-out/graph.json
 .venv/
 .mypy_cache/
 .pytest_cache/
