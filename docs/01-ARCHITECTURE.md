@@ -313,8 +313,20 @@ pact/
 │   ├── tables/
 │   └── riskmaps/
 │
-└── scratch/                       # gitignored; must be empty at commit time
+├── scratch/                       # gitignored; must be empty at commit time
+│
+└── graphify-out/                  # graphify codebase map (external tool)
+    └── graph.json                 # tracked — structured knowledge graph of src/;
+                                   # everything else here gitignored (per-run cost/
+                                   # manifest, cache, dated snapshots, html/report)
 ```
+
+**`graphify-out/graph.json`** is a machine-generated structural index of the
+codebase, produced by the `graphify` tool. It is committed so agents and
+teammates can orient from the map instead of re-reading files (token cost). It
+is not hand-edited and is not a source of truth — `docs/` and `src/` are.
+Regenerate with `graphify` when the code has moved on; stale is acceptable
+between regens.
 
 ## 5. Module map
 

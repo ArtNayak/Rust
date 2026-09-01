@@ -108,11 +108,18 @@ These come from the proposal and are the reason the project exists. Breaking one
 At the beginning of every session, in order:
 
 1. Read `CLAUDE.md` (this file), `WORKFLOW.md`, `PROGRESS.md`.
-2. Identify the next unblocked task from `docs/04-TASKS.md`.
-3. State which task you are starting, its ID, and its DoD.
-4. Read the module spec and any referenced ADRs.
-5. Write the plan into `PROGRESS.md`.
-6. Begin.
+2. Consult the `graphify` codebase map before reading source files: run
+   `graphify query "<question>"` (or `explain` / `path`) to locate code and
+   understand structure. Read raw `src/` files only after the map has oriented
+   you, or to edit/debug specific lines. If `graphify-out/graph.json` is
+   missing or the code has moved on significantly, regenerate it first. This
+   is a token-cost control, not optional — the map replaces redundant
+   file-reading, it does not replace reading `docs/`.
+3. Identify the next unblocked task from `docs/04-TASKS.md`.
+4. State which task you are starting, its ID, and its DoD.
+5. Read the module spec and any referenced ADRs.
+6. Write the plan into `PROGRESS.md`.
+7. Begin.
 
 ## 5. Session end checklist
 
