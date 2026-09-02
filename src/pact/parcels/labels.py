@@ -94,6 +94,7 @@ _C15_COLUMNS = [
     "label",
     "label_source",
     "label_confidence_note",
+    "label_confidence",
     "crop_raw",
     "ndvi",
     "split",
@@ -164,6 +165,10 @@ def assemble_worldcereal_labels(
         within["label"] = within["crop_raw"].isin(_WORLDCEREAL_WHEAT_PROXY_CLASSES).astype("int8")
         within["label_source"] = _WORLDCEREAL_LABEL_SOURCE
         within["label_confidence_note"] = _WORLDCEREAL_CAVEAT
+        # C-15 `label_confidence` (T-039/OBS-022): WorldCereal is a real crop
+        # map -- the note above is a systematic class-definition caveat, not a
+        # per-label uncertainty flag. Every row is a high-confidence label.
+        within["label_confidence"] = "high"
         within["ndvi"] = None
         within["split"] = None
         parts.append(within)
@@ -267,6 +272,9 @@ def sample_label_candidates(
                 "label": None,
                 "label_source": "manual_pending",
                 "label_confidence_note": None,
+                # C-15 `label_confidence` is null until a real label is filled
+                # in (same rule as `label` and `split`).
+                "label_confidence": None,
                 "crop_raw": None,
                 "ndvi": float(ndvi_valid[idx]),
                 "split": None,

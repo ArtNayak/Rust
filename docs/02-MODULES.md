@@ -327,6 +327,9 @@ def write_label_manifest(rows: list[dict], path: Path) -> None: ...  # source pe
 # cropmask.py
 def fit_wheat_classifier(composite: Path, labels: gpd.GeoDataFrame,
                          fold_id: int, cfg) -> WheatClassifier: ...   # train-fold data only
+    # `labels` (C-15) must carry an int `fold` column; fits on split!="holdout"
+    # & fold!=fold_id. `sample_weight` from C-15 `label_confidence` (T-039 /
+    # OBS-022): "low" rows down-weighted by cfg.cropmask.low_confidence_label_weight.
 def predict_wheat_mask(clf: WheatClassifier, composite: Path) -> Array: ...
 def mask_accuracy_report(clf, holdout) -> dict: ...     # pipeline metric, reported in the paper
 

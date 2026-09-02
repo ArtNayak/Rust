@@ -14,3 +14,18 @@ defaults:
 # Single seed shared across Python/NumPy/Torch/CUDA (ADR-0023, T-004's
 # set_all_seeds). Overridden per run for the >=5-seed protocol (Q14).
 seed: 42
+
+# M07 wheat-mask classifier (T-039, ADR-0006). Kept as a root block, not its
+# own config group, while it is only three keys.
+# ponytail: graduate to configs/cropmask/default.yaml if M07 config grows.
+cropmask:
+  # fit_wheat_classifier sample_weight for a C-15 label_confidence=="low" row
+  # (a Karnataka 3-tier-hybrid flagged-low-confidence wheat call). high==1.0.
+  # No literature value exists for down-weighting an AI-flagged crop label;
+  # this is a calibration knob -- reasoning in PROGRESS.md T-039 / OBS-022.
+  low_confidence_label_weight: 0.3
+  # RandomForestClassifier params. ADR-0006 mandates "a supervised classifier",
+  # rejects unsupervised, names none; RF is the standard remote-sensing
+  # crop-mask choice and takes sample_weight natively.
+  n_estimators: 300
+  max_depth: null

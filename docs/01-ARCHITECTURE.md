@@ -107,7 +107,9 @@ pact/
 │       └── 04-experiment.md
 │
 ├── configs/                       # Hydra config tree — ADR-0022
-│   ├── config.yaml                # root composition
+│   ├── config.yaml                # root composition; also holds the `cropmask:`
+│   │                              # block (M07 wheat-mask classifier, T-039)
+│   │                              # while it is only a few keys — no own group
 │   ├── paths/
 │   │   └── default.yaml
 │   ├── region/

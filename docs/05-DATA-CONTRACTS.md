@@ -365,11 +365,12 @@ The wheat-mask classifier's **input** (training labels) — distinct from C-06 `
 | `label` | int8 | yes | `1` wheat(-proxy), `0` non-wheat. **Null iff `label_source="manual_pending"`** — an unfilled manual candidate, not a missing observation (R7: the null is the honest state, not an omission). |
 | `label_source` | enum | no | `worldcereal_wintercereals_2021_scaled_v1` \| `manual_pending` \| `manual` \| `claude_visual_review` (amendment 2026-08-25, T-038: AI-assisted visual review by Claude, operator-authorized -- distinct from `manual`, which is reserved for an independent human reviewer; see `PROGRESS.md` T-038 for methodology) |
 | `label_confidence_note` | str | yes | Free-text caveat, e.g. WorldCereal's cereals class combining wheat/barley/rye |
+| `label_confidence` | enum | yes | `high` \| `low` (amendment 2026-09-02, T-039 / OBS-022). Structured, machine-readable companion to `label_confidence_note` — `fit_wheat_classifier` uses it as a real training `sample_weight` (`low` labels are down-weighted, never silently dropped). `low` = the Karnataka 3-tier-hybrid "flagged low-confidence wheat" calls (`label_source="claude_visual_review"` with a `label_confidence_note`); everything else, WorldCereal included, is `high`. |
 | `crop_raw` | str | yes | Source's own class string where applicable (e.g. `"Winter Cereals"`, `"Maize"`) |
 | `ndvi` | float | yes | Composite NDVI at the point, `manual_pending` candidates only |
 | `split` | enum | yes | `train` \| `holdout`, set by `split_holdout`; null before splitting |
 
-**Invariants.** `label` non-null iff `label_source != "manual_pending"`. `split` non-null only where `label` is non-null (never holdout an unlabelled row).
+**Invariants.** `label` non-null iff `label_source != "manual_pending"`. `split` non-null only where `label` is non-null (never holdout an unlabelled row). `label_confidence` non-null iff `label` is non-null.
 
 ---
 

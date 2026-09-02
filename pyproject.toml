@@ -36,6 +36,9 @@ geo = [
     "sarsen>=0.9,<1",         # SAR terrain-flattening fallback chain — ADR/Q6
     "pyroSAR>=0.24,<1",       # primary SAR chain, requires SNAP `gpt` on PATH — ADR/Q6
     "cdsapi>=0.7,<1",         # ERA5-Land ingest — M06 ingest.py (T-035)
+    "scikit-learn>=1.4,<2",   # wheat mask classifier — M07 cropmask.py (T-039,
+                              # ADR-0006). Also in `ml` for the P5 baselines;
+                              # M07 masking is preprocessing, so `geo` needs it too.
     "h5netcdf>=1.3,<2",       # real CDS NetCDF4/HDF5 files -- xarray's default scipy
                               # engine only reads classic NetCDF3 (live-verified T-035)
     "h5py>=3.11,<4",          # h5netcdf's own backend -- not pulled in transitively
@@ -100,6 +103,12 @@ ignore_missing_imports = true
 # pyarrow ships no py.typed marker/stubs (T-038, first src/pact direct user --
 # it was already a dependency transitively, via geopandas/pandas parquet I/O).
 module = "pyarrow.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# scikit-learn ships no py.typed marker/stubs (T-039, first src/pact user --
+# the wheat mask classifier, ADR-0006).
+module = "sklearn.*"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

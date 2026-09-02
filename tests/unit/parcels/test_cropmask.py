@@ -1,0 +1,191 @@
+"""Unit tests for `pact.parcels.cropmask` — T-039 (OBS-022 slice)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pytest
+import xarray as xr
+from omegaconf import OmegaConf
+from rasterio.transform import from_origin, xy
+from shapely.geometry import Point
+
+from pact.core.exceptions import MissingDataError, PactError
+from pact.parcels.cropmask import fit_wheat_classifier
+from pact.preprocess_optical import chain
+
+# Composite in EPSG:4326 so label points (also 4326) need no reprojection.
+_TRANSFORM = from_origin(west=70.0, north=20.0, xsize=0.001, ysize=0.001)
+_CRS = "EPSG:4326"
+_CFG = OmegaConf.create(
+    {
+        "seed": 42,
+        "cropmask": {"low_confidence_label_weight": 0.1, "n_estimators": 200, "max_depth": None},
+    }
+)
+
+
+def _write_composite(path: Path, ndvi: np.ndarray) -> None:
+    das = {"ndvi": xr.DataArray(ndvi.astype(np.float32), dims=("y", "x"))}
+    chain._write_interim_geotiff(path, das, _CRS, _TRANSFORM)
+
+
+def _labels(rows: list[dict]) -> gpd.GeoDataFrame:
+    """rows: {r, c, label, label_confidence, fold, split}."""
+    recs = []
+    for i, rr in enumerate(rows):
+        x, y = xy(_TRANSFORM, rr["r"], rr["c"])
+        recs.append(
+            {
+                "label_id": f"t_{i}",
+                "state": "Karnataka",
+                "district": "Dharwad",
+                "season": 2019,
+                "geometry": Point(x, y),
+                "label": rr["label"],
+                "label_source": "claude_visual_review",
+                "label_confidence_note": None,
+                "label_confidence": rr["label_confidence"],
+                "crop_raw": None,
+                "ndvi": None,
+                "split": rr.get("split", "train"),
+                "fold": rr["fold"],
+            }
+        )
+    return gpd.GeoDataFrame(recs, geometry="geometry", crs=_CRS)
+
+
+# 60x60, one NDVI band. Left third is dense wheat, the rest is bare/sparse
+# Rabi cover whose NDVI ranges 0.05-0.30 -- the "contested" band at cols
+# 24-35 is drawn from the SAME bare distribution (it really is non-wheat),
+# it just sits at the high end where a tired reviewer might call it wheat.
+_RNG = np.random.default_rng(0)
+
+
+def _grid_ndvi() -> np.ndarray:
+    ndvi = _RNG.uniform(0.05, 0.30, size=(60, 60)).astype(np.float32)
+    ndvi[:, :20] = _RNG.uniform(0.60, 0.90, size=(60, 20)).astype(np.float32)
+    return ndvi
+
+
+def _clean_rows(conf_for_contested: str) -> list[dict]:
+    rng = np.random.default_rng(1)
+    rows: list[dict] = []
+    for _ in range(40):
+        rows.append(
+            {
+                "r": int(rng.integers(60)),
+                "c": int(rng.integers(20)),
+                "label": 1,
+                "label_confidence": "high",
+                "fold": 0,
+            }  # clean wheat
+        )
+        rows.append(
+            {
+                "r": int(rng.integers(60)),
+                "c": int(rng.integers(38, 60)),
+                "label": 0,
+                "label_confidence": "high",
+                "fold": 0,
+            }  # clean bare
+        )
+    # 12 contested points: TRUE class bare, MISLABELLED wheat
+    for _ in range(12):
+        rows.append(
+            {
+                "r": int(rng.integers(60)),
+                "c": int(rng.integers(24, 36)),
+                "label": 1,
+                "label_confidence": conf_for_contested,
+                "fold": 0,
+            }
+        )
+    return rows
+
+
+def test_fit_wheat_classifier_low_confidence_labels_have_less_influence(tmp_path: Path) -> None:
+    # OBS-022 acceptance test. The contested region is truly bare; its training
+    # points are mislabelled wheat. Down-weighting them (label_confidence="low")
+    # must corrupt the fit less than trusting them fully -- measured as accuracy
+    # on held-out contested pixels (true label 0).
+    composite = tmp_path / "composite.tif"
+    grid = _grid_ndvi()
+    _write_composite(composite, grid)
+
+    clf_high = fit_wheat_classifier(composite, _labels(_clean_rows("high")), fold_id=99, cfg=_CFG)
+    clf_low = fit_wheat_classifier(composite, _labels(_clean_rows("low")), fold_id=99, cfg=_CFG)
+
+    probe = grid[:, 24:36].reshape(-1, 1).astype(np.float64)  # every contested pixel, true label 0
+    acc_high = (clf_high.model.predict(probe) == 0).mean()
+    acc_low = (clf_low.model.predict(probe) == 0).mean()
+
+    assert acc_low > acc_high + 0.1
+    assert clf_low.n_train_low_confidence == 12
+    assert clf_high.n_train_low_confidence == 0
+
+
+def test_fit_wheat_classifier_deterministic_under_fixed_seed(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, _grid_ndvi())
+    rows = _clean_rows("low")
+
+    a = fit_wheat_classifier(composite, _labels(rows), fold_id=99, cfg=_CFG)
+    b = fit_wheat_classifier(composite, _labels(rows), fold_id=99, cfg=_CFG)
+
+    probe = np.linspace(0.0, 1.0, 20).reshape(-1, 1)
+    assert np.array_equal(a.model.predict_proba(probe), b.model.predict_proba(probe))
+
+
+def test_fit_wheat_classifier_excludes_held_out_fold(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, _grid_ndvi())
+    rows = [
+        {"r": 0, "c": 2, "label": 1, "label_confidence": "high", "fold": 0},
+        {"r": 3, "c": 2, "label": 1, "label_confidence": "high", "fold": 0},
+        {"r": 6, "c": 25, "label": 0, "label_confidence": "high", "fold": 0},
+        {"r": 9, "c": 25, "label": 0, "label_confidence": "high", "fold": 1},  # held out
+        {
+            "r": 12,
+            "c": 25,
+            "label": 0,
+            "label_confidence": "high",
+            "fold": 0,
+            "split": "holdout",
+        },  # reserved
+    ]
+    clf = fit_wheat_classifier(composite, _labels(rows), fold_id=1, cfg=_CFG)
+    assert clf.n_train == 3  # fold-1 row and the holdout row both excluded
+
+
+def test_fit_wheat_classifier_raises_without_fold_column(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, _grid_ndvi())
+    labels = _labels([{"r": 0, "c": 2, "label": 1, "label_confidence": "high", "fold": 0}])
+    with pytest.raises(PactError, match="fold"):
+        fit_wheat_classifier(composite, labels.drop(columns=["fold"]), fold_id=0, cfg=_CFG)
+
+
+def test_fit_wheat_classifier_drops_nan_pixel_labels(tmp_path: Path) -> None:
+    ndvi = _grid_ndvi()
+    ndvi[0, 2] = np.nan  # a clean-wheat training point will land here
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, ndvi)
+    rows = [
+        {"r": 0, "c": 2, "label": 1, "label_confidence": "high", "fold": 0},  # on the NaN pixel
+        {"r": 3, "c": 2, "label": 1, "label_confidence": "high", "fold": 0},
+        {"r": 6, "c": 25, "label": 0, "label_confidence": "high", "fold": 0},
+    ]
+    clf = fit_wheat_classifier(composite, _labels(rows), fold_id=99, cfg=_CFG)
+    assert clf.n_dropped_nan == 1
+    assert clf.n_train == 2
+
+
+def test_fit_wheat_classifier_raises_when_no_train_rows(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, _grid_ndvi())
+    rows = [{"r": 0, "c": 2, "label": 1, "label_confidence": "high", "fold": 5}]
+    with pytest.raises(MissingDataError):
+        fit_wheat_classifier(composite, _labels(rows), fold_id=5, cfg=_CFG)

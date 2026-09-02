@@ -1552,6 +1552,7 @@ geo = [
     { name = "rasterio" },
     { name = "rioxarray" },
     { name = "sarsen" },
+    { name = "scikit-learn" },
     { name = "shapely" },
     { name = "xarray" },
 ]
@@ -1589,6 +1590,7 @@ requires-dist = [
     { name = "rioxarray", marker = "extra == 'geo'", specifier = ">=0.15,<1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5,<1" },
     { name = "sarsen", marker = "extra == 'geo'", specifier = ">=0.9,<1" },
+    { name = "scikit-learn", marker = "extra == 'geo'", specifier = ">=1.4,<2" },
     { name = "scikit-learn", marker = "extra == 'ml'", specifier = ">=1.4,<2" },
     { name = "shapely", marker = "extra == 'geo'", specifier = ">=2.0,<3" },
     { name = "torch", marker = "extra == 'ml'", specifier = ">=2.3,<3" },

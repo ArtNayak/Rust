@@ -70,6 +70,7 @@ def test_assemble_worldcereal_labels_maps_crop_and_filters_by_district(tmp_path:
     assert b_rows["label"].tolist() == [1]
     assert (result["label_source"] == "worldcereal_wintercereals_2021_scaled_v1").all()
     assert result["label_confidence_note"].notna().all()
+    assert (result["label_confidence"] == "high").all()  # C-15, T-039/OBS-022
 
 
 def test_assemble_worldcereal_labels_rejects_non_2021_season(tmp_path: Path) -> None:
@@ -114,6 +115,7 @@ def test_sample_label_candidates_stratifies_low_and_high_ndvi(tmp_path: Path) ->
     assert len(result) == 20
     assert (result["label"].isna()).all()
     assert (result["label_source"] == "manual_pending").all()
+    assert result["label_confidence"].isna().all()  # C-15: null while label is null
     assert (result["district"] == "Ambala").all()
     assert (result["ndvi"] < 0.2).sum() == 10
     assert (result["ndvi"] > 0.5).sum() == 10
