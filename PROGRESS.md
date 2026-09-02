@@ -2530,6 +2530,7 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
   - **DEM done:** `data/interim/dem.tif` over the Ambala∪Sirsa AOI — **0 void, 0 filled** (flat alluvial plain, GLO-30 complete). ~4.5 min. (Overwrote the prior Karnataka-era `dem.tif` at the same path — nothing else depends on the old one; T-038 is closed.)
   - **Download running (background):** `--stage download`, 48 scenes (~30–40 GB), resumable HTTP-Range + checksum (T-025). Raw `.zip` deleted per row after the SAR/optical batch preprocesses it (`_drop_raw`) → peak disk bounded well under the 89 GB free.
   - **Next:** on download completion → `sar` (criterion 3 + layover/shadow band for criterion 4) → `optical` → `composite` → `04_build_parcels.py mask|segment|bags` → G2 re-evaluation section.
+- **2026-09-03 02:47 — operator authorized autonomous completion.** Verbatim: *"go ahead and resolve gate 2 do not stop unless told otherwise, if you come across errors, bugs or anything fix them on your own test the fixes and record everything that you do"*. Running unattended from here: `scratch/t107_run.sh` chains `sar → optical → composite → mask → segment → bags` (`set -e`, resumable — a failed stage halts the driver, the fix is applied + tested, the driver re-launches and skips completed work). Every bug fix gets its own commit + a bullet in this log. Download job `b8taq35lu` still in flight — driver starts on its completion.
 
 ---
 
