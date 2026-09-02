@@ -45,3 +45,12 @@ parcels:
   # reflectance boundary. 0 disables field-splitting (pure connected components).
   # ponytail: re-tune against a real district composite before Gate G2.
   split_erosion_px: 2
+  # Geometry QC (T-041). Edge erosion depth in Sentinel-2 pixels (10 m each) --
+  # trims the mixed-pixel rind at the mask boundary before zonal stats.
+  # ADR-0005 specifies 1-2 px; 1 is the conservative end.
+  erosion_px: 1
+  # Max parcel elongation (long axis / short axis of the minimum rotated
+  # rectangle). Above this a field's per-parcel statistics are direction-
+  # dominated and unstable (ADR-0004 heterogeneity-as-feature rationale).
+  # ponytail: re-tune against a real district parcel set before Gate G2.
+  max_elongation: 8.0

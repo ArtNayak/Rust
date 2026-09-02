@@ -1,0 +1,169 @@
+"""Parcel geometry QC — M07, ADR-0005, T-041.
+
+Three steps between raw segmentation (`segment_parcels`, T-040) and the enriched
+C-06 `Parcel` artifact assembled downstream:
+
+1. `erode_edges` — trim a 1–2 pixel rind off every polygon (ADR-0005). The mask
+   boundary runs through mixed pixels; eroding it keeps zonal statistics
+   (M08) off the field edge.
+2. `filter_geometry` — drop parcels that are too small, too elongated, or
+   geometrically invalid. Elongated fields have direction-dominated per-parcel
+   statistics (ADR-0004 treats within-parcel heterogeneity as signal, so a
+   ribbon parcel is noise, not feature). **The drop count is logged and
+   surfaced in `qc_report` — never silent** (DoD).
+3. `qc_report` — a diagnostic dict for the paper's filtered-parcel table.
+
+Still the raw geometry set (`parcel_id`, `geometry`, `area_ha`). The
+`state`/`district`/`season` keys, `wheat_prob`, `mask_fold_id`, elevation/slope
+and sowing/anchor columns of contract C-06 are added by
+`scripts/04_build_parcels.py` and M09.
+"""
+
+from __future__ import annotations
+
+import geopandas as gpd
+import numpy as np
+from omegaconf import DictConfig
+from shapely.geometry import Polygon
+from shapely.geometry.base import BaseGeometry
+
+from pact.core.logging import get_logger
+
+_LOGGER = get_logger(__name__)
+
+# Sentinel-2 pixel edge, metres. Erosion depth in ADR-0005 ("1–2 px") is in
+# these units; the wheat mask is segmented on the 10 m S2 grid (ADR-0004).
+_S2_PIXEL_M = 10.0
+_M2_PER_HA = 10_000.0
+_OUT_COLUMNS = ["parcel_id", "geometry", "area_ha"]
+
+
+def _utm(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Reproject to the local UTM CRS (metres) for length/area work."""
+    return parcels.to_crs(parcels.estimate_utm_crs())
+
+
+def _elongation(geom: BaseGeometry) -> float:
+    """Aspect ratio (long axis / short axis) of the minimum rotated rectangle.
+
+    `geom` must be in a metric CRS. A square is 1.0; a 10:1 ribbon is 10.0.
+    """
+    mrr = geom.minimum_rotated_rectangle
+    if not isinstance(mrr, Polygon):  # degenerate (collinear) -> maximally elongated
+        return float("inf")
+    x, y = mrr.exterior.coords.xy
+    edges = np.hypot(np.diff(x), np.diff(y))  # 4 sides (+ closing repeat handled by diff)
+    long_side, short_side = float(edges.max()), float(edges.min())
+    return long_side / short_side if short_side > 0 else float("inf")
+
+
+def erode_edges(parcels: gpd.GeoDataFrame, px: int = 1) -> gpd.GeoDataFrame:
+    """Erode every parcel polygon inward by `px` Sentinel-2 pixels (ADR-0005).
+
+    Args:
+        parcels: `segment_parcels` output — ``parcel_id`` (str), ``geometry``
+            (Polygon, EPSG:4326), ``area_ha`` (float). Any CRS with a sensible
+            UTM estimate is accepted; output is returned in EPSG:4326.
+        px: Erosion depth in S2 pixels (10 m each). ADR-0005 specifies 1–2.
+            ``px <= 0`` is a no-op passthrough.
+
+    Returns:
+        The same columns, geometry buffered inward by ``px * 10 m`` (computed
+        in local UTM) and reprojected back to EPSG:4326, with ``area_ha``
+        recomputed. Parcels that erode to empty or to a non-Polygon (a field
+        pinched in two by the buffer) are dropped; the count is logged at INFO.
+    """
+    if px <= 0 or parcels.empty:
+        return parcels.reset_index(drop=True)
+
+    utm = _utm(parcels)
+    eroded = utm.geometry.buffer(-px * _S2_PIXEL_M)
+
+    keep = np.array([isinstance(g, Polygon) and not g.is_empty for g in eroded], dtype=bool)
+    n_dropped = int((~keep).sum())
+    if n_dropped:
+        _LOGGER.info("erode_edges: dropped %d parcel(s) eroded away at %d px", n_dropped, px)
+
+    gdf = parcels.loc[keep].copy()
+    kept_geoms = np.asarray(eroded, dtype=object)[keep]
+    gdf = gdf.set_geometry(gpd.GeoSeries(kept_geoms, index=gdf.index, crs=utm.crs)).to_crs(
+        "EPSG:4326"
+    )  # segment_parcels output CRS (contract C-06)
+    gdf["area_ha"] = gdf.geometry.to_crs(gdf.estimate_utm_crs()).area / _M2_PER_HA
+    return gdf[_OUT_COLUMNS].reset_index(drop=True)
+
+
+def filter_geometry(parcels: gpd.GeoDataFrame, cfg: DictConfig) -> gpd.GeoDataFrame:
+    """Drop parcels too small, too elongated, or geometrically invalid.
+
+    Args:
+        parcels: `erode_edges` output (raw geometry set, EPSG:4326).
+        cfg: Composed config. Reads ``cfg.parcels.min_area_ha`` (0.2, ADR-0005)
+            and ``cfg.parcels.max_elongation`` (8.0 — long-axis/short-axis of
+            the minimum rotated rectangle).
+
+    Returns:
+        The surviving rows, columns and ``parcel_id`` PKs unchanged. Every
+        output geometry is valid (DoD). The kept/dropped breakdown is logged at
+        INFO — parcels are never dropped silently.
+    """
+    if parcels.empty:
+        return parcels.reset_index(drop=True)
+
+    min_area_ha = float(cfg.parcels.min_area_ha)
+    max_elong = float(cfg.parcels.max_elongation)
+
+    valid = parcels.geometry.is_valid.to_numpy()
+    small = (parcels["area_ha"].to_numpy() < min_area_ha) & valid
+    elong_utm = _utm(parcels).geometry
+    elongated = np.array(
+        [valid[i] and not small[i] and _elongation(g) > max_elong for i, g in enumerate(elong_utm)]
+    )
+
+    keep = valid & ~small & ~elongated
+    _LOGGER.info(
+        "filter_geometry: kept %d/%d (dropped: %d small, %d elongated, %d invalid)",
+        int(keep.sum()),
+        len(parcels),
+        int(small.sum()),
+        int(elongated.sum()),
+        int((~valid).sum()),
+    )
+    return parcels.loc[keep].reset_index(drop=True)[_OUT_COLUMNS]
+
+
+def qc_report(parcels: gpd.GeoDataFrame) -> dict:
+    """Summary geometry stats for the paper's filtered-parcel table.
+
+    Run on the `filter_geometry` output for a clean report, or on its input to
+    see what would be dropped. Areas in hectares; elongation is
+    long-axis/short-axis of the minimum rotated rectangle.
+
+    Returns:
+        ``{"n_parcels": int, "n_invalid": int,
+           "area_ha": {"min", "median", "max", "total"},
+           "elongation": {"median", "max"}}``. All numeric fields are ``None``
+        when ``parcels`` is empty.
+    """
+    n = len(parcels)
+    if n == 0:
+        return {
+            "n_parcels": 0,
+            "n_invalid": 0,
+            "area_ha": {"min": None, "median": None, "max": None, "total": None},
+            "elongation": {"median": None, "max": None},
+        }
+
+    area = parcels["area_ha"].to_numpy(dtype=float)
+    elong = np.array([_elongation(g) for g in _utm(parcels).geometry])
+    return {
+        "n_parcels": n,
+        "n_invalid": int((~parcels.geometry.is_valid).sum()),
+        "area_ha": {
+            "min": float(area.min()),
+            "median": float(np.median(area)),
+            "max": float(area.max()),
+            "total": float(area.sum()),
+        },
+        "elongation": {"median": float(np.median(elong)), "max": float(elong.max())},
+    }

@@ -360,6 +360,18 @@ def erode_edges(parcels: gpd.GeoDataFrame, px: int = 1) -> gpd.GeoDataFrame: ...
 def filter_geometry(parcels: gpd.GeoDataFrame, cfg) -> gpd.GeoDataFrame: ...
     # min area, max elongation, validity, self-intersection
 def qc_report(parcels: gpd.GeoDataFrame) -> dict: ...
+    # note 2026-09-03 (T-041): operate on the raw geometry set (parcel_id,
+    # geometry EPSG:4326, area_ha), same subset segment_parcels emits -- still
+    # not C-06. erode_edges buffers inward by px * 10 m (cfg.parcels.erosion_px,
+    # ADR-0005 "1-2 px") in local UTM, recomputes area_ha, drops (+ logs)
+    # parcels eroded to empty / to a MultiPolygon. filter_geometry drops rows
+    # with area_ha < cfg.parcels.min_area_ha, minimum-rotated-rectangle
+    # elongation > cfg.parcels.max_elongation (8.0), or not is_valid (GEOS
+    # validity subsumes self-intersection); logs the kept/dropped breakdown --
+    # never silent (DoD). qc_report -> {n_parcels, n_invalid, area_ha{min,
+    # median,max,total}, elongation{median,max}}, empty-safe, for the paper's
+    # filtered-parcel table (scripts/04_build_parcels.py calls filter_geometry
+    # then qc_report).
 ```
 
 **Key decisions.** ADR-0005 (parcel = analysis unit; min 0.2 ha), ADR-0006 (masking approach).
