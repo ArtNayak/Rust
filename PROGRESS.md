@@ -189,7 +189,8 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-038 Wheat mask labels | DONE | All 8 seasons (2018-2025) labelled for the 5 invested districts, C-15-clean, 30% holdout each; source per season in `season_manifest.csv`. 2020/2022 imported from a co-worker's run. 4 districts deferred (operator, G1 fallback). Close-out 2026-09-02 — see Task log |
 | T-039 Wheat mask classifier | DONE | `fit_wheat_classifier` (confidence-weighted, fold-aware), `predict_wheat_mask`, `mask_accuracy_report` (per district-season, balanced acc). Leakage + refit-per-fold tests. 477 tests pass. Real per-fold `fold` assignment + a real accuracy run are P4-dependent (function requires the `fold` column, fails loud without it); `mask_fold_id` on parcels is T-040. Completed 2026-09-03 — see Task log |
 | T-040 Parcel segmentation | DONE | `segment_parcels` — connected-component labelling of the wheat mask (+ scipy `binary_opening` cleanup), `rasterio.features.shapes`, area filter in local UTM, ≥ `cfg.parcels.min_area_ha` (0.2). Returns raw geometry set (`parcel_id`, `geometry`, `area_ha`), not C-06. Then step 2 field-splitting: erode-and-watershed (`scipy.ndimage.watershed_ift` over the composite spectral gradient) splits fields joined by a thin neck inside one contiguous block — **OBS-028 resolved**, scipy-only. Deterministic (no RNG). 12 tests, 489 pass. Completed 2026-09-03 — see Task log |
-| T-041 Geometry QC | DONE | `geometry_qc.py` — `erode_edges` (inward buffer `px * 10 m` in UTM, ADR-0005 1–2 px; drops + logs parcels eroded away), `filter_geometry` (area / min-rotated-rectangle elongation / GEOS validity; logs kept-vs-dropped breakdown, never silent), `qc_report` (dict for the paper's filtered-parcel table). Still the raw geometry set, not C-06. `erosion_px`/`max_elongation` config knobs. 9 tests, 498 pass. Completed 2026-09-03 — see Task log. **→ GATE G2 next** (re-run T-020 vs real parcels; real run still P4-gated) |
+| T-041 Geometry QC | DONE | `geometry_qc.py` — `erode_edges` (inward buffer `px * 10 m` in UTM, ADR-0005 1–2 px; drops + logs parcels eroded away), `filter_geometry` (area / min-rotated-rectangle elongation / GEOS validity; logs kept-vs-dropped breakdown, never silent), `qc_report` (dict for the paper's filtered-parcel table). Still the raw geometry set, not C-06. `erosion_px`/`max_elongation` config knobs. 9 tests, 498 pass. Completed 2026-09-03 — see Task log. |
+| T-107 Provisional P/H subset pilot (Gate G2 fallback b) | IN_PROGRESS | Real pipeline on Ambala+Sirsa × {2023-24, 2024-25}, all artifacts provisional. Produces real evidence for G2 criteria 1,2,3,7,8,9; criterion 4 N/A-for-subset (flat terrain); provisional LODO 2-fold for 7/8. New `scripts/03_preprocess.py` + `04_build_parcels.py`. Started 2026-09-03 — see Task log / plan. |
 
 ### P3 — Feature store, phenology, references
 | Task | Status | Notes |
@@ -2452,6 +2453,64 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 - **Verification:** Universal checklist — DoD item by item: (1) **erosion reduces area monotonically** ✅ `test_erode_edges_reduces_area_monotonically` (`area(px=0) > area(px=1) > area(px=2)`, and `px=1 ≈ 0.64 ha` for a 1 ha block); **falsifiability** ✅ neutering `erode_edges` to a passthrough fails this test + `test_erode_edges_drops_parcel_eroded_to_nothing` (verified by a temp mutation, reverted). (2) **filtered parcel count reported, not silently dropped** ✅ `test_filter_geometry_reports_dropped_count` (INFO line carries `kept 1/3 (dropped: 1 small, 1 elongated, …)`) + `qc_report` `n_parcels`/`n_invalid`. (3) **all output geometries valid** ✅ `test_filter_geometry_drops_invalid` asserts `out.geometry.is_valid.all()` after a bow-tie input. Plus: area recompute + CRS (`test_erode_edges_recomputes_area_and_keeps_crs`), below-min-area drop, elongated drop, `qc_report` structure + empty. Full suite **498 pass** (489 + 9). `ruff check .` / `ruff format --check` clean. `mypy src/pact` clean (58 files, +1). `geometry_qc.py` has a declared home (`01-ARCHITECTURE.md:201`). No TODO, no commented-out code, no unseeded randomness; new constants (`erosion_px`, `max_elongation`) in config with source comments, `_S2_PIXEL_M` sourced. Docstrings state CRS (EPSG:4326 out, UTM for metric work) and units (ha, m, px). Leakage checklist (P2): `geometry_qc` computes no fold-dependent statistic — pure geometry on fold-agnostic raw parcels; no neighbourhood, threshold fit, or curve fit. Scientific-integrity checklist: N/A (P2, pre-benchmark).
 
 **Status of T-041 overall:** DONE. Next: **GATE G2** — re-run T-020 bag construction against the real parcel set (`04-TASKS.md`); the M07 parcel pipeline (`segment_parcels` → `erode_edges` → `filter_geometry`) is now complete, but a *real* run still needs P4 folds + a real composite (same P4 dependency `predict_wheat_mask` carries).
+
+---
+
+### T-107 — Provisional Punjab/Haryana subset pilot (Gate G2 fallback b) · M03–M07
+
+**Status:** IN_PROGRESS · **Started:** 2026-09-03 · deps: T-041, T-106 (both DONE)
+
+**Origin.** Gate G2 evaluated FAIL 2026-09-03 (7/10 criteria at zero real-data evidence — P2 code complete, no P2 data products). Operator chose `03-PHASES.md` §"Fallback if G2 fails" path **(b)**: real pipeline on a provisional district subset, everything marked provisional, re-evaluate G2 against the subset before scaling.
+
+**Operator-fixed scope (2026-09-03):**
+- **Districts:** Ambala + Sirsa only (the two Punjab/Haryana districts in `configs/region/primary.yaml`; both fully wheat-mask-labelled by T-038, all 8 seasons). Explicitly *not* a Karnataka-inclusive or mixed set — prove the pipeline on the cleanest (flat, wheat-dominant, dense-coverage) case first.
+- **Seasons:** 2023-24 and 2024-25 (operator pick — most recent, best Sentinel-2 2A+2B coverage). **S1 caveat (answered for the operator):** these are *not* the best Sentinel-1 seasons — S1B failed 2021-12-23 (OBS-012's cited date) and S1C only reached end-of-commissioning 2025-05-01, so both pilot seasons fall in the **single-satellite S1A regime** (~12-day repeat over India, vs ~6-day under the 2018–2021 S1A+S1B dual regime). `constellation_regime()` will correctly label them `S1A_only`; the revisit report will show the wider spacing. This is representative of ~4 of the study's 8 seasons, so acceptable for a pilot; the dual-S1 regime is left for a later season if criterion 2 needs to *demonstrate* regime contrast. Recorded as **decision, not defect**.
+- **Criterion 4 (layover/shadow, hills subset):** P/H is flat alluvial plain, no hills terrain, no foothill district in `primary.yaml`. Run `terrain.layover_shadow_mask` on the P/H DEM to prove the path executes (expect ≈0 layover/shadow pixels — the correct answer for flat terrain); record criterion 4 as **N/A-for-subset, deferred to a hills district at scale-up**, not PASS/FAIL for the pilot.
+- **Provisional split (criteria 7 & 8, P4-gated):** **LODO 2-fold** — fold 0: train on Sirsa labels → predict/score Ambala; fold 1: train on Ambala → predict/score Sirsa. Assigned as a plain integer `fold` column on the label GeoDataFrame (what `fit_wheat_classifier` already requires, T-039). **No `pact.splits` (M12) import** — M07 stays fold-agnostic-by-construction (`01-ARCHITECTURE.md` §4); the fold column is *data*, not a module dependency. Explicitly provisional, superseded by real P4 splits (T-053/T-054).
+
+**Files to create:**
+- `scripts/03_preprocess.py` — thin CLI (declared `01-ARCHITECTURE.md` §4, "no logic"). Glue: `load_config` → per (district, season): `search_s1`/`search_s2` over the district polygon + season window → `build_inventory` (+ tag `district`/`season` columns) → concat → write `data/interim/inventory/pilot_inventory.parquet` → `revisit_report` → write `data/interim/inventory/pilot_revisit_report.json` → `acquire_dem` over the union AOI → `download_scenes` → SAR `process_batch` → optical `process_batch` → `seasonal_composite` per district-season → `data/interim/composites/{district}_{season}.tif`.
+- `scripts/04_build_parcels.py` — thin CLI. Glue: load composites + C-15 labels → assign provisional LODO `fold` column → per fold: `fit_wheat_classifier` (train fold) → `predict_wheat_mask` → `mask_accuracy_report` (holdout = the 30% T-038 held out, filtered to the predicted district) → write `data/processed/parcels/pilot_mask_accuracy.json` → rasterize predicted mask → `segment_parcels` → `erode_edges` → `filter_geometry` → `qc_report` → write `data/processed/parcels/pilot_parcels.parquet` + `pilot_qc_report.json` (raw geometry set, still not full C-06). Then re-run T-020 `build_bags` against `pilot_parcels.parquet` → `data/processed/parcels/pilot_bags.parquet` + `label_budget_report`.
+
+**Files to modify:**
+- `configs/region/` — add `pilot_ph.yaml` (name: pilot_ph; districts: [Ambala, Sirsa]; seasons: [2023-24, 2024-25]). Keeps `primary.yaml` untouched.
+- `configs/config.yaml` — only if a season-window table isn't already resolvable (check `cfg` for existing Rabi-season window keys first — `groundtruth.negatives._season_start` has the convention; reuse, don't duplicate — R2).
+- `PROGRESS.md` — this entry; a dated "**G2 re-evaluation (provisional subset)**" section under Gate status with every number; status-table T-107 row; Gate status table G2 row updated.
+- `docs/02-MODULES.md` — dated notes on M03/M07 only if the pilot forces a real behaviour clarification (e.g. district-tagging the inventory).
+
+**Interfaces (all already exist — this task calls, does not build):**
+`search_s1/s2(aoi, start, end, cfg)`, `build_inventory(scenes)`, `revisit_report(inv)`, `acquire_dem(aoi, dest, cfg)`, `download_scenes(inv, dest, cfg)`, `preprocess_sar.chain.process_batch(inv, cfg)`, `preprocess_optical.chain.process_batch(inv, cfg)`, `seasonal_composite(scenes, cfg)`, `fit_wheat_classifier(composite, labels, cfg)`, `predict_wheat_mask(clf, composite)`, `mask_accuracy_report(clf, composite, holdout)`, `segment_parcels(...)`, `erode_edges`, `filter_geometry`, `qc_report`, `groundtruth.negatives.build_bags(...)` + `label_budget_report(...)`.
+
+**Per-criterion artifact map (all marked provisional):**
+| G2 criterion | Artifact this task produces | Path |
+|---|---|---|
+| 1 scene inventory + gaps | `pilot_inventory.parquet` + coverage-gap note in the re-eval section | `data/interim/inventory/` |
+| 2 revisit report + regime per season | `pilot_revisit_report.json` (regime = `S1A_only` both seasons; gaps quantified) | `data/interim/inventory/` |
+| 3 SAR chain deterministic + γ⁰ plausible | ≥1 real S1 scene through `process_batch`; γ⁰ min/median/max reported; determinism re-confirmed by a second run hash | `data/interim/sar/` + re-eval section |
+| 4 layover/shadow (hills) | flat-terrain mask run (≈0 px) as path-executes evidence; recorded **N/A-for-subset** | `data/interim/sar/` |
+| 7 wheat mask accuracy per district-season | `pilot_mask_accuracy.json` — balanced-acc table, 4 district-seasons, provisional LODO folds | `data/processed/parcels/` |
+| 8 parcel set + QC report + count | `pilot_parcels.parquet` + `pilot_qc_report.json` + filtered count | `data/processed/parcels/` |
+| 9 quarantine review | walk every `data/quarantine/*` entry the batch runs produce; table of reason_code → explanation in the re-eval section | re-eval section |
+| (G2 task-doc note) T-020 bags on real parcels | `pilot_bags.parquet` + `label_budget_report` numbers | `data/processed/parcels/` |
+
+**Risks / what could break:**
+- **Download volume vs disk.** ~40–55 GB estimated (S1 GRD ~1 GB/scene, S2 L2A ~0.7–1 GB/tile, ~1 season of each per district-season × 4). 89 GB free. Mitigation: download S1 for criterion 3 to 1–2 scenes only (deterministic-chain proof needs no timeseries); S2 needs the full season for a valid median composite — that's the real cost. Delete raw scenes after `process_batch` writes interim products if disk gets tight. If a season blows the budget, drop to 1 season and record it.
+- **Compute time / session span.** Terrain flattening + geocoding over full scenes is minutes/scene; the whole pilot is hours→days of wall-clock. Downloads + batches run in background (`run_in_background`), checkpointed; this task will span multiple sessions.
+- **`ProcessPoolExecutor` untested on Windows spawn** (T-030 note). Mitigation: run `process_batch` single-process (`cfg` max_workers=1) for the pilot.
+- **District polygon source.** Need Ambala/Sirsa geometries — from T-014's commit-pinned geoBoundaries layer (`pact.groundtruth.boundaries`). OBS-023 (bbox-vs-polygon clip): use the real polygon, not its bbox, for the STAC AOI and DEM.
+- **C-15 label store path / schema** for Ambala/Sirsa points + the 30% holdout flag — confirm before wiring (T-038 close-out + C-15 migration, `season_manifest.csv`).
+- **ERA5 not in this task.** Criteria 5 & 6 (optical indices, meteo) already PASS on unit evidence; the pilot does not need a real ERA5 run to move G2 (GDD/conducive were live-verified in T-035 follow-up). Skip meteo for the pilot unless the re-eval shows criterion 6 actually needs a real district run.
+- **`mask_accuracy_report` groups by `label`,`district`,`season`** on the holdout frame — the holdout GeoDataFrame must carry all three. Verify C-15 has `season`/`district` per point.
+- **Provisional folds are not a real spatial-block split.** LODO across 2 districts is a coarse stand-in; the numbers are directional, not the protocol's. Every reported accuracy number carries a "provisional — LODO 2-fold, not P4" label.
+
+**Defaults assumed (R9 — no BLOCKING open question):**
+- Season windows: reuse the existing Rabi convention (`_season_start` + a fixed length) rather than a new config table, if resolvable; else add explicit `region/pilot_ph.yaml` windows with a source comment.
+- `process_batch` single-process for the pilot (`# ponytail:` — parallel once the Windows spawn path is tested, T-030 follow-up).
+- SAR downloaded to 2 scenes/district-season for criterion 3; full S2 season for the composite.
+
+**Out of scope:** meteo real run (criteria 5/6 already PASS); full 8-season / 9-district coverage; real P4 fold-based reruns (T-053/T-054); full C-06 enrichment (`state`/`wheat_prob`/`mask_fold_id`/elevation/slope/anchor — M09 + downstream); the decision to scale to remaining districts (recorded at re-eval, decided by operator).
+
+**Execution order:** (1) `pilot_ph.yaml` + confirm label store + district polygons. (2) Inventory + revisit report → criteria 1, 2 (no downloads). (3) DEM + layover/shadow → criterion 4. (4) S1 pilot scenes + SAR chain → criterion 3. (5) S2 season + optical + composites. (6) Provisional folds + mask classifier + accuracy → criterion 7. (7) Segment + QC → criterion 8. (8) Quarantine review → criterion 9. (9) T-020 bags. (10) G2 re-evaluation section + commit + tag.
 
 ---
 
