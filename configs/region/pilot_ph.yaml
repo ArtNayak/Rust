@@ -37,3 +37,17 @@ season_window:
   # groundtruth.negatives._season_start (~Nov 1) and the T-038 composites.
   start_month_day: "11-01"
   end_month_day: "04-30"   # of the following calendar year
+
+# Pilot decimation. The full STAC inventory for this subset is ~618 scenes
+# (~500 GB) -- not a pilot, and it won't fit 89 GB free disk. T-038's own
+# wheat-mask composites were built from ~4 hand-picked low-cloud scenes per
+# district-season (season_manifest.csv: "composite built from 3 of 4
+# scenes"), so a seasonal median needs only a handful of clear passes, not
+# the whole revisit stack. 03_preprocess.py keeps, per district-season:
+#   - the N lowest-cloud_cover_pct optical scenes
+#   - N evenly-spaced SAR scenes (for the deterministic-chain + gamma0
+#     check -- criterion 3 needs 1-2, this leaves margin)
+# ponytail: re-tune / drop the cap for the full multi-district run once
+# disk + a real per-fold split exist (T-053/T-054).
+max_optical_per_season: 8
+max_sar_per_season: 4

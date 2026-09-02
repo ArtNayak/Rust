@@ -1,0 +1,249 @@
+"""M03–M05 acquisition + preprocessing runner (thin CLI — 01-ARCHITECTURE.md §6).
+
+Drives the existing module entry points in order for a region config:
+`search_s1/s2` → `build_inventory` → `acquire_dem` → `download_scenes` →
+`preprocess_sar.chain.process_batch` → `preprocess_optical.chain.process_batch`
+→ `seasonal_composite` (one per district-season).
+
+Filed under T-107 (Gate G2 fallback b — provisional Punjab/Haryana subset
+pilot). Every artifact it produces is provisional (see `PROGRESS.md` T-107).
+
+Resumable: each stage reads/writes `data/interim/inventory/<region>_inventory.parquet`
+and the module runners skip rows already marked done. Run one stage at a time
+(`--stage download`) or all (`--stage all`, default).
+
+Usage:
+    uv run python scripts/03_preprocess.py --region pilot_ph --stage all
+    uv run python scripts/03_preprocess.py --region pilot_ph --stage inventory
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import shutil
+from datetime import date
+from pathlib import Path
+
+import geopandas as gpd
+import pandas as pd
+from shapely.geometry import mapping
+
+from pact.acquisition.download import download_scenes
+from pact.acquisition.inventory import build_inventory
+from pact.acquisition.revisit import revisit_report, revisit_statistics
+from pact.acquisition.stac import search_s1, search_s2
+from pact.core.config import load_config
+from pact.core.logging import get_logger
+from pact.core.paths import get_paths
+from pact.preprocess_optical.chain import process_batch as optical_process_batch
+from pact.preprocess_optical.composites import seasonal_composite
+from pact.preprocess_sar.chain import process_batch as sar_process_batch
+from pact.preprocess_sar.dem import acquire_dem
+
+_LOGGER = get_logger(__name__)
+_STAGES = ("inventory", "dem", "download", "sar", "optical", "composite")
+
+
+def _district_polygons(cfg) -> gpd.GeoDataFrame:
+    """The region config's districts, as EPSG:4326 polygons from geoBoundaries."""
+    path = get_paths(cfg).raw / "groundtruth" / "boundaries" / "district.geojson"
+    gdf = gpd.read_file(path).to_crs("EPSG:4326")
+    wanted = list(cfg.region.districts)
+    hit = gdf[gdf["shapeName"].isin(wanted)][["shapeName", "geometry"]]
+    missing = sorted(set(wanted) - set(hit["shapeName"]))
+    if missing:
+        raise SystemExit(f"district.geojson has no polygon for {missing}")
+    return hit.rename(columns={"shapeName": "district"}).reset_index(drop=True)
+
+
+def _season_window(cfg, season: int) -> tuple[date, date]:
+    """Rabi `season` S2/S1 window from the region config's explicit month-days."""
+    sm, sd = (int(x) for x in str(cfg.region.season_window.start_month_day).split("-"))
+    em, ed = (int(x) for x in str(cfg.region.season_window.end_month_day).split("-"))
+    return date(season, sm, sd), date(season + 1, em, ed)
+
+
+def _decimate(inv: pd.DataFrame, cfg) -> pd.DataFrame:
+    """Cap scenes per (district, season, sensor) — pilot disk budget (see pilot_ph.yaml)."""
+    n_opt = int(cfg.region.max_optical_per_season)
+    n_sar = int(cfg.region.max_sar_per_season)
+    keep: list[pd.DataFrame] = []
+    for (_, _, sensor), grp in inv.groupby(["district", "season", "sensor"], sort=False):
+        if sensor == "optical":
+            keep.append(grp.sort_values("cloud_cover_pct", na_position="last").head(n_opt))
+        else:  # SAR: evenly spaced across the season by acquisition_time
+            grp = grp.sort_values("acquisition_time")
+            step = max(1, len(grp) // n_sar)
+            keep.append(grp.iloc[::step].head(n_sar))
+    return pd.concat(keep, ignore_index=True)
+
+
+def _inv_path(cfg) -> Path:
+    return get_paths(cfg).interim / "inventory" / f"{cfg.region.name}_inventory.parquet"
+
+
+def _write_inv(inv: pd.DataFrame, path: Path) -> None:
+    """Persist C-04 as GeoParquet — `footprint` (Polygon, EPSG:4326) is geometry."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    gpd.GeoDataFrame(inv, geometry="footprint", crs="EPSG:4326").to_parquet(path)
+
+
+def _read_inv(path: Path) -> gpd.GeoDataFrame:
+    return gpd.read_parquet(path)
+
+
+# ponytail: the district×season search loop below is the one bit of real glue
+# here. If the pilot graduates to the full multi-district run, it should move to
+# an `acquisition` module function with a 02-MODULES.md entry — not stay a script.
+def stage_inventory(cfg) -> None:
+    districts = _district_polygons(cfg)
+    frames: list[pd.DataFrame] = []
+    for _, drow in districts.iterrows():
+        for season in cfg.region.seasons:
+            start, end = _season_window(cfg, int(season))
+            aoi = drow.geometry
+            scenes = [*search_s1(aoi, start, end, cfg), *search_s2(aoi, start, end, cfg)]
+            inv = build_inventory(scenes)
+            inv["district"] = drow["district"]
+            inv["season"] = int(season)
+            frames.append(inv)
+            _LOGGER.info(
+                "inventory: %s %s-%s -> %d scene(s)",
+                drow["district"],
+                season,
+                int(season) + 1,
+                len(inv),
+            )
+    full = pd.concat(frames, ignore_index=True)
+    # A scene straddling both districts appears twice; keep the first tag (C-04
+    # PK is scene_id). Recorded as a known simplification in the re-eval.
+    full = full.drop_duplicates(subset="scene_id", keep="first").reset_index(drop=True)
+
+    out = _inv_path(cfg)
+    # The revisit report (criterion 2) is computed on the FULL inventory — real
+    # gap statistics — while only the decimated set is downloaded (disk budget).
+    _write_inv(full, out.with_name(f"{cfg.region.name}_inventory_full.parquet"))
+    report = revisit_report(full)
+    by_ds = revisit_statistics(full, ["district", "season"])
+    report["by_district_season"] = by_ds.to_dict("records")
+    report["n_scenes_full"] = len(full)
+    report["provisional"] = True
+    report_path = out.with_name(f"{cfg.region.name}_revisit_report.json")
+    report_path.write_text(json.dumps(report, indent=2, default=str))
+
+    inv = _decimate(full, cfg)
+    _write_inv(inv, out)
+    _LOGGER.info(
+        "inventory: %d scene(s) full -> revisit report; %d kept after decimation -> %s",
+        len(full),
+        len(inv),
+        out,
+    )
+
+
+def stage_dem(cfg) -> None:
+    districts = _district_polygons(cfg)
+    aoi = districts.geometry.union_all()
+    dest = get_paths(cfg).interim / "dem.tif"
+    res = acquire_dem(aoi, dest, cfg)
+    meta = {
+        "path": str(res.path),
+        "n_void_pixels": res.n_void_pixels,
+        "n_filled_pixels": res.n_filled_pixels,
+        "quarantined_tiles": res.quarantined_tiles,
+        "aoi_geojson": mapping(aoi),
+        "provisional": True,
+    }
+    meta_path = dest.with_name(f"{cfg.region.name}_dem.json")
+    meta_path.write_text(json.dumps(meta, indent=2, default=str))
+    _LOGGER.info("dem: %s (%d void, %d filled)", res.path, res.n_void_pixels, res.n_filled_pixels)
+
+
+def stage_download(cfg) -> None:
+    inv = _read_inv(_inv_path(cfg))
+    inv = download_scenes(inv, get_paths(cfg).raw, cfg)
+    _write_inv(inv, _inv_path(cfg))
+    _LOGGER.info("download: %s", inv["download_status"].value_counts().to_dict())
+
+
+def _drop_raw(cfg, sensor: str, inv: pd.DataFrame, done_col: str) -> None:
+    """Delete raw .zip for rows already preprocessed — keeps peak disk bounded."""
+    raw_dir = get_paths(cfg).raw / sensor
+    freed = 0
+    for sid in inv.loc[inv[done_col] == "done", "scene_id"]:
+        zf = raw_dir / f"{sid}.zip"
+        if zf.exists():
+            freed += zf.stat().st_size
+            zf.unlink()
+    if freed:
+        _LOGGER.info("cleanup: freed %.1f GB of raw %s", freed / 1e9, sensor)
+
+
+def stage_sar(cfg_sar) -> None:
+    inv = _read_inv(_inv_path(cfg_sar))
+    inv = sar_process_batch(inv, cfg_sar)
+    _write_inv(inv, _inv_path(cfg_sar))
+    _drop_raw(cfg_sar, "sar", inv, "sar_status")
+    _LOGGER.info("sar: %s", inv.loc[inv["sensor"] == "sar", "sar_status"].value_counts().to_dict())
+
+
+def stage_optical(cfg_opt) -> None:
+    inv = _read_inv(_inv_path(cfg_opt))
+    inv = optical_process_batch(inv, cfg_opt)
+    _write_inv(inv, _inv_path(cfg_opt))
+    _drop_raw(cfg_opt, "optical", inv, "opt_status")
+    _LOGGER.info(
+        "optical: %s", inv.loc[inv["sensor"] == "optical", "opt_status"].value_counts().to_dict()
+    )
+
+
+def stage_composite(cfg) -> None:
+    inv = _read_inv(_inv_path(cfg))
+    done = inv[(inv["sensor"] == "optical") & (inv["opt_status"] == "done")]
+    out_dir = get_paths(cfg).interim / "composites"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for (district, season), grp in done.groupby(["district", "season"]):
+        scenes = [Path(p) for p in grp["opt_output_path"]]
+        comp = seasonal_composite(scenes, cfg)
+        target = out_dir / f"{district}_{season}.tif"
+        shutil.copyfile(comp, target)
+        _LOGGER.info("composite: %s/%s <- %d scene(s) -> %s", district, season, len(scenes), target)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--region", default="pilot_ph")
+    ap.add_argument("--stage", choices=(*_STAGES, "all"), default="all")
+    args = ap.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+    base = [f"region={args.region}"]
+    cfg = load_config(overrides=base)
+    # SAR and optical process_batch each read their own `cfg.features` group;
+    # n_workers=1 forces the sequential path (the ProcessPoolExecutor path is
+    # untested under Windows spawn — T-030 note).
+    cfg_sar = load_config(overrides=[*base, "features=sar", "features.n_workers=1"])
+    cfg_opt = load_config(overrides=[*base, "features=optical", "features.n_workers=1"])
+
+    todo = _STAGES if args.stage == "all" else (args.stage,)
+    for stage in todo:
+        _LOGGER.info("=== stage: %s ===", stage)
+        if stage == "inventory":
+            stage_inventory(cfg)
+        elif stage == "dem":
+            stage_dem(cfg)
+        elif stage == "download":
+            stage_download(cfg)
+        elif stage == "sar":
+            stage_sar(cfg_sar)
+        elif stage == "optical":
+            stage_optical(cfg_opt)
+        elif stage == "composite":
+            stage_composite(cfg)
+
+
+if __name__ == "__main__":
+    main()
