@@ -345,14 +345,15 @@ def segment_parcels(mask: Array, composite: Path, cfg) -> gpd.GeoDataFrame: ...
     # elevation/slope, sowing/anchor cols and state/district/season are added
     # downstream (T-041 + scripts/04_build_parcels.py + M09); C-06 is the
     # enriched post-QC artifact.
-    # note 2026-09-03 (T-040): method is connected-component labelling of the
-    # `mask == 1` pixels (+ one scipy binary_opening cleanup pass), not spectral
-    # superpixel/region-growing. ADR-0005's "segmentation of the wheat mask"
-    # into "contiguous ... polygon[s]" IS connected components; splitting a
-    # contiguous wheat block into individual fields by spectral similarity needs
-    # scikit-image (a new dep) and is not in the T-040 DoD -- filed as an
-    # Observed issue. `composite` is opened only for CRS + transform + a shape
-    # check; band values are not read. `cfg.seed` unused (no stochastic step).
+    # note 2026-09-03 (T-040): method is (1) connected-component labelling of the
+    # `mask == 1` pixels (+ one scipy binary_opening cleanup pass), then (2)
+    # field-splitting within each contiguous block -- erode by
+    # cfg.parcels.split_erosion_px, and where erosion breaks a component its
+    # pieces seed a scipy.ndimage.watershed_ift over the composite spectral-
+    # gradient magnitude so the cut follows the real reflectance boundary. A
+    # component erosion doesn't break is kept whole (no boundary signal -> no
+    # invented cut). split_erosion_px=0 disables (2). scipy-only, no new dep
+    # (OBS-028 resolved). `cfg.seed` unused (no stochastic step).
 
 # geometry_qc.py
 def erode_edges(parcels: gpd.GeoDataFrame, px: int = 1) -> gpd.GeoDataFrame: ...

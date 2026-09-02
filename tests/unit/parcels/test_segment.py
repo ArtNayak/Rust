@@ -19,12 +19,31 @@ from pact.preprocess_optical import chain
 # so the 0.2 ha (= 20 px) minimum is easy to reason about.
 _CRS = "EPSG:32643"
 _TRANSFORM = from_origin(west=500_000.0, north=2_200_000.0, xsize=10.0, ysize=10.0)
-_CFG = OmegaConf.create({"seed": 42, "parcels": {"min_area_ha": 0.2, "opening_iterations": 1}})
 
 
-def _write_composite(path: Path, ny: int = 40, nx: int = 40) -> None:
-    ndvi = xr.DataArray(np.zeros((ny, nx), dtype=np.float32), dims=("y", "x"))
-    chain._write_interim_geotiff(path, {"ndvi": ndvi}, _CRS, _TRANSFORM)
+def _cfg(*, opening: int = 1, split: int = 2) -> OmegaConf:
+    return OmegaConf.create(
+        {
+            "seed": 42,
+            "parcels": {
+                "min_area_ha": 0.2,
+                "opening_iterations": opening,
+                "split_erosion_px": split,
+            },
+        }
+    )
+
+
+_CFG = _cfg()
+
+
+def _write_composite(
+    path: Path, ndvi: np.ndarray | None = None, ny: int = 40, nx: int = 40
+) -> None:
+    if ndvi is None:
+        ndvi = np.zeros((ny, nx), dtype=np.float32)
+    da = xr.DataArray(ndvi.astype(np.float32), dims=("y", "x"))
+    chain._write_interim_geotiff(path, {"ndvi": da}, _CRS, _TRANSFORM)
 
 
 def _mask(ny: int = 40, nx: int = 40) -> np.ndarray:
@@ -110,12 +129,55 @@ def test_segment_parcels_area_ha_is_hectares(tmp_path: Path) -> None:
     mask = _mask()
     mask[4:16, 4:16] = 1  # 12x12 = 144 px * 100 m2 = 14_400 m2 = 1.44 ha
 
-    # opening_iterations=0 -> isolate the m2 -> ha conversion from morphology.
-    cfg = OmegaConf.create({"seed": 42, "parcels": {"min_area_ha": 0.2, "opening_iterations": 0}})
-    parcels = segment_parcels(mask, composite, cfg)
+    # opening/split off -> isolate the m2 -> ha conversion from morphology.
+    parcels = segment_parcels(mask, composite, _cfg(opening=0, split=0))
 
     assert len(parcels) == 1
     assert parcels["area_ha"].iloc[0] == pytest.approx(1.44, rel=1e-3)
+
+
+def _joined_fields() -> tuple[np.ndarray, np.ndarray]:
+    """Two wheat blocks bridged by a 4px neck (survives opening, severed by the
+    2px split-erosion); NDVI differs across blocks."""
+    mask = _mask()
+    mask[4:16, 4:16] = 1  # left field
+    mask[4:16, 22:34] = 1  # right field
+    mask[8:12, 16:22] = 1  # neck -- one contiguous component
+    ndvi = np.zeros((40, 40), dtype=np.float32)
+    ndvi[mask == 1] = 0.35
+    ndvi[4:16, 22:34] = 0.75  # a real reflectance boundary between the two
+    return mask, ndvi
+
+
+def test_segment_parcels_splits_fields_joined_by_a_neck(tmp_path: Path) -> None:
+    composite = tmp_path / "c.tif"
+    mask, ndvi = _joined_fields()
+    _write_composite(composite, ndvi)
+
+    parcels = segment_parcels(mask, composite, _CFG)
+
+    assert len(parcels) == 2  # the gradient watershed cut the contiguous block
+
+
+def test_segment_parcels_no_split_when_disabled(tmp_path: Path) -> None:
+    # falsifiable pair: split_erosion_px=0 -> the same block stays a single parcel.
+    composite = tmp_path / "c.tif"
+    mask, ndvi = _joined_fields()
+    _write_composite(composite, ndvi)
+    assert len(segment_parcels(mask, composite, _cfg(split=0))) == 1
+
+
+def test_segment_parcels_does_not_oversegment_uniform_block(tmp_path: Path) -> None:
+    composite = tmp_path / "c.tif"
+    ndvi = np.zeros((40, 40), dtype=np.float32)
+    ndvi[6:30, 6:30] = 0.6  # one solid block, no internal boundary
+    _write_composite(composite, ndvi)
+    mask = _mask()
+    mask[6:30, 6:30] = 1
+
+    parcels = segment_parcels(mask, composite, _CFG)
+
+    assert len(parcels) == 1  # erosion keeps it one piece -> watershed not triggered
 
 
 def test_segment_parcels_raises_on_shape_mismatch(tmp_path: Path) -> None:
