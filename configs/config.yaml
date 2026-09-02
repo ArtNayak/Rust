@@ -29,3 +29,13 @@ cropmask:
   # crop-mask choice and takes sample_weight natively.
   n_estimators: 300
   max_depth: null
+
+# M07 parcel segmentation (T-040, ADR-0005). Root block while it is two keys.
+# ponytail: graduate to configs/parcels/default.yaml if M07 config grows.
+parcels:
+  # Minimum parcel area. ADR-0005: 0.2 ha ~= 20 Sentinel-2 pixels at 10 m,
+  # the floor below which per-parcel statistics are speckle-unstable (ADR-0004).
+  min_area_ha: 0.2
+  # scipy.ndimage.binary_opening passes on the wheat mask before labelling --
+  # breaks single-pixel bridges between fields and drops isolated speckle.
+  opening_iterations: 1

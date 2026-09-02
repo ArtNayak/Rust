@@ -340,7 +340,19 @@ def mask_accuracy_report(clf, composite, holdout) -> dict: ...   # pipeline metr
 
 # segment.py
 def segment_parcels(mask: Array, composite: Path, cfg) -> gpd.GeoDataFrame: ...
-    # superpixel/region-growing on a multi-date composite, min area 0.2 ha
+    # min area 0.2 ha. Returns the RAW geometry set only: parcel_id, geometry
+    # (EPSG:4326), area_ha. Not contract C-06 -- wheat_prob, mask_fold_id,
+    # elevation/slope, sowing/anchor cols and state/district/season are added
+    # downstream (T-041 + scripts/04_build_parcels.py + M09); C-06 is the
+    # enriched post-QC artifact.
+    # note 2026-09-03 (T-040): method is connected-component labelling of the
+    # `mask == 1` pixels (+ one scipy binary_opening cleanup pass), not spectral
+    # superpixel/region-growing. ADR-0005's "segmentation of the wheat mask"
+    # into "contiguous ... polygon[s]" IS connected components; splitting a
+    # contiguous wheat block into individual fields by spectral similarity needs
+    # scikit-image (a new dep) and is not in the T-040 DoD -- filed as an
+    # Observed issue. `composite` is opened only for CRS + transform + a shape
+    # check; band values are not read. `cfg.seed` unused (no stochastic step).
 
 # geometry_qc.py
 def erode_edges(parcels: gpd.GeoDataFrame, px: int = 1) -> gpd.GeoDataFrame: ...
