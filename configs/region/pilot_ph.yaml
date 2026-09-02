@@ -1,0 +1,39 @@
+# T-107 — provisional Punjab/Haryana subset pilot (Gate G2 fallback b,
+# 03-PHASES.md §"Fallback if G2 fails", operator-chosen 2026-09-03).
+#
+# NOT a replacement for primary.yaml. This is the "cleanest case first"
+# subset the pilot runs the real acquisition->preprocessing->parcel
+# pipeline against, so real (provisional-marked) numbers exist for the
+# seven G2 criteria that failed on zero evidence. Every artifact produced
+# under this config is provisional and is superseded by the full
+# fold-based reruns once real P4 splits exist (T-053/T-054).
+#
+# Districts: the two Punjab/Haryana districts in primary.yaml. Both are
+# fully wheat-mask-labelled by T-038 for all 8 seasons (Haryana
+# wheat-dominant-default review). Flat alluvial plain -> G2 criterion 4
+# (layover/shadow, hills subset) is N/A for this subset and deferred to a
+# hills district at scale-up (the flat-terrain mask is still run as
+# proof the code path executes).
+#
+# Seasons: Rabi 2023-24 and 2024-25 (C-01 start-year convention: 2023,
+# 2024). S2 window per season is Nov 1 (start year) .. Apr 30 (next
+# year) -- the same window season_manifest.csv records for the wheat-mask
+# composites. Chosen for best Sentinel-2 2A+2B coverage; both fall in the
+# single-satellite Sentinel-1 regime (S1B failed 2021-12-23, S1C
+# commissioning ended 2025-05-01 -- OBS-012's cited dates), so
+# constellation_regime() labels them S1A-only (~12-day repeat) and the
+# revisit report will show the wider spacing. Representative of ~4 of the
+# study's 8 seasons; acceptable for a pilot.
+name: pilot_ph
+provisional: true
+districts:
+  - Ambala   # Haryana; primary.yaml rank 20
+  - Sirsa    # Haryana; primary.yaml rank 117
+seasons:
+  - 2023     # Rabi 2023-24, S2 window 2023-11-01 .. 2024-04-30
+  - 2024     # Rabi 2024-25, S2 window 2024-11-01 .. 2025-04-30
+season_window:
+  # Explicit so the pilot scripts do not re-derive it; matches
+  # groundtruth.negatives._season_start (~Nov 1) and the T-038 composites.
+  start_month_day: "11-01"
+  end_month_day: "04-30"   # of the following calendar year
