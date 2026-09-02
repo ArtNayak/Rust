@@ -325,6 +325,43 @@ def test_download_scenes_no_data_asset_quarantines(
     assert result.iloc[0]["quarantine_reason"] == "no_data_asset"
 
 
+def test_download_scenes_remints_token_and_retries_on_401(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 401 mid-batch = expired CDSE token → re-mint and retry, not quarantine."""
+    tokens = iter(["token-1", "token-2"])
+    n_mint = 0
+
+    def _next_token(u: str, p: str) -> str:
+        nonlocal n_mint
+        n_mint += 1
+        return next(tokens)
+
+    monkeypatch.setattr(download, "get_cdse_credentials", lambda: ("u@example.com", "pw"))
+    monkeypatch.setattr(download, "get_access_token", _next_token)
+    monkeypatch.setattr(download, "open_stac_client", lambda token: f"client({token})")
+
+    content = b"scene-bytes-after-refresh"
+    item = _make_item("scene-a", {"prod": pystac.Asset(href="https://cdse/scene-a.zip")})
+    monkeypatch.setattr(download, "get_item", lambda scene_id, sensor, client: item)
+
+    def _responder(headers: dict[str, str]) -> _FakeResponse:
+        # Stale token → 401; refreshed token → 200.
+        if headers["Authorization"] == "Bearer token-1":
+            return _FakeResponse(401, [])
+        return _FakeResponse(200, [content])
+
+    monkeypatch.setattr(download, "_http_session", lambda: _FakeSession(_responder))
+
+    inv = _inv([{"scene_id": "scene-a", "sensor": "sar", "download_status": "pending"}])
+    result = download.download_scenes(inv, tmp_path, _CFG)
+
+    assert result.iloc[0]["download_status"] == "done"
+    assert result.iloc[0]["quarantine_reason"] is None
+    assert n_mint == 2  # initial + one re-mint
+    assert (tmp_path / "sar" / "scene-a.zip").read_bytes() == content
+
+
 # --- _data_asset / _expected_sha256 (pure helpers) ---------------------------
 
 

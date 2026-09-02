@@ -12,6 +12,7 @@ download time, not carried in the inventory.
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,10 @@ from pact.core.exceptions import PactError
 from pact.core.logging import get_logger
 
 _CHUNK_SIZE = 1024 * 1024  # 1 MiB streaming chunks
+
+# CDSE OAuth access tokens live ~600 s. Re-mint this far in (well under 600)
+# so a token can't lapse between scenes on a long multi-GB batch.
+_TOKEN_REFRESH_S = 420.0
 
 # Multihash (https://multiformats.io/multihash/) prefix for sha2-256: one
 # byte hash-function code 0x12, one byte digest length 0x20 (32 bytes) —
@@ -124,10 +129,14 @@ def _stream_download(url: str, token: str, path: Path) -> None:
 
     with _http_session().get(url, headers=headers, stream=True, timeout=60) as response:
         if not response.ok:
+            # 401/403 = the bearer token expired mid-batch (CDSE tokens live
+            # ~600 s). Distinct reason_code so `download_scenes` can re-mint
+            # and retry rather than quarantine a scene that is actually fine.
+            auth = response.status_code in (401, 403)
             raise PactError(
                 f"Download failed: HTTP {response.status_code} for {url}",
                 stage="acquisition",
-                reason_code="download_http_error",
+                reason_code="download_auth_expired" if auth else "download_http_error",
             )
         mode = "ab" if resume_from and response.status_code == 206 else "wb"
         with path.open(mode) as f:
@@ -214,8 +223,12 @@ def download_scenes(inv: pd.DataFrame, dest: Path, cfg: DictConfig) -> pd.DataFr
         return inv
 
     username, password = get_cdse_credentials()
-    token = get_access_token(username, password)
-    client = open_stac_client(token)
+
+    def _mint() -> tuple[str, Client, float]:
+        tok = get_access_token(username, password)
+        return tok, open_stac_client(tok), time.monotonic()
+
+    token, client, minted_at = _mint()
 
     statuses = list(inv["download_status"])
     checksums = list(inv["checksum"])
@@ -224,12 +237,27 @@ def download_scenes(inv: pd.DataFrame, dest: Path, cfg: DictConfig) -> pd.DataFr
     for i, (_, row) in enumerate(inv.iterrows()):
         if row["download_status"] == "done":
             continue
+        # CDSE access tokens live ~600 s; a multi-GB batch outlasts one token
+        # many times over. Refresh with margin before it can expire mid-scene.
+        if time.monotonic() - minted_at > _TOKEN_REFRESH_S:
+            token, client, minted_at = _mint()
         scene_id, sensor = str(row["scene_id"]), str(row["sensor"])
         try:
             checksums[i] = _download_one(scene_id, sensor, dest, client, token)
             statuses[i] = "done"
             reasons[i] = None
         except PactError as exc:
+            if exc.reason_code == "download_auth_expired":
+                # Token died mid-scene despite the proactive refresh (a slow
+                # single scene). Re-mint once and retry before quarantining.
+                token, client, minted_at = _mint()
+                try:
+                    checksums[i] = _download_one(scene_id, sensor, dest, client, token)
+                    statuses[i] = "done"
+                    reasons[i] = None
+                    continue
+                except PactError as retry_exc:
+                    exc = retry_exc
             statuses[i] = "quarantined"
             reasons[i] = exc.reason_code or "download_failed"
             logger.info("download_scenes: quarantined %s (%s)", scene_id, reasons[i])
