@@ -43,7 +43,7 @@
 |---|---|---|---|---|---|
 | G0 — Skeleton | P0 | Normal | **PASS** | 2026-08-16 | See G0 evaluation below |
 | **G1 — Label budget** | P1 | **CRITICAL** | **FAIL → fallback A exhausted, B/C pending** | 2026-08-18 | See "G1 evaluation" / "G1 re-evaluation" below |
-| G2 — Analysis-ready data | P2 | Normal | PENDING | | |
+| G2 — Analysis-ready data | P2 | Normal | **FAIL** (3/10 criteria evidenced) | 2026-09-03 | See "G2 evaluation" below. P2 *code* complete (T-022–T-041, 498 tests); no P2 *data products* — no `data/` dir, no scenes downloaded, no batch run, no quarantine dir, no parcel set, no accuracy number. Criteria 5/6/10 PASS on unit evidence; 1,2,3(real),4,7,8,9 have zero real-data evidence. Fallback: real pipeline on a district subset (03-PHASES allows P3 to start on a subset); criteria 7 & 8 additionally P4-gated (need fold assignment). Do not enter P3 without operator confirmation. |
 | G3 — Anchoring validated | P3 | Normal | PENDING | | ≥80% non-fallback fits |
 | **G4 — Leakage audit** | P4 | **CRITICAL** | PENDING | | All guards fail on violating fixtures |
 | **G5 — Benchmark locked** | P5 | **CRITICAL** | PENDING | | Tag `benchmark-locked` |
@@ -103,6 +103,33 @@ Because the unrestricted (nationwide, maximal) run already returns 0, and restri
 | Matched-pool criterion | FAIL | **FAIL** |
 
 **Outcome: fallback A cannot close Gate G1's gap, and has now been executed to its full mathematical extent, not merely attempted.** Per T-105's own DoD ("this task does not get to loop fallback A indefinitely"), this triggers the second, harder fallback decision — **(B) reframe to a label-efficiency claim** or **(C) make the ablation study primary** — presented to the operator with this evidence and a recommendation (see `## Blocked`).
+
+## G2 evaluation — Analysis-ready data (2026-09-03)
+
+Per `WORKFLOW.md` "Phase transitions": full suite run, every criterion given an actual observation, outcome recorded, commit tagged `phase-2-gate`. G2 is **Normal** criticality (`03-PHASES.md` §Gate criticality) — a fail substitutes districts / uses a provisional prototype subset; it does not change the scientific claim.
+
+**Full test suite:** `python -m pytest -q` → **498 passed**, 0 failed, 0 skipped, 3 warnings (36.4 s). `ruff check .` / `ruff format --check` / `mypy src/pact` all clean (verified through T-041).
+
+**Standing context.** Every P2 task T-022–T-041 is `DONE` as *code* with unit/synthetic coverage. **No P2 data product exists**: there is no `data/` directory anywhere in the repo, no Sentinel scene has been downloaded, no batch preprocessing run has executed, `scripts/03_preprocess.py` and `scripts/04_build_parcels.py` do not exist. The real acquisition+preprocessing runs are un-started, and two criteria (7, 8) are additionally P4-gated — the wheat-mask classifier and per-parcel `mask_fold_id` both require a real `fold` assignment that does not exist until P4 splits (T-053/54). Only the 5 operator-invested districts are labelled at all (G1 fallback); 4 are deferred.
+
+- [ ] **Scene inventory complete for all target districts × seasons; coverage gaps documented** — **FAIL.** `build_inventory` (T-023) implemented, `test_inventory.py` passes on synthetic STAC items. No real inventory artifact produced; no coverage-gap document. No number.
+- [ ] **Revisit report produced; constellation regime labelled per season; gaps quantified** — **FAIL.** `revisit_report` / `build_inventory` `constellation_regime` (T-023/T-024) implemented; per-district-season path exercised only by synthetic test (OBS-013). No real report artifact, no per-season regime table, no quantified gaps.
+- [ ] **SAR chain deterministic and validated; γ⁰ in a physically plausible range** — **PARTIAL → FAIL.** Deterministic: `test_process_scene_deterministic` (preprocess_sar) **PASSES**; `test_apply_orbit_deterministic_given_identical_inputs` passes. Plausibility gate: `terrain_flatten` carries a γ⁰-range check (contract-aligned to −35…+5 dB after the T-030 follow-up amendments). **But "validated" requires a real scene** — the gate has never run on real γ⁰; no distribution, no min/max/median reported. Determinism is evidenced; validation on real data is not.
+- [ ] **Layover/shadow masks produced for the hills subset** — **FAIL.** `terrain.layover_shadow_mask` implemented and wired into `chain.py` (`geocoded["layover_shadow_mask"]`). No masks produced — no hills-subset scene has been processed.
+- [x] **Optical masking validated; every index unit-tested against hand computation** — **PASS.** All 10 indices have `*_hand_computed` tests (`ndvi, evi2, ndre1, ndre2, cire, redsi, psri, ari, ndwi, ndmi`), plus `test_index_registry_matches_functions`, out-of-range→NaN masking tests, and `test_cloud_proximity_hand_computed_distance`. SCL codes WebSearch-confirmed against ESA/CDSE (T-031). All pass.
+- [x] **Meteorological features validated; GDD and conducive-hours tested** — **PASS.** `test_daily_gdd_hand_computed`, `test_daily_gdd_custom_base_cap`, `test_daily_gdd_never_negative`, `test_accumulate_gdd_*` (incl. year-boundary + raises-on-missing-anchor); `test_conducive_hours_synthetic_diurnal_cycle`, `test_conducive_hours_requires_both_conditions`, `test_rolling_conducive_windows`, `test_cumulative_conducive_since_*`; `test_dewpoint_to_rh_reference_values`, `test_to_daily_*_hand_computed`. T-035 ingest was live-verified against real ERA5-Land (4 real bugs fixed). All pass.
+- [ ] **Wheat mask accuracy reported per district-season (this is a paper metric)** — **FAIL.** `mask_accuracy_report` (T-039) implemented; `test_mask_accuracy_report_per_district_season` passes on synthetic holdout. No real accuracy number — the run is P4-gated (needs the `fold` column; the function fails loud without it, per T-039). Paper metric: **not produced.**
+- [ ] **Parcel set produced; geometry QC report; count of filtered parcels recorded** — **FAIL.** Full pipeline coded and tested: `segment_parcels` (T-040) → `erode_edges` → `filter_geometry` → `qc_report` (T-041), 21 tests across the two tasks. No real parcel set — needs a real seasonal composite + wheat mask; `scripts/04_build_parcels.py` does not exist. No `qc_report` output, no filtered-parcel count.
+- [ ] **Quarantine directory reviewed; every reason code understood, none unexplained** — **FAIL (vacuous).** `process_batch` quarantine path is tested (`test_process_batch_quarantines_without_aborting`, both SAR and optical). No quarantine directory exists on disk because no real batch has run. "Reviewed" cannot be evidenced.
+- [x] **Mask classifier refit-per-fold path implemented and tested (not just refit-once)** — **PASS.** `test_refit_per_fold_excludes_only_that_fold`, `test_fit_wheat_classifier_excludes_held_out_fold`, `test_classifier_never_sees_held_out_fold_labels`, `test_fit_wheat_classifier_raises_without_fold_column` all pass (T-039). The per-fold path is implemented and leakage-tested; only a real fold assignment (P4) is missing to *run* it.
+
+**Tally: 3 PASS (optical indices, meteo features, refit-per-fold path), 7 FAIL.**
+
+**Outcome: FAIL.** The P2 *codebase* is analysis-ready and well-tested; the P2 *data* is not — no real Sentinel data has been acquired or preprocessed, so 7 of 10 gate criteria have no evidence to produce. This is a sequencing state, not a defect in the P2 code.
+
+**Documented fallback (`03-PHASES.md` §"Fallback if G2 fails"):** "If a district's coverage is inadequate, substitute another district with documented outbreak history… If SAR preprocessing throughput is the blocker, use GEE-preprocessed S1 for a prototype subset while the full SNAP chain continues — **and record clearly that any result from the prototype subset is provisional**." Neither sub-case is the actual blocker here: the blocker is that the real acquisition→preprocessing→parcel runs have not been executed at all, and criteria 7 & 8 need P4 fold assignments. The fallback that fits: **run the real pipeline on a district subset** (`03-PHASES.md` explicitly permits P3 to "start on a district subset"), produce the seven missing artifacts for that subset, and re-evaluate G2 — with any prototype-subset result marked provisional per the clause above.
+
+**Do not enter P3.** Per the instruction and `03-PHASES.md` (P3 entry = "G2 passed"), P3 does not start until the operator confirms the path forward (full real run vs. provisional district-subset run vs. deferring G2 artifacts behind P4 and revisiting).
 
 ## Task status
 
