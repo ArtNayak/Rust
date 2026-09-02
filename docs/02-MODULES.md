@@ -331,7 +331,12 @@ def fit_wheat_classifier(composite: Path, labels: gpd.GeoDataFrame,
     # & fold!=fold_id. `sample_weight` from C-15 `label_confidence` (T-039 /
     # OBS-022): "low" rows down-weighted by cfg.cropmask.low_confidence_label_weight.
 def predict_wheat_mask(clf: WheatClassifier, composite: Path) -> Array: ...
-def mask_accuracy_report(clf, holdout) -> dict: ...     # pipeline metric, reported in the paper
+    # int8 (h, w): 1 wheat, 0 non-wheat, -1 nodata (any NaN band) -- R7, flagged not imputed.
+    # raises PactError if composite bands != clf.feature_bands.
+def mask_accuracy_report(clf, composite, holdout) -> dict: ...   # pipeline metric, in the paper
+    # amendment 2026-09-03 (T-039): takes `composite` -- scoring at holdout Points needs the
+    # raster, same reason `fit_wheat_classifier` does. Groups by (district, season); reports
+    # balanced accuracy (headline, ADR-0020) + accuracy + tp/tn/fp/fn per group and overall.
 
 # segment.py
 def segment_parcels(mask: Array, composite: Path, cfg) -> gpd.GeoDataFrame: ...

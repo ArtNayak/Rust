@@ -17,9 +17,9 @@ weight or silently dropped — so a wrong low-confidence label corrupts the fit
 less than a wrong confident one, and the honest uncertainty in the label store
 actually reaches the model.
 
-This module currently provides only `fit_wheat_classifier` (the OBS-022 slice
-of T-039). `predict_wheat_mask` and `mask_accuracy_report` (`02-MODULES.md` M07)
-are the remaining T-039 scope.
+`predict_wheat_mask` runs the fitted classifier over a whole composite;
+`mask_accuracy_report` scores it against the reserved holdout labels, per
+district-season, as a pipeline metric reported in the paper (ADR-0006).
 """
 
 from __future__ import annotations
@@ -32,12 +32,36 @@ import numpy as np
 import rasterio
 from omegaconf import DictConfig
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import balanced_accuracy_score
 
 from pact.core.exceptions import MissingDataError, PactError
 
 _STAGE = "parcels"
 
 _HIGH_CONFIDENCE_WEIGHT = 1.0
+_NODATA = -1  # predict_wheat_mask sentinel for a pixel with any NaN band (R7)
+
+
+def _composite_bands(src: rasterio.io.DatasetReader, composite: Path) -> tuple[str, ...]:
+    bands = tuple(src.descriptions)
+    if not all(bands):
+        raise PactError(
+            f"{composite}: composite has unnamed bands {src.descriptions}.",
+            stage=_STAGE,
+            record_id=str(composite),
+            reason_code="unnamed_composite_bands",
+        )
+    return bands
+
+
+def _sample_composite(composite: Path, pts: gpd.GeoDataFrame) -> tuple[np.ndarray, tuple[str, ...]]:
+    """Sample every composite band at each point. Returns (n_pts, n_bands) f64."""
+    with rasterio.open(composite) as src:
+        bands = _composite_bands(src, composite)
+        reproj = pts.to_crs(src.crs)
+        coords = list(zip(reproj.geometry.x, reproj.geometry.y, strict=True))
+        sampled = np.array(list(src.sample(coords)), dtype=np.float64)
+    return sampled, bands
 
 
 @dataclass(frozen=True)
@@ -116,18 +140,7 @@ def fit_wheat_classifier(
             reason_code="no_train_labels",
         )
 
-    with rasterio.open(composite) as src:
-        bands = tuple(src.descriptions)
-        if not all(bands):
-            raise PactError(
-                f"{composite}: composite has unnamed bands {src.descriptions}.",
-                stage=_STAGE,
-                record_id=str(composite),
-                reason_code="unnamed_composite_bands",
-            )
-        pts = train.to_crs(src.crs)
-        coords = list(zip(pts.geometry.x, pts.geometry.y, strict=True))
-        sampled = np.array(list(src.sample(coords)), dtype=np.float64)
+    sampled, bands = _sample_composite(composite, train)
 
     finite = np.isfinite(sampled).all(axis=1)
     n_dropped_nan = int((~finite).sum())
@@ -164,3 +177,123 @@ def fit_wheat_classifier(
         low_confidence_weight=w_low,
         n_dropped_nan=n_dropped_nan,
     )
+
+
+def _check_bands(clf: WheatClassifier, bands: tuple[str, ...], composite: Path) -> None:
+    if bands != clf.feature_bands:
+        raise PactError(
+            f"{composite}: composite bands {bands} do not match the classifier's "
+            f"feature bands {clf.feature_bands} (name and order must agree).",
+            stage=_STAGE,
+            record_id=str(composite),
+            reason_code="composite_band_mismatch",
+        )
+
+
+def predict_wheat_mask(clf: WheatClassifier, composite: Path) -> np.ndarray:
+    """Run the fitted classifier over every pixel of a composite.
+
+    Args:
+        clf: A `WheatClassifier` from `fit_wheat_classifier`.
+        composite: A multi-date S2 composite GeoTIFF whose bands match
+            `clf.feature_bands` exactly (name and order).
+
+    Returns:
+        An ``int8`` ``(height, width)`` array: ``1`` wheat, ``0`` non-wheat,
+        ``-1`` where any band is NaN (R7 — nodata is flagged, never imputed;
+        downstream `segment_parcels` treats ``-1`` as outside the mask).
+
+    Raises:
+        PactError: composite bands differ from `clf.feature_bands`
+            (`reason_code="composite_band_mismatch"`).
+    """
+    with rasterio.open(composite) as src:
+        bands = _composite_bands(src, composite)
+        _check_bands(clf, bands, composite)
+        stack = src.read().astype(np.float64)  # (n_bands, h, w)
+
+    n_bands, height, width = stack.shape
+    flat = stack.reshape(n_bands, -1).T  # (n_pixels, n_bands)
+    finite = np.isfinite(flat).all(axis=1)
+
+    out = np.full(height * width, _NODATA, dtype=np.int8)
+    if finite.any():
+        # ponytail: whole-raster predict; tile over rows if a district OOMs.
+        out[finite] = clf.model.predict(flat[finite]).astype(np.int8)
+    return out.reshape(height, width)
+
+
+def _score(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
+    tp = int(((y_true == 1) & (y_pred == 1)).sum())
+    tn = int(((y_true == 0) & (y_pred == 0)).sum())
+    fp = int(((y_true == 0) & (y_pred == 1)).sum())
+    fn = int(((y_true == 1) & (y_pred == 0)).sum())
+    n = int(y_true.size)
+    single_class = len(np.unique(y_true)) < 2
+    return {
+        "n": n,
+        "accuracy": float((y_true == y_pred).mean()),
+        "balanced_accuracy": None
+        if single_class
+        else float(balanced_accuracy_score(y_true, y_pred)),
+        "tp": tp,
+        "tn": tn,
+        "fp": fp,
+        "fn": fn,
+        "note": "single class in y_true — balanced_accuracy undefined" if single_class else None,
+    }
+
+
+def mask_accuracy_report(clf: WheatClassifier, composite: Path, holdout: gpd.GeoDataFrame) -> dict:
+    """Score the mask against reserved holdout labels, per district-season.
+
+    Mask error propagates straight into MIL label noise (ADR-0006), so this is
+    a reported pipeline metric, not an internal detail. Balanced accuracy is
+    the headline (ADR-0020); plain accuracy and confusion counts are also
+    reported.
+
+    Args:
+        clf: The fitted classifier for this composite's fold.
+        composite: The composite `clf` was fitted on (bands must match).
+        holdout: C-15 rows with ``split == "holdout"`` for this composite's
+            district-season(s). Must carry ``label``, ``district``, ``season``.
+
+    Returns:
+        ``{"per_district_season": {"<district>/<season>": {...}}, "overall":
+        {...}, "n_dropped_nan": int}`` — each inner dict from `_score`
+        (``n``, ``accuracy``, ``balanced_accuracy``, ``tp/tn/fp/fn``).
+
+    Raises:
+        PactError: composite bands differ from `clf.feature_bands`.
+        MissingDataError: every holdout point fell on a NaN composite pixel
+            (`reason_code="no_holdout_labels"`).
+    """
+    rows = holdout[holdout["split"] == "holdout"]
+    sampled, bands = _sample_composite(composite, rows)
+    _check_bands(clf, bands, composite)
+
+    finite = np.isfinite(sampled).all(axis=1)
+    n_dropped_nan = int((~finite).sum())
+    kept = rows.loc[finite]
+    if len(kept) == 0:
+        raise MissingDataError(
+            f"mask_accuracy_report: every holdout label fell on a NaN composite "
+            f"pixel ({composite}).",
+            stage=_STAGE,
+            record_id=str(composite),
+            reason_code="no_holdout_labels",
+        )
+
+    y_pred = clf.model.predict(sampled[finite]).astype(np.int8)
+    y_true = kept["label"].to_numpy(dtype=np.int8)
+
+    per: dict[str, dict] = {}
+    for (district, season), idx in kept.groupby(["district", "season"]).groups.items():
+        pos = kept.index.get_indexer(idx)
+        per[f"{district}/{season}"] = _score(y_true[pos], y_pred[pos])
+
+    return {
+        "per_district_season": per,
+        "overall": _score(y_true, y_pred),
+        "n_dropped_nan": n_dropped_nan,
+    }

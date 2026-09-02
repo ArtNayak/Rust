@@ -13,7 +13,11 @@ from rasterio.transform import from_origin, xy
 from shapely.geometry import Point
 
 from pact.core.exceptions import MissingDataError, PactError
-from pact.parcels.cropmask import fit_wheat_classifier
+from pact.parcels.cropmask import (
+    fit_wheat_classifier,
+    mask_accuracy_report,
+    predict_wheat_mask,
+)
 from pact.preprocess_optical import chain
 
 # Composite in EPSG:4326 so label points (also 4326) need no reprojection.
@@ -189,3 +193,193 @@ def test_fit_wheat_classifier_raises_when_no_train_rows(tmp_path: Path) -> None:
     rows = [{"r": 0, "c": 2, "label": 1, "label_confidence": "high", "fold": 5}]
     with pytest.raises(MissingDataError):
         fit_wheat_classifier(composite, _labels(rows), fold_id=5, cfg=_CFG)
+
+
+# --- T-039 completion: predict_wheat_mask, mask_accuracy_report, leakage/refit ---
+
+
+def _clean_only_rows() -> list[dict]:
+    """Correctly-labelled wheat / bare points only — no contested mislabels."""
+    rng = np.random.default_rng(1)
+    rows: list[dict] = []
+    for _ in range(40):
+        rows.append(
+            {
+                "r": int(rng.integers(60)),
+                "c": int(rng.integers(18)),
+                "label": 1,
+                "label_confidence": "high",
+                "fold": 0,
+            }
+        )
+        rows.append(
+            {
+                "r": int(rng.integers(60)),
+                "c": int(rng.integers(40, 60)),
+                "label": 0,
+                "label_confidence": "high",
+                "fold": 0,
+            }
+        )
+    return rows
+
+
+def _fitted(tmp_path: Path) -> tuple[object, np.ndarray]:
+    composite = tmp_path / "composite.tif"
+    grid = _grid_ndvi()
+    _write_composite(composite, grid)
+    clf = fit_wheat_classifier(composite, _labels(_clean_only_rows()), fold_id=99, cfg=_CFG)
+    return clf, grid
+
+
+def test_predict_wheat_mask_shape_and_class_regions(tmp_path: Path) -> None:
+    clf, grid = _fitted(tmp_path)
+    composite = tmp_path / "composite.tif"
+    mask = predict_wheat_mask(clf, composite)
+
+    assert mask.shape == grid.shape
+    assert set(np.unique(mask)).issubset({0, 1})
+    assert mask[:, :20].mean() > 0.9  # wheat third
+    assert (mask[:, 38:] == 0).mean() > 0.9  # clean bare region
+
+
+def test_predict_wheat_mask_flags_nan_pixels(tmp_path: Path) -> None:
+    clf, _ = _fitted(tmp_path)
+    grid = _grid_ndvi()
+    grid[5, 5] = np.nan
+    composite = tmp_path / "with_nan.tif"
+    _write_composite(composite, grid)
+
+    mask = predict_wheat_mask(clf, composite)
+    assert mask[5, 5] == -1
+    assert (mask == -1).sum() == 1
+
+
+def test_predict_wheat_mask_raises_on_band_mismatch(tmp_path: Path) -> None:
+    clf, _ = _fitted(tmp_path)
+    other = tmp_path / "evi.tif"
+    das = {"evi": xr.DataArray(_grid_ndvi(), dims=("y", "x"))}
+    chain._write_interim_geotiff(other, das, _CRS, _TRANSFORM)
+    with pytest.raises(PactError, match="band"):
+        predict_wheat_mask(clf, other)
+
+
+def _holdout_rows() -> gpd.GeoDataFrame:
+    rng = np.random.default_rng(7)
+    recs = []
+    combos = [("Dharwad", 2019), ("Gadag", 2019)]
+    for i in range(60):
+        district, season = combos[i % 2]
+        wheat = i % 2 == 0  # Dharwad rows wheat, Gadag rows bare -- clean separation
+        r = int(rng.integers(60))
+        c = int(rng.integers(0, 18)) if wheat else int(rng.integers(40, 60))
+        x, y = xy(_TRANSFORM, r, c)
+        recs.append(
+            {
+                "label_id": f"h_{i}",
+                "state": "Karnataka",
+                "district": district,
+                "season": season,
+                "geometry": Point(x, y),
+                "label": 1 if wheat else 0,
+                "label_source": "claude_visual_review",
+                "label_confidence_note": None,
+                "label_confidence": "high",
+                "crop_raw": None,
+                "ndvi": None,
+                "split": "holdout",
+                "fold": 0,
+            }
+        )
+    return gpd.GeoDataFrame(recs, geometry="geometry", crs=_CRS)
+
+
+def test_mask_accuracy_report_per_district_season(tmp_path: Path) -> None:
+    clf, _ = _fitted(tmp_path)
+    composite = tmp_path / "composite.tif"
+    report = mask_accuracy_report(clf, composite, _holdout_rows())
+
+    per = report["per_district_season"]
+    assert set(per) == {"Dharwad/2019", "Gadag/2019"}
+    assert report["n_dropped_nan"] == 0
+    for group in (*per.values(), report["overall"]):
+        assert 0.0 <= group["accuracy"] <= 1.0
+        assert group["tp"] + group["tn"] + group["fp"] + group["fn"] == group["n"]
+    assert per["Dharwad/2019"]["n"] + per["Gadag/2019"]["n"] == report["overall"]["n"] == 60
+    assert report["overall"]["balanced_accuracy"] > 0.9  # clean synthetic separation
+
+
+def test_mask_accuracy_report_drops_nan_holdout_points(tmp_path: Path) -> None:
+    clf, _ = _fitted(tmp_path)
+    grid = _grid_ndvi()
+    rows = _holdout_rows()
+    # blank out the pixel under the first holdout point
+    first = rows.iloc[0].geometry
+    from rasterio.transform import rowcol
+
+    r, c = rowcol(_TRANSFORM, first.x, first.y)
+    grid[r, c] = np.nan
+    composite = tmp_path / "hnan.tif"
+    _write_composite(composite, grid)
+
+    report = mask_accuracy_report(clf, composite, rows)
+    assert report["n_dropped_nan"] == 1
+    assert report["overall"]["n"] == 59
+
+
+def test_mask_accuracy_report_raises_when_all_holdout_nan(tmp_path: Path) -> None:
+    clf, _ = _fitted(tmp_path)
+    grid = np.full((60, 60), np.nan, dtype=np.float32)
+    composite = tmp_path / "allnan.tif"
+    _write_composite(composite, grid)
+    with pytest.raises(MissingDataError):
+        mask_accuracy_report(clf, composite, _holdout_rows())
+
+
+def test_refit_per_fold_excludes_only_that_fold(tmp_path: Path) -> None:
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, _grid_ndvi())
+    rng = np.random.default_rng(2)
+    rows: list[dict] = []
+    for _ in range(60):
+        fold = int(rng.integers(3))
+        wheat = bool(rng.integers(2))
+        rows.append(
+            {
+                "r": int(rng.integers(60)),
+                "c": int(rng.integers(20)) if wheat else int(rng.integers(38, 60)),
+                "label": 1 if wheat else 0,
+                "label_confidence": "high",
+                "fold": fold,
+            }
+        )
+    labels = _labels(rows)
+    non_holdout = labels  # nothing is holdout here
+
+    clf0 = fit_wheat_classifier(composite, labels, fold_id=0, cfg=_CFG)
+    clf1 = fit_wheat_classifier(composite, labels, fold_id=1, cfg=_CFG)
+
+    assert clf0.fold_id == 0 and clf1.fold_id == 1
+    assert clf0.n_train == int((non_holdout["fold"] != 0).sum())
+    assert clf1.n_train == int((non_holdout["fold"] != 1).sum())
+    assert clf0.n_train != len(labels)  # genuinely refit per fold, not refit-once
+
+
+def test_classifier_never_sees_held_out_fold_labels(tmp_path: Path) -> None:
+    # DoD leakage test: adding garbage rows in the held-out fold must not change
+    # the fit at all -- proof they never enter it.
+    composite = tmp_path / "composite.tif"
+    grid = _grid_ndvi()
+    _write_composite(composite, grid)
+    base = _clean_rows("high")  # all fold 0
+    clf_a = fit_wheat_classifier(composite, _labels(base), fold_id=7, cfg=_CFG)
+
+    garbage = [
+        {"r": int(i % 60), "c": int(i % 20), "label": 0, "label_confidence": "high", "fold": 7}
+        for i in range(60)  # label 0 dumped inside the wheat third, held-out fold
+    ]
+    clf_b = fit_wheat_classifier(composite, _labels(base + garbage), fold_id=7, cfg=_CFG)
+
+    probe = np.linspace(0.0, 1.0, 25).reshape(-1, 1)
+    assert np.array_equal(clf_a.model.predict_proba(probe), clf_b.model.predict_proba(probe))
+    assert clf_a.n_train == clf_b.n_train
