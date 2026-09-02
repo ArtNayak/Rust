@@ -145,7 +145,7 @@ def stage_inventory(cfg) -> None:
 
 def stage_dem(cfg) -> None:
     districts = _district_polygons(cfg)
-    aoi = districts.geometry.union_all()
+    aoi = districts.geometry.unary_union
     dest = get_paths(cfg).interim / "dem.tif"
     res = acquire_dem(aoi, dest, cfg)
     meta = {
