@@ -75,23 +75,37 @@ def stage_mask(cfg) -> None:
             other = next(d for d in districts if d != district)
             comp = _composite(cfg, district, int(season))
             other_comp = _composite(cfg, other, int(season))
-            # LODO: train on `other`, score `district`'s holdout (criterion 7).
-            clf = fit_wheat_classifier(
+            own = labels[labels["district"] == district]
+            # (a) LODO: train on `other`, score `district`'s holdout — the
+            #     provisional cross-district floor (criterion 7).
+            clf_lodo = fit_wheat_classifier(
                 other_comp, labels[labels["district"] == other], _SENTINEL_FOLD, cfg
             )
-            report = mask_accuracy_report(clf, comp, labels[labels["district"] == district])
+            lodo = mask_accuracy_report(clf_lodo, comp, own)["overall"]
+            # (b) within-district: train on this district-season's own train
+            #     split, score its own holdout — what the mask achieves when
+            #     the classifier is trained appropriately (not the protocol's
+            #     spatial-block CV either, but a fairer floor than LODO).
+            clf_self = fit_wheat_classifier(comp, own, _SENTINEL_FOLD, cfg)
+            within = mask_accuracy_report(clf_self, comp, own)["overall"]
             accuracy[f"{district}/{season}"] = {
-                "provisional_split": f"LODO — trained on {other}, scored {district} holdout",
-                "n_train": clf.n_train,
-                **report["overall"],
+                "lodo_provisional": {
+                    "split": f"trained on {other}, scored {district} holdout",
+                    "n_train": clf_lodo.n_train,
+                    **lodo,
+                },
+                "within_district": {
+                    "split": f"trained on {district}/{season} train split, scored its holdout",
+                    "n_train": clf_self.n_train,
+                    **within,
+                },
             }
             _LOGGER.info(
-                "mask: %s/%s LODO balanced_acc=%s (n_train=%d, holdout n=%s)",
+                "mask: %s/%s  LODO bal_acc=%.3f  within-district bal_acc=%.3f",
                 district,
                 season,
-                accuracy[f"{district}/{season}"]["balanced_accuracy"],
-                clf.n_train,
-                report["overall"]["n"],
+                lodo["balanced_accuracy"] or float("nan"),
+                within["balanced_accuracy"] or float("nan"),
             )
     out = _out_dir(cfg) / f"{cfg.region.name}_mask_accuracy.json"
     out.write_text(json.dumps({"provisional": True, "per_district_season": accuracy}, indent=2))
