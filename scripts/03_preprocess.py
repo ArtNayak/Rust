@@ -3,7 +3,7 @@
 Drives the existing module entry points in order for a region config:
 `search_s1/s2` → `build_inventory` → `acquire_dem` → `download_scenes` →
 `preprocess_sar.chain.process_batch` → `preprocess_optical.chain.process_batch`
-→ `seasonal_composite` (one per district-season).
+→ `phenophase_composite` (one per district-season, windowed medians stacked).
 
 Filed under T-107 (Gate G2 fallback b — provisional Punjab/Haryana subset
 pilot). Every artifact it produces is provisional (see `PROGRESS.md` T-107).
@@ -42,7 +42,7 @@ from pact.core.exceptions import PactError
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 from pact.preprocess_optical.chain import process_scene as optical_process_scene
-from pact.preprocess_optical.composites import seasonal_composite
+from pact.preprocess_optical.composites import phenophase_composite
 from pact.preprocess_sar.chain import process_scene as sar_process_scene
 from pact.preprocess_sar.dem import acquire_dem
 
@@ -69,22 +69,39 @@ def _season_window(cfg, season: int) -> tuple[date, date]:
     return date(season, sm, sd), date(season + 1, em, ed)
 
 
+def _phenophase_of(acq: date, season: int, cfg) -> str | None:
+    """Which `cfg.features.phenophase_windows` window `acq` falls in (Rabi wraps the year)."""
+    for name, (s_md, e_md) in cfg.features.phenophase_windows.items():
+        sm, sd = (int(x) for x in str(s_md).split("-"))
+        em, ed = (int(x) for x in str(e_md).split("-"))
+        s0 = date(season if sm >= 6 else season + 1, sm, sd)
+        e0 = date(season if em >= 6 else season + 1, em, ed)
+        if s0 <= acq <= e0:
+            return name
+    return None
+
+
 def _decimate(inv: pd.DataFrame, cfg) -> pd.DataFrame:
     """Cap scenes per (district, season) — pilot disk budget (see pilot_ph.yaml).
 
-    Optical: **per MGRS tile** (a large district like Sirsa spans 4 tiles;
-    picking the N lowest-cloud scenes district-wide can miss whole tiles, so
-    the composite covers only part of the district — the T-107 bug). SAR:
-    evenly spaced across the season.
+    Optical: **per (MGRS tile, phenophase window)** — a large district spans
+    up to 4 tiles (T-107), and the wheat-mask composite needs every Rabi
+    phenophase window covered so the phenology trajectory survives (T-108).
+    SAR: evenly spaced across the season.
     """
     n_per_tile = int(cfg.region.max_optical_per_tile)
     n_sar = int(cfg.region.max_sar_per_season)
     keep: list[pd.DataFrame] = []
-    for (_, _, sensor), grp in inv.groupby(["district", "season", "sensor"], sort=False):
+    for (_, season, sensor), grp in inv.groupby(["district", "season", "sensor"], sort=False):
         if sensor == "optical":
-            for _, tile_grp in grp.groupby("tile_id"):
+            g = grp.assign(
+                _win=[_phenophase_of(d, int(season), cfg) for d in grp["acquisition_time"].dt.date]
+            )
+            for _, sub in g[g["_win"].notna()].groupby(["tile_id", "_win"]):
                 keep.append(
-                    tile_grp.sort_values("cloud_cover_pct", na_position="last").head(n_per_tile)
+                    sub.sort_values("cloud_cover_pct", na_position="last")
+                    .head(n_per_tile)
+                    .drop(columns="_win")
                 )
         else:  # SAR
             grp = grp.sort_values("acquisition_time")
@@ -294,7 +311,21 @@ def stage_composite(cfg_opt) -> None:
         stale.unlink(missing_ok=True)
     for safe in (get_paths(cfg_opt).raw / "optical").glob("*.SAFE"):
         shutil.rmtree(safe, ignore_errors=True)
-    opt = inv[inv["sensor"] == "optical"]
+    opt = inv[inv["sensor"] == "optical"].copy()
+    opt["_win"] = [
+        _phenophase_of(d, int(s), cfg_opt)
+        for d, s in zip(opt["acquisition_time"].dt.date, opt["season"], strict=True)
+    ]
+    # only phenophase windows present for EVERY district-season -- the mask
+    # classifier needs an identical band set across all composites (T-108).
+    per_ds = opt[opt["_win"].notna()].groupby(["district", "season"])["_win"].agg(set)
+    common_windows: set[str] = set.intersection(*per_ds) if len(per_ds) else set()
+    if common_windows != set(cfg_opt.features.phenophase_windows):
+        _LOGGER.warning(
+            "composite: phenophase windows common to all district-seasons = %s (of %s)",
+            sorted(common_windows),
+            list(cfg_opt.features.phenophase_windows),
+        )
     for (district, season), grp in opt.groupby(["district", "season"]):
         target = out_dir / f"{district}_{season}.tif"
         if target.exists():
@@ -328,7 +359,27 @@ def stage_composite(cfg_opt) -> None:
         for t in tifs:
             if t.stat().st_size > 3_000_000_000:
                 _clip_tif_to_aoi(t, aoi, crs)
-        comp = seasonal_composite(tifs, cfg_opt)
+        # group this district-season's interims into phenophase windows (T-108)
+        acq_of = dict(
+            zip(ds_rows["opt_output_path"], ds_rows["acquisition_time"].dt.date, strict=True)
+        )
+        win_tifs: dict[str, list[Path]] = {}
+        for t in tifs:
+            w = _phenophase_of(acq_of[str(t)], int(season), cfg_opt)
+            if w in common_windows:
+                win_tifs.setdefault(w, []).append(t)
+        if set(win_tifs) != common_windows:
+            _LOGGER.warning(
+                "composite: %s/%s missing window(s) %s — skipping",
+                district,
+                season,
+                common_windows - set(win_tifs),
+            )
+            continue
+        comp = phenophase_composite(
+            {w: win_tifs[w] for w in cfg_opt.features.phenophase_windows if w in common_windows},
+            cfg_opt,
+        )
         shutil.move(str(comp), target)  # move, not copy — no room for a second copy
         # best-effort: a lingering rioxarray handle can hold an interim on
         # Windows (WinError 32) — the next district-season's sweep clears it.

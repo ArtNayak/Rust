@@ -34,3 +34,17 @@ cloud_proximity_max_dist_px: 50
 
 # T-033: process_batch's ProcessPoolExecutor worker count. null = os.cpu_count().
 n_workers: null
+
+# T-108: Rabi phenophase windows for the wheat-mask composite (M07, ADR-0006).
+# A single all-season nanmedian collapses the phenology trajectory the mask
+# relies on -- on the T-107 pilot it left wheat/non-wheat inseparable (G2
+# criterion 7). phenophase_composite medians each window separately and
+# stacks them. Month-day [start, end]; the `end` month-day is in the season's
+# *following* calendar year for any window whose start month < 6 (Rabi wraps
+# the new year). Diagnostic (scratch/t108_diag.py): the `peak` window carries
+# the separation the median destroyed (Ambala/2023 wheat NDVI 0.52 vs
+# non-wheat 0.39, |gap|/std 0.72).
+phenophase_windows:
+  early: ["11-01", "12-31"]   # sowing / emergence
+  peak: ["01-01", "02-28"]    # max greenness -- wheat later & higher than mustard
+  late: ["03-01", "04-30"]    # senescence

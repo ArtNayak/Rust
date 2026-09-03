@@ -123,6 +123,40 @@ def _read_band(scene: Path, band_index: int) -> xr.DataArray:
         arr.close()
 
 
+def _union_grid(
+    metas: list[tuple[tuple[float, float, float, float], tuple]],
+) -> tuple[int, int, Affine]:
+    """`(height, width, transform)` spanning the union of `metas`' bounds.
+
+    Snapped outward onto the first meta's pixel grid, at its resolution — so
+    every raster resamples onto exactly aligned pixels (no half-pixel drift).
+    """
+    ref_t = metas[0][1]
+    res_x, res_y = abs(ref_t[0]), abs(ref_t[4])
+    ox, oy = ref_t[2], ref_t[5]
+    lefts, bottoms, rights, tops = zip(*(m[0] for m in metas), strict=True)
+    minx = ox + np.floor((min(lefts) - ox) / res_x) * res_x
+    maxx = ox + np.ceil((max(rights) - ox) / res_x) * res_x
+    maxy = oy + np.ceil((max(tops) - oy) / res_y) * res_y
+    miny = oy + np.floor((min(bottoms) - oy) / res_y) * res_y
+    width = int(round((maxx - minx) / res_x))
+    height = int(round((maxy - miny) / res_y))
+    return height, width, Affine(res_x, 0.0, minx, 0.0, -res_y, maxy)
+
+
+def _reproject_band(
+    band: xr.DataArray, dst_crs: str, height: int, width: int, transform: Affine
+) -> xr.DataArray:
+    out = band.rio.reproject(
+        dst_crs,
+        shape=(height, width),
+        transform=transform,
+        resampling=Resampling.bilinear,
+        nodata=np.nan,
+    )
+    return out.isel(band=0, drop=True) if "band" in out.dims else out
+
+
 def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
     """Per-pixel, per-band nanmedian composite across `scenes`.
 
@@ -174,33 +208,13 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
             )
         metas.append((bounds, meta_t))
 
-    # Composite grid = union of every scene's extent, snapped to the first
-    # scene's pixel origin (so every scene resamples onto exactly aligned
-    # pixels, no half-pixel drift) at the scenes' own resolution. Not the
-    # first scene's extent -- that dropped everything the other scenes cover
-    # outside it (a two-MGRS-tile district -> half a district, T-107).
-    ref_t = metas[0][1]
-    res_x, res_y = abs(ref_t[0]), abs(ref_t[4])
-    ox, oy = ref_t[2], ref_t[5]  # first scene's top-left corner
-    lefts, bottoms, rights, tops = zip(*(m[0] for m in metas), strict=True)
-    # snap each edge onto the first scene's pixel grid, outward
-    minx = ox + np.floor((min(lefts) - ox) / res_x) * res_x
-    maxx = ox + np.ceil((max(rights) - ox) / res_x) * res_x
-    maxy = oy + np.ceil((max(tops) - oy) / res_y) * res_y
-    miny = oy + np.floor((min(bottoms) - oy) / res_y) * res_y
-    width = int(round((maxx - minx) / res_x))
-    height = int(round((maxy - miny) / res_y))
-    transform = Affine(res_x, 0.0, minx, 0.0, -res_y, maxy)
+    # Composite grid = union of every scene's extent (not scenes[0]'s — that
+    # dropped everything the other scenes cover outside it: a two-MGRS-tile
+    # district -> half a district, T-107).
+    height, width, transform = _union_grid(metas)
 
     def _on_grid(band: xr.DataArray) -> xr.DataArray:
-        out = band.rio.reproject(
-            dst_crs,
-            shape=(height, width),
-            transform=transform,
-            resampling=Resampling.bilinear,
-            nodata=np.nan,
-        )
-        return out.isel(band=0, drop=True) if "band" in out.dims else out
+        return _reproject_band(band, dst_crs, height, width, transform)
 
     # Write each band straight to disk as it's computed instead of collecting
     # all of them in a dict first (OBS-020's sibling, found the same way --
@@ -268,4 +282,80 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
             dst.set_band_description(i + 1, name)
             del band_arrays, stacked
     tmp_path.replace(out_path)
+    return out_path
+
+
+def phenophase_composite(windows: dict[str, list[Path]], cfg: DictConfig) -> Path:
+    """One GeoTIFF stacking a nanmedian `seasonal_composite` per Rabi phenophase window.
+
+    A single all-season median collapses the Rabi phenology trajectory that
+    ADR-0006's mask relies on ("wheat has a distinctive Rabi phenology curve
+    that separates cleanly on a multi-date composite") -- on the T-107 pilot
+    it left wheat and non-wheat label points spectrally inseparable (G2
+    criterion 7). Splitting the season into a few windows and medianing each
+    keeps the trajectory: wheat peaks later and higher than mustard/gram.
+
+    Args:
+        windows: `{window-name -> that window's `process_scene` output paths}`
+            (T-033 interims). Insertion order is preserved in the output band
+            order. Every window must have >= 1 scene.
+        cfg: reads `cfg.features.dst_crs`.
+
+    Returns:
+        Path to the written GeoTIFF, `sum(len(bands))` bands named
+        `<window>_<band>` (e.g. `peak_ndvi`), covering the **union** of every
+        window composite's extent. An empty window raises -- a window with no
+        real acquisitions is a gap, never an imputed all-NaN block (ADR-0028).
+        Written at `get_paths(cfg).interim / "sentinel2_composite" /
+        f"pheno_{hash_dataset([p for ps in windows.values() for p in ps])}.tif"`.
+    """
+    if not windows or any(not scenes for scenes in windows.values()):
+        raise PactError(
+            f"phenophase_composite: every window needs >= 1 scene, got "
+            f"{ {k: len(v) for k, v in windows.items()} }.",
+            stage=_STAGE,
+            reason_code="empty_phenophase_window",
+        )
+    dst_crs = str(cfg.features.dst_crs)
+    # median each window via the existing (union-grid, per-band, row-tiled,
+    # handle-releasing) path
+    per_window = {name: seasonal_composite(scenes, cfg) for name, scenes in windows.items()}
+    metas = {name: _scene_meta(p) for name, p in per_window.items()}
+    single_band_names = metas[next(iter(metas))][0]
+    height, width, transform = _union_grid([(m[2], m[3]) for m in metas.values()])
+    out_names = [f"{w}_{b}" for w in windows for b in single_band_names]
+
+    all_inputs = [p for ps in windows.values() for p in ps]
+    out_path = (
+        get_paths(cfg).interim / "sentinel2_composite" / f"pheno_{hash_dataset(all_inputs)}.tif"
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(out_path.name + ".tmp")
+    with rasterio.open(
+        tmp_path,
+        "w",
+        driver="GTiff",
+        height=height,
+        width=width,
+        count=len(out_names),
+        dtype="float32",
+        crs=dst_crs,
+        transform=transform,
+        nodata=np.nan,
+        compress="deflate",
+        predictor=3,
+        interleave="band",
+        bigtiff="YES",
+    ) as dst:
+        out_i = 0
+        for wname in windows:
+            wcomp = per_window[wname]
+            for band_i in range(len(single_band_names)):
+                band = _reproject_band(_read_band(wcomp, band_i), dst_crs, height, width, transform)
+                dst.write(band.to_numpy().astype("float32"), out_i + 1)
+                dst.set_band_description(out_i + 1, out_names[out_i])
+                out_i += 1
+    tmp_path.replace(out_path)
+    for p in per_window.values():
+        p.unlink(missing_ok=True)  # window composites are intermediate
     return out_path

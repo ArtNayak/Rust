@@ -251,6 +251,32 @@ def test_seasonal_composite_releases_input_file_handles(tmp_path: Path) -> None:
     scene2.unlink()
 
 
+def test_phenophase_composite_stacks_windows_with_prefixed_bands(tmp_path: Path) -> None:
+    # Each window is medianed independently and concatenated; band names get
+    # the window prefix; a window's own values come through unmixed.
+    e1, e2 = tmp_path / "e1.tif", tmp_path / "e2.tif"
+    p1, p2 = tmp_path / "p1.tif", tmp_path / "p2.tif"
+    _write_scene(e1, {"ndvi": np.array([[0.1, 0.2]])}, _TRANSFORM)
+    _write_scene(e2, {"ndvi": np.array([[0.3, 0.4]])}, _TRANSFORM)
+    _write_scene(p1, {"ndvi": np.array([[0.7, 0.8]])}, _TRANSFORM)
+    _write_scene(p2, {"ndvi": np.array([[0.9, 1.0]])}, _TRANSFORM)
+
+    out = composites.phenophase_composite({"early": [e1, e2], "peak": [p1, p2]}, _cfg(tmp_path))
+
+    with rasterio.open(out) as ds:
+        assert list(ds.descriptions) == ["early_ndvi", "peak_ndvi"]
+    # med(0.1,0.3), med(0.2,0.4) / med(0.7,0.9), med(0.8,1.0)
+    np.testing.assert_allclose(_read_band(out, "early_ndvi"), [[0.2, 0.3]], atol=1e-4)
+    np.testing.assert_allclose(_read_band(out, "peak_ndvi"), [[0.8, 0.9]], atol=1e-4)
+
+
+def test_phenophase_composite_empty_window_raises(tmp_path: Path) -> None:
+    s = tmp_path / "s.tif"
+    _write_scene(s, {"ndvi": np.array([[0.5, 0.5]])}, _TRANSFORM)
+    with pytest.raises(PactError):
+        composites.phenophase_composite({"early": [s], "peak": []}, _cfg(tmp_path))
+
+
 def test_seasonal_composite_deterministic(tmp_path: Path) -> None:
     scene1 = tmp_path / "scene1.tif"
     scene2 = tmp_path / "scene2.tif"
