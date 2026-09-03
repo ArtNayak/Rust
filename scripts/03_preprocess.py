@@ -44,7 +44,7 @@ from pact.preprocess_sar.chain import process_scene as sar_process_scene
 from pact.preprocess_sar.dem import acquire_dem
 
 _LOGGER = get_logger(__name__)
-_STAGES = ("inventory", "dem", "download", "sar", "optical", "composite")
+_STAGES = ("inventory", "dem", "download", "sar", "composite")
 
 
 def _district_polygons(cfg) -> gpd.GeoDataFrame:
@@ -174,14 +174,20 @@ def stage_download(cfg) -> None:
 # pilot disk budget can't hold all 48 raws + all 48 outputs at once. Keeps
 # process_batch's contract: PactError → quarantine that row, never abort;
 # inventory checkpointed after every scene (resumable).
-def _process_sensor(cfg, sensor: str, process_one) -> None:
+def _process_sensor(cfg, sensor: str, process_one, limit: int | None = None, rows=None) -> None:
     inv = _read_inv(_inv_path(cfg))
     raw_dir = get_paths(cfg).raw / sensor
     scol = "sar_status" if sensor == "sar" else "opt_status"
     ocol = "sar_output_path" if sensor == "sar" else "opt_output_path"
     rcol = "sar_quarantine_reason" if sensor == "sar" else "opt_quarantine_reason"
 
-    todo = inv.index[(inv["sensor"] == sensor) & (inv[scol] != "done")]
+    # Only untouched rows (status still null); `done`/`quarantined`/`skipped`
+    # are all left alone on a re-run.
+    todo = list(inv.index[(inv["sensor"] == sensor) & inv[scol].isna()])
+    if rows is not None:
+        todo = [i for i in todo if i in set(rows)]
+    if limit is not None:
+        todo = todo[:limit]
     for i in todo:
         sid = str(inv.at[i, "scene_id"])
         zf = raw_dir / f"{sid}.zip"
@@ -198,25 +204,42 @@ def _process_sensor(cfg, sensor: str, process_one) -> None:
 
 
 def stage_sar(cfg_sar) -> None:
+    # Criterion 3 (SAR chain deterministic + γ⁰ plausible) needs a handful of
+    # scenes, not all 16 — and a geocoded GRD interim is ~3.5 GB on disk.
     dem = get_paths(cfg_sar).interim / "dem.tif"
-    _process_sensor(cfg_sar, "sar", lambda zf: sar_process_scene(zf, dem, cfg_sar))
+    limit = int(cfg_sar.region.get("sar_process_limit", 6))
+    _process_sensor(cfg_sar, "sar", lambda zf: sar_process_scene(zf, dem, cfg_sar), limit=limit)
 
 
-def stage_optical(cfg_opt) -> None:
-    _process_sensor(cfg_opt, "optical", lambda zf: optical_process_scene(zf, cfg_opt))
+def stage_composite(cfg_opt) -> None:
+    """Optical + composite, interleaved per district-season so peak disk stays
 
-
-def stage_composite(cfg) -> None:
-    inv = _read_inv(_inv_path(cfg))
-    done = inv[(inv["sensor"] == "optical") & (inv["opt_status"] == "done")]
-    out_dir = get_paths(cfg).interim / "composites"
+    bounded: process one district-season's ~8 S2 scenes → build its composite →
+    delete those 8 interim GeoTIFFs (each ~3 GB) before the next district-season.
+    """
+    inv = _read_inv(_inv_path(cfg_opt))
+    out_dir = get_paths(cfg_opt).interim / "composites"
     out_dir.mkdir(parents=True, exist_ok=True)
-    for (district, season), grp in done.groupby(["district", "season"]):
-        scenes = [Path(p) for p in grp["opt_output_path"]]
-        comp = seasonal_composite(scenes, cfg)
+    opt = inv[inv["sensor"] == "optical"]
+    for (district, season), grp in opt.groupby(["district", "season"]):
         target = out_dir / f"{district}_{season}.tif"
+        if target.exists():
+            _LOGGER.info("composite: %s/%s already built, skipping", district, season)
+            continue
+        _process_sensor(
+            cfg_opt, "optical", lambda zf: optical_process_scene(zf, cfg_opt), rows=grp.index
+        )
+        ds_rows = _read_inv(_inv_path(cfg_opt)).loc[grp.index]
+        tifs = [Path(p) for p in ds_rows.loc[ds_rows["opt_status"] == "done", "opt_output_path"]]
+        if not tifs:
+            _LOGGER.warning("composite: %s/%s has 0 usable scenes, skipping", district, season)
+            continue
+        comp = seasonal_composite(tifs, cfg_opt)
         shutil.copyfile(comp, target)
-        _LOGGER.info("composite: %s/%s <- %d scene(s) -> %s", district, season, len(scenes), target)
+        for t in tifs:
+            t.unlink(missing_ok=True)
+        comp.unlink(missing_ok=True)
+        _LOGGER.info("composite: %s/%s <- %d scene(s) -> %s", district, season, len(tifs), target)
 
 
 def main() -> None:
@@ -246,10 +269,8 @@ def main() -> None:
             stage_download(cfg)
         elif stage == "sar":
             stage_sar(cfg_sar)
-        elif stage == "optical":
-            stage_optical(cfg_opt)
         elif stage == "composite":
-            stage_composite(cfg)
+            stage_composite(cfg_opt)
 
 
 if __name__ == "__main__":

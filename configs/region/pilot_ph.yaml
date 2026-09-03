@@ -51,3 +51,8 @@ season_window:
 # disk + a real per-fold split exist (T-053/T-054).
 max_optical_per_season: 8
 max_sar_per_season: 4
+# G2 criterion 3 (SAR chain deterministic + gamma0 plausible) needs a
+# handful of scenes, not all 16 -- and a geocoded GRD interim is ~3.5 GB.
+# The pilot processes this many SAR scenes total (rest downloaded but left
+# unprocessed); criterion 3 is satisfied well before this.
+sar_process_limit: 4
