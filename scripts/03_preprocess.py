@@ -35,11 +35,12 @@ from pact.acquisition.inventory import build_inventory
 from pact.acquisition.revisit import revisit_report, revisit_statistics
 from pact.acquisition.stac import search_s1, search_s2
 from pact.core.config import load_config
+from pact.core.exceptions import PactError
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
-from pact.preprocess_optical.chain import process_batch as optical_process_batch
+from pact.preprocess_optical.chain import process_scene as optical_process_scene
 from pact.preprocess_optical.composites import seasonal_composite
-from pact.preprocess_sar.chain import process_batch as sar_process_batch
+from pact.preprocess_sar.chain import process_scene as sar_process_scene
 from pact.preprocess_sar.dem import acquire_dem
 
 _LOGGER = get_logger(__name__)
@@ -168,35 +169,41 @@ def stage_download(cfg) -> None:
     _LOGGER.info("download: %s", inv["download_status"].value_counts().to_dict())
 
 
-def _drop_raw(cfg, sensor: str, inv: pd.DataFrame, done_col: str) -> None:
-    """Delete raw .zip for rows already preprocessed — keeps peak disk bounded."""
+# Per-scene (not process_batch) so each raw .zip is deleted the moment its
+# scene is preprocessed — the interim GeoTIFFs alone are ~3 GB/scene and the
+# pilot disk budget can't hold all 48 raws + all 48 outputs at once. Keeps
+# process_batch's contract: PactError → quarantine that row, never abort;
+# inventory checkpointed after every scene (resumable).
+def _process_sensor(cfg, sensor: str, process_one) -> None:
+    inv = _read_inv(_inv_path(cfg))
     raw_dir = get_paths(cfg).raw / sensor
-    freed = 0
-    for sid in inv.loc[inv[done_col] == "done", "scene_id"]:
+    scol = "sar_status" if sensor == "sar" else "opt_status"
+    ocol = "sar_output_path" if sensor == "sar" else "opt_output_path"
+    rcol = "sar_quarantine_reason" if sensor == "sar" else "opt_quarantine_reason"
+
+    todo = inv.index[(inv["sensor"] == sensor) & (inv[scol] != "done")]
+    for i in todo:
+        sid = str(inv.at[i, "scene_id"])
         zf = raw_dir / f"{sid}.zip"
-        if zf.exists():
-            freed += zf.stat().st_size
-            zf.unlink()
-    if freed:
-        _LOGGER.info("cleanup: freed %.1f GB of raw %s", freed / 1e9, sensor)
+        try:
+            out = process_one(zf)
+            inv.at[i, scol], inv.at[i, ocol], inv.at[i, rcol] = "done", str(out), None
+            zf.unlink(missing_ok=True)  # drop raw only on success (keep for debug on failure)
+        except PactError as exc:
+            inv.at[i, scol] = "quarantined"
+            inv.at[i, rcol] = exc.reason_code or f"{sensor}_process_failed"
+            _LOGGER.info("%s: quarantined %s (%s)", sensor, sid, inv.at[i, rcol])
+        _write_inv(inv, _inv_path(cfg))  # checkpoint per scene
+    _LOGGER.info("%s: %s", sensor, inv.loc[inv["sensor"] == sensor, scol].value_counts().to_dict())
 
 
 def stage_sar(cfg_sar) -> None:
-    inv = _read_inv(_inv_path(cfg_sar))
-    inv = sar_process_batch(inv, cfg_sar)
-    _write_inv(inv, _inv_path(cfg_sar))
-    _drop_raw(cfg_sar, "sar", inv, "sar_status")
-    _LOGGER.info("sar: %s", inv.loc[inv["sensor"] == "sar", "sar_status"].value_counts().to_dict())
+    dem = get_paths(cfg_sar).interim / "dem.tif"
+    _process_sensor(cfg_sar, "sar", lambda zf: sar_process_scene(zf, dem, cfg_sar))
 
 
 def stage_optical(cfg_opt) -> None:
-    inv = _read_inv(_inv_path(cfg_opt))
-    inv = optical_process_batch(inv, cfg_opt)
-    _write_inv(inv, _inv_path(cfg_opt))
-    _drop_raw(cfg_opt, "optical", inv, "opt_status")
-    _LOGGER.info(
-        "optical: %s", inv.loc[inv["sensor"] == "optical", "opt_status"].value_counts().to_dict()
-    )
+    _process_sensor(cfg_opt, "optical", lambda zf: optical_process_scene(zf, cfg_opt))
 
 
 def stage_composite(cfg) -> None:

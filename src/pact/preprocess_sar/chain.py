@@ -242,8 +242,14 @@ def _write_interim_geotiff(path: Path, bands: dict[str, xr.DataArray], dst_crs: 
                 reason_code="band_shape_mismatch",
             )
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Match preprocess_optical.chain's writer exactly: deflate+predictor-3
+    # (float32 γ⁰/angle rasters compress ~3x, and an uncompressed geocoded
+    # GRD footprint at 10 m is ~10 GB), BigTIFF (a full GRD scene exceeds the
+    # 4 GB classic-TIFF cap), and a .tmp-then-rename so a killed process never
+    # leaves a corrupt file where `process_batch`'s existence-check trusts it.
+    tmp_path = path.with_name(path.name + ".tmp")
     with rasterio.open(
-        path,
+        tmp_path,
         "w",
         driver="GTiff",
         height=shape[0],
@@ -253,10 +259,15 @@ def _write_interim_geotiff(path: Path, bands: dict[str, xr.DataArray], dst_crs: 
         crs=dst_crs,
         transform=bands[names[0]].rio.transform(),
         nodata=np.nan,
+        compress="deflate",
+        predictor=3,
+        interleave="band",
+        bigtiff="YES",
     ) as out:
         for i, name in enumerate(names, start=1):
             out.write(bands[name].to_numpy().astype(np.float32), i)
             out.set_band_description(i, name)
+    tmp_path.replace(path)
 
 
 def process_scene(scene: Path, dem: Path, cfg: DictConfig) -> Path:
