@@ -411,7 +411,7 @@ def main() -> None:
     for stage in todo:
         _LOGGER.info("=== stage: %s ===", stage)
         if stage == "inventory":
-            stage_inventory(cfg)
+            stage_inventory(cfg_opt)  # _decimate reads cfg.features.phenophase_windows
         elif stage == "dem":
             stage_dem(cfg)
         elif stage == "download":
