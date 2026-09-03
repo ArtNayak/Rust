@@ -290,6 +290,13 @@ def stage_composite(cfg_opt) -> None:
             _LOGGER.info("composite: %s/%s already built, skipping", district, season)
             continue
         aoi, crs = aoi_by_district[district], str(cfg_opt.features.dst_crs)
+        # download this district-season's raws now, not all 24 up front — 24
+        # * 1.2 GB doesn't leave room for a 7 GB interim to land afterwards.
+        ds_inv = _read_inv(_inv_path(cfg_opt))
+        if (ds_inv.loc[grp.index, "download_status"] != "done").any():
+            got = download_scenes(ds_inv.loc[grp.index].copy(), get_paths(cfg_opt).raw, cfg_opt)
+            ds_inv.update(got)
+            _write_inv(ds_inv, _inv_path(cfg_opt))
         _process_sensor(
             cfg_opt,
             "optical",
