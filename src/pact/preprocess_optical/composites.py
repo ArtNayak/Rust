@@ -36,8 +36,11 @@ together for that reduction wastes ~21x the memory the computation actually
 needs: `nanmedian`'s internal sort allocates a second same-size array
 transiently, so a real (district-clipped) 2-scene, 21-band stack exceeded
 available RAM on a real machine, when the same 2 scenes processed one band
-at a time did not. Every scene is still opened once (not once per band);
-only the reproject+stack+median loop is per-band.
+at a time did not. Each scene is re-opened once per band (T-107): reading a
+band-interleaved GeoTIFF's one band is cheap, and it means no scene's file
+handle is held open across the whole run -- a lingering rioxarray handle
+locks the interim on Windows, so a caller that clips/deletes the interims
+right after (the pilot's disk budget) hit WinError 32.
 
 **Row-tiled, not whole-band, median (OBS-024, T-038 live pilot).** Per-band
 alone wasn't enough for a large district (Bagalkot, 10544x14348): NaN-aware
@@ -84,8 +87,12 @@ _STAGE = "preprocess_optical"
 _COMPOSITE_TILE_TARGET_CELLS = 20_000_000
 
 
-def _read_composite_scene(scene: Path) -> tuple[xr.DataArray, list[str]]:
-    """Open one `process_scene` output GeoTIFF (T-033) with its band names.
+def _scene_meta(scene: Path) -> tuple[list[str], str, tuple[float, float, float, float], tuple]:
+    """`(band names, CRS string, bounds, transform)` for one `process_scene` output.
+
+    Opened and closed here -- `seasonal_composite` never holds a scene's file
+    handle open across the whole run (a lingering rioxarray handle locks the
+    interim GeoTIFF on Windows, breaking the caller's cleanup).
 
     Raises:
         PactError (`reason_code="missing_band_description"`): a band has no
@@ -94,6 +101,9 @@ def _read_composite_scene(scene: Path) -> tuple[xr.DataArray, list[str]]:
     """
     with rasterio.open(scene) as src:
         names = list(src.descriptions)
+        crs = src.crs.to_string()
+        bounds = tuple(src.bounds)
+        transform = tuple(src.transform)[:6]
     if any(n is None for n in names):
         raise PactError(
             f"{scene}: missing band description(s) {names}.",
@@ -101,9 +111,16 @@ def _read_composite_scene(scene: Path) -> tuple[xr.DataArray, list[str]]:
             record_id=scene.stem,
             reason_code="missing_band_description",
         )
-    # Same single-file default-args guarantee as chain._open_jp2.
-    arr = cast(xr.DataArray, rioxarray.open_rasterio(scene))
-    return arr, names
+    return names, crs, cast("tuple[float, float, float, float]", bounds), transform
+
+
+def _read_band(scene: Path, band_index: int) -> xr.DataArray:
+    """Read one band of a `process_scene` output fully into memory (handle closed)."""
+    arr = cast("xr.DataArray", rioxarray.open_rasterio(scene))
+    try:
+        return arr.isel(band=band_index).load()
+    finally:
+        arr.close()
 
 
 def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
@@ -137,13 +154,13 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         )
     dst_crs = str(cfg.features.dst_crs)
 
-    arrays: list[xr.DataArray] = []
-    _, band_names = _read_composite_scene(scenes[0])
+    band_names, _, _, _ = _scene_meta(scenes[0])
+    metas = []
     for scene in scenes:
-        arr, names = _read_composite_scene(scene)
-        if arr.rio.crs.to_string() != dst_crs:
+        names, crs, bounds, meta_t = _scene_meta(scene)
+        if crs != dst_crs:
             raise PactError(
-                f"{scene}: CRS {arr.rio.crs} != cfg.features.dst_crs {dst_crs}.",
+                f"{scene}: CRS {crs} != cfg.features.dst_crs {dst_crs}.",
                 stage=_STAGE,
                 record_id=scene.stem,
                 reason_code="crs_mismatch",
@@ -155,17 +172,17 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
                 record_id=scene.stem,
                 reason_code="band_mismatch",
             )
-        arrays.append(arr)
+        metas.append((bounds, meta_t))
 
     # Composite grid = union of every scene's extent, snapped to the first
     # scene's pixel origin (so every scene resamples onto exactly aligned
     # pixels, no half-pixel drift) at the scenes' own resolution. Not the
     # first scene's extent -- that dropped everything the other scenes cover
     # outside it (a two-MGRS-tile district -> half a district, T-107).
-    ref_t = arrays[0].rio.transform()
-    res_x, res_y = abs(ref_t.a), abs(ref_t.e)
-    ox, oy = ref_t.c, ref_t.f  # first scene's top-left corner
-    lefts, bottoms, rights, tops = zip(*(a.rio.bounds() for a in arrays), strict=True)
+    ref_t = metas[0][1]
+    res_x, res_y = abs(ref_t[0]), abs(ref_t[4])
+    ox, oy = ref_t[2], ref_t[5]  # first scene's top-left corner
+    lefts, bottoms, rights, tops = zip(*(m[0] for m in metas), strict=True)
     # snap each edge onto the first scene's pixel grid, outward
     minx = ox + np.floor((min(lefts) - ox) / res_x) * res_x
     maxx = ox + np.ceil((max(rights) - ox) / res_x) * res_x
@@ -227,7 +244,11 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         bigtiff="YES",
     ) as dst:
         for i, name in enumerate(band_names):
-            band_arrays = [_on_grid(a.isel(band=i)) for a in arrays]
+            # Re-open each scene per band, read that one band into memory, close.
+            # No scene's file handle is held across the run -- OBS-020 already
+            # established per-band processing; this also frees the handle each
+            # time so the caller can delete the interims (Windows WinError 32).
+            band_arrays = [_on_grid(_read_band(scene, i)) for scene in scenes]
             stacked = xr.concat(band_arrays, dim="_scene")
             for row0 in range(0, height, tile_rows):
                 row1 = min(row0 + tile_rows, height)

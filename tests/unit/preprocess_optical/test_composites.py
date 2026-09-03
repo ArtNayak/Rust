@@ -235,6 +235,22 @@ def test_seasonal_composite_multi_band_multi_tile_survives_and_matches_reference
     np.testing.assert_allclose(_read_band(out, "b02"), (b02_1 + b02_2) / 2, atol=1e-6)
 
 
+def test_seasonal_composite_releases_input_file_handles(tmp_path: Path) -> None:
+    # A lingering rioxarray handle keeps each input GeoTIFF open -> on Windows
+    # the caller's "delete the interims now" cleanup raises WinError 32, and
+    # the pilot's disk fills with un-deletable interims. seasonal_composite
+    # must close every scene it opens.
+    scene1 = tmp_path / "s1.tif"
+    scene2 = tmp_path / "s2.tif"
+    _write_scene(scene1, {"ndvi": np.array([[0.1, 0.2]])}, _TRANSFORM)
+    _write_scene(scene2, {"ndvi": np.array([[0.3, 0.4]])}, _TRANSFORM)
+
+    composites.seasonal_composite([scene1, scene2], _cfg(tmp_path))
+
+    scene1.unlink()  # must not raise
+    scene2.unlink()
+
+
 def test_seasonal_composite_deterministic(tmp_path: Path) -> None:
     scene1 = tmp_path / "scene1.tif"
     scene2 = tmp_path / "scene2.tif"
