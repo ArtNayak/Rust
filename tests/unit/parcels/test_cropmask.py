@@ -13,6 +13,7 @@ from rasterio.transform import from_origin, xy
 from shapely.geometry import Point
 
 from pact.core.exceptions import MissingDataError, PactError
+from pact.parcels import cropmask
 from pact.parcels.cropmask import (
     fit_wheat_classifier,
     mask_accuracy_report,
@@ -241,6 +242,22 @@ def test_predict_wheat_mask_shape_and_class_regions(tmp_path: Path) -> None:
     assert set(np.unique(mask)).issubset({0, 1})
     assert mask[:, :20].mean() > 0.9  # wheat third
     assert (mask[:, 38:] == 0).mean() > 0.9  # clean bare region
+
+
+def test_predict_wheat_mask_row_tiling_matches_untiled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # predict_wheat_mask row-tiles the raster (a full district is ~10^7 px);
+    # force a 1-row tile so the tile loop runs many iterations incl. NaN rows,
+    # and check the result is identical to a single-tile pass.
+    clf, grid = _fitted(tmp_path)
+    composite = tmp_path / "composite.tif"
+
+    untiled = predict_wheat_mask(clf, composite)
+    monkeypatch.setattr(cropmask, "_PREDICT_TILE_TARGET_CELLS", 1)
+    tiled = predict_wheat_mask(clf, composite)
+
+    np.testing.assert_array_equal(tiled, untiled)
 
 
 def test_predict_wheat_mask_flags_nan_pixels(tmp_path: Path) -> None:

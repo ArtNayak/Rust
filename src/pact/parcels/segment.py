@@ -82,16 +82,24 @@ def _segment_labels(wheat: np.ndarray, stack: np.ndarray, erosion_px: int) -> np
     eroded = ndimage.binary_erosion(wheat, iterations=erosion_px)
     markers = np.zeros(wheat.shape, dtype=np.int32)
     next_id = 0
-    for comp_id in range(1, n_base + 1):
-        comp = base == comp_id
-        sub, n_sub = ndimage.label(eroded & comp)
+    # Work inside each component's own bounding box, not the full raster: a
+    # real district mask has ~10^4-10^5 components, and `base == comp_id` +
+    # `ndimage.label` over the whole (10^7-px) array per component is
+    # O(n_components x raster) -- hours on real data, instant on the tiny
+    # synthetic test fixtures that hid it (T-040).
+    for comp_id, sl in enumerate(ndimage.find_objects(base), start=1):
+        if sl is None:  # label id absent (can't happen for label() output, defensive)
+            continue
+        comp = base[sl] == comp_id
+        sub, n_sub = ndimage.label(eroded[sl] & comp)
+        window = markers[sl]
         if n_sub <= 1:  # erosion did not separate it — keep whole
             next_id += 1
-            markers[comp] = next_id
+            window[comp] = next_id
         else:  # seed each eroded piece; the watershed fills the necks
             for s in range(1, n_sub + 1):
                 next_id += 1
-                markers[sub == s] = next_id
+                window[sub == s] = next_id
 
     if next_id == n_base:  # nothing split
         return np.asarray(base)

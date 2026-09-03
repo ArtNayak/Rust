@@ -31,6 +31,7 @@ import geopandas as gpd
 import numpy as np
 import rasterio
 from omegaconf import DictConfig
+from rasterio.windows import Window
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import balanced_accuracy_score
 
@@ -40,6 +41,9 @@ _STAGE = "parcels"
 
 _HIGH_CONFIDENCE_WEIGHT = 1.0
 _NODATA = -1  # predict_wheat_mask sentinel for a pixel with any NaN band (R7)
+# predict_wheat_mask row-tile size: ~4M cells/tile keeps the per-tile float32
+# feature array well under 1 GB regardless of district size or band count.
+_PREDICT_TILE_TARGET_CELLS = 4_000_000
 
 
 def _composite_bands(src: rasterio.io.DatasetReader, composite: Path) -> tuple[str, ...]:
@@ -208,19 +212,26 @@ def predict_wheat_mask(clf: WheatClassifier, composite: Path) -> np.ndarray:
             (`reason_code="composite_band_mismatch"`).
     """
     with rasterio.open(composite) as src:
-        bands = _composite_bands(src, composite)
-        _check_bands(clf, bands, composite)
-        stack = src.read().astype(np.float64)  # (n_bands, h, w)
-
-    n_bands, height, width = stack.shape
-    flat = stack.reshape(n_bands, -1).T  # (n_pixels, n_bands)
-    finite = np.isfinite(flat).all(axis=1)
-
-    out = np.full(height * width, _NODATA, dtype=np.int8)
-    if finite.any():
-        # ponytail: whole-raster predict; tile over rows if a district OOMs.
-        out[finite] = clf.model.predict(flat[finite]).astype(np.int8)
-    return out.reshape(height, width)
+        _check_bands(clf, _composite_bands(src, composite), composite)
+        height, width = src.height, src.width
+        # Row-tiled: a full district composite is ~10^7 px x 21 bands -- read
+        # + RF-predict the whole thing at once is a multi-GB float array plus
+        # a 10^7-row predict that pushed a real district to hours (T-039). Read
+        # and classify one row band at a time; float32 (the composite's own
+        # dtype) not float64 -- sklearn predicts on it fine.
+        rows_per_tile = max(1, _PREDICT_TILE_TARGET_CELLS // width)
+        out = np.full((height, width), _NODATA, dtype=np.int8)
+        for row0 in range(0, height, rows_per_tile):
+            row1 = min(row0 + rows_per_tile, height)
+            tile = src.read(window=Window(0, row0, width, row1 - row0)).astype(np.float32)
+            flat = tile.reshape(tile.shape[0], -1).T
+            finite = np.isfinite(flat).all(axis=1)
+            if finite.any():
+                pred = clf.model.predict(flat[finite]).astype(np.int8)
+                band = np.full(flat.shape[0], _NODATA, dtype=np.int8)
+                band[finite] = pred
+                out[row0:row1] = band.reshape(row1 - row0, width)
+    return out
 
 
 def _score(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
