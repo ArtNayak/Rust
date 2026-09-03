@@ -269,6 +269,11 @@ def stage_composite(cfg_opt) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     dpolys = _district_polygons(cfg_opt).to_crs(str(cfg_opt.features.dst_crs))
     aoi_by_district = {r["district"]: r.geometry.buffer(1000.0) for _, r in dpolys.iterrows()}
+    # sweep interim GeoTIFFs a prior interrupted run left behind — on this
+    # fresh process no rioxarray handle holds them (Windows WinError 32 on
+    # in-run cleanup). Any still needed get reprocessed (status still null).
+    for stale in (get_paths(cfg_opt).interim / "sentinel2").glob("*.tif"):
+        stale.unlink(missing_ok=True)
     opt = inv[inv["sensor"] == "optical"]
     for (district, season), grp in opt.groupby(["district", "season"]):
         target = out_dir / f"{district}_{season}.tif"
@@ -298,9 +303,13 @@ def stage_composite(cfg_opt) -> None:
                 _clip_tif_to_aoi(t, aoi, crs)
         comp = seasonal_composite(tifs, cfg_opt)
         shutil.copyfile(comp, target)
-        for t in tifs:
-            t.unlink(missing_ok=True)
-        comp.unlink(missing_ok=True)
+        # best-effort: a lingering rioxarray handle can hold an interim on
+        # Windows (WinError 32) — the next district-season's sweep clears it.
+        for t in [*tifs, comp]:
+            try:
+                t.unlink(missing_ok=True)
+            except PermissionError:
+                _LOGGER.info("composite: %s still locked, will sweep next round", t.name)
         _LOGGER.info("composite: %s/%s <- %d scene(s) -> %s", district, season, len(tifs), target)
 
 
