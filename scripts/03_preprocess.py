@@ -28,7 +28,10 @@ from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
-from shapely.geometry import mapping
+import rasterio
+from rasterio.warp import transform_geom
+from rasterio.windows import Window, from_bounds
+from shapely.geometry import mapping, shape
 
 from pact.acquisition.download import download_scenes
 from pact.acquisition.inventory import build_inventory
@@ -174,7 +177,9 @@ def stage_download(cfg) -> None:
 # pilot disk budget can't hold all 48 raws + all 48 outputs at once. Keeps
 # process_batch's contract: PactError → quarantine that row, never abort;
 # inventory checkpointed after every scene (resumable).
-def _process_sensor(cfg, sensor: str, process_one, limit: int | None = None, rows=None) -> None:
+def _process_sensor(
+    cfg, sensor: str, process_one, limit: int | None = None, rows=None, post=None
+) -> None:
     inv = _read_inv(_inv_path(cfg))
     raw_dir = get_paths(cfg).raw / sensor
     scol = "sar_status" if sensor == "sar" else "opt_status"
@@ -193,6 +198,8 @@ def _process_sensor(cfg, sensor: str, process_one, limit: int | None = None, row
         zf = raw_dir / f"{sid}.zip"
         try:
             out = process_one(zf)
+            if post is not None:
+                post(out)  # e.g. clip to AOI before the next 7 GB scene lands
             inv.at[i, scol], inv.at[i, ocol], inv.at[i, rcol] = "done", str(out), None
             zf.unlink(missing_ok=True)  # drop raw only on success (keep for debug on failure)
         except PactError as exc:
@@ -211,29 +218,84 @@ def stage_sar(cfg_sar) -> None:
     _process_sensor(cfg_sar, "sar", lambda zf: sar_process_scene(zf, dem, cfg_sar), limit=limit)
 
 
+# ponytail: bbox clip (OBS-023), not the exact polygon — a composite over a
+# slightly-larger-than-district rectangle is harmless (the classifier only
+# samples at label points inside the district). Exact-polygon clip if a
+# downstream consumer ever needs the geometry tight.
+def _clip_tif_to_aoi(path: Path, aoi_geom, aoi_crs: str) -> None:
+    """Shrink an interim GeoTIFF in place to `aoi_geom`'s bounding box.
+
+    A processed S2 scene is a full ~110 km MGRS tile (~7 GB); a P/H district
+    is a few % of that. Read only the AOI window and rewrite — ~5–8× smaller.
+    A scene whose MGRS tile does not overlap the district at all (search
+    returned it for a neighbouring district-season) is deleted, not kept.
+    """
+    with rasterio.open(path) as src:
+        g = transform_geom(aoi_crs, src.crs.to_string(), mapping(aoi_geom))
+        minx, miny, maxx, maxy = shape(g).bounds
+        win = from_bounds(minx, miny, maxx, maxy, src.transform).round_offsets().round_lengths()
+        try:
+            win = win.intersection(Window(0, 0, src.width, src.height))
+        except rasterio.errors.WindowError:
+            src.close()
+            path.unlink(missing_ok=True)
+            _LOGGER.info("clip: %s does not overlap the district AOI — dropped", path.name)
+            return
+        data = src.read(window=win)
+        prof = src.profile | {
+            "height": int(win.height),
+            "width": int(win.width),
+            "transform": src.window_transform(win),
+        }
+        descs = src.descriptions
+    tmp = path.with_suffix(".clip.tif")
+    with rasterio.open(tmp, "w", **prof) as dst:
+        dst.write(data)
+        for i, d in enumerate(descs, 1):
+            if d:
+                dst.set_band_description(i, d)
+    tmp.replace(path)
+
+
 def stage_composite(cfg_opt) -> None:
     """Optical + composite, interleaved per district-season so peak disk stays
 
-    bounded: process one district-season's ~8 S2 scenes → build its composite →
-    delete those 8 interim GeoTIFFs (each ~3 GB) before the next district-season.
+    bounded: process one district-season's S2 scenes, clip each to the district
+    bbox (~7 GB → ~1 GB), build the median composite, delete the per-scene
+    interims before the next district-season.
     """
     inv = _read_inv(_inv_path(cfg_opt))
     out_dir = get_paths(cfg_opt).interim / "composites"
     out_dir.mkdir(parents=True, exist_ok=True)
+    dpolys = _district_polygons(cfg_opt).to_crs(str(cfg_opt.features.dst_crs))
+    aoi_by_district = {r["district"]: r.geometry.buffer(1000.0) for _, r in dpolys.iterrows()}
     opt = inv[inv["sensor"] == "optical"]
     for (district, season), grp in opt.groupby(["district", "season"]):
         target = out_dir / f"{district}_{season}.tif"
         if target.exists():
             _LOGGER.info("composite: %s/%s already built, skipping", district, season)
             continue
+        aoi, crs = aoi_by_district[district], str(cfg_opt.features.dst_crs)
         _process_sensor(
-            cfg_opt, "optical", lambda zf: optical_process_scene(zf, cfg_opt), rows=grp.index
+            cfg_opt,
+            "optical",
+            lambda zf: optical_process_scene(zf, cfg_opt),
+            rows=grp.index,
+            post=lambda out, a=aoi, c=crs: _clip_tif_to_aoi(out, a, c),
         )
         ds_rows = _read_inv(_inv_path(cfg_opt)).loc[grp.index]
-        tifs = [Path(p) for p in ds_rows.loc[ds_rows["opt_status"] == "done", "opt_output_path"]]
+        tifs = [
+            Path(p)
+            for p in ds_rows.loc[ds_rows["opt_status"] == "done", "opt_output_path"]
+            if Path(p).exists()
+        ]
         if not tifs:
             _LOGGER.warning("composite: %s/%s has 0 usable scenes, skipping", district, season)
             continue
+        # already-done tifs from a prior interrupted run: clip if still full-size
+        for t in tifs:
+            if t.stat().st_size > 3_000_000_000:
+                _clip_tif_to_aoi(t, aoi, crs)
         comp = seasonal_composite(tifs, cfg_opt)
         shutil.copyfile(comp, target)
         for t in tifs:
