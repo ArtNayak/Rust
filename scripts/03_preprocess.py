@@ -302,10 +302,10 @@ def stage_composite(cfg_opt) -> None:
             if t.stat().st_size > 3_000_000_000:
                 _clip_tif_to_aoi(t, aoi, crs)
         comp = seasonal_composite(tifs, cfg_opt)
-        shutil.copyfile(comp, target)
+        shutil.move(str(comp), target)  # move, not copy — no room for a second copy
         # best-effort: a lingering rioxarray handle can hold an interim on
         # Windows (WinError 32) — the next district-season's sweep clears it.
-        for t in [*tifs, comp]:
+        for t in tifs:
             try:
                 t.unlink(missing_ok=True)
             except PermissionError:
