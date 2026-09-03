@@ -210,7 +210,11 @@ def _process_sensor(
             if post is not None:
                 post(out)  # e.g. clip to AOI before the next 7 GB scene lands
             inv.at[i, scol], inv.at[i, ocol], inv.at[i, rcol] = "done", str(out), None
-            zf.unlink(missing_ok=True)  # drop raw only on success (keep for debug on failure)
+            # drop the raw .zip AND the .SAFE dir process_scene extracts from it
+            # (~1 GB each, idempotent-skip means they pile up otherwise) — only
+            # on success; kept on failure for debugging.
+            zf.unlink(missing_ok=True)
+            shutil.rmtree(raw_dir / f"{sid}.SAFE", ignore_errors=True)
         except PactError as exc:
             inv.at[i, scol] = "quarantined"
             inv.at[i, rcol] = exc.reason_code or f"{sensor}_process_failed"
@@ -282,11 +286,14 @@ def stage_composite(cfg_opt) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     dpolys = _district_polygons(cfg_opt).to_crs(str(cfg_opt.features.dst_crs))
     aoi_by_district = {r["district"]: r.geometry.buffer(1000.0) for _, r in dpolys.iterrows()}
-    # sweep interim GeoTIFFs a prior interrupted run left behind — on this
-    # fresh process no rioxarray handle holds them (Windows WinError 32 on
-    # in-run cleanup). Any still needed get reprocessed (status still null).
+    # sweep what a prior interrupted run left behind — interim GeoTIFFs (on
+    # this fresh process no rioxarray handle holds them: Windows WinError 32
+    # on in-run cleanup) and extracted .SAFE dirs (~1 GB each). Anything still
+    # needed gets re-downloaded/reprocessed (status still null).
     for stale in (get_paths(cfg_opt).interim / "sentinel2").glob("*.tif"):
         stale.unlink(missing_ok=True)
+    for safe in (get_paths(cfg_opt).raw / "optical").glob("*.SAFE"):
+        shutil.rmtree(safe, ignore_errors=True)
     opt = inv[inv["sensor"] == "optical"]
     for (district, season), grp in opt.groupby(["district", "season"]):
         target = out_dir / f"{district}_{season}.tif"
