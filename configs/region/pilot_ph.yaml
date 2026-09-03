@@ -44,12 +44,14 @@ season_window:
 # district-season (season_manifest.csv: "composite built from 3 of 4
 # scenes"), so a seasonal median needs only a handful of clear passes, not
 # the whole revisit stack. 03_preprocess.py keeps, per district-season:
-#   - the N lowest-cloud_cover_pct optical scenes
-#   - N evenly-spaced SAR scenes (for the deterministic-chain + gamma0
-#     check -- criterion 3 needs 1-2, this leaves margin)
+#   - the N lowest-cloud_cover_pct optical scenes PER MGRS TILE -- Sirsa
+#     spans 4 tiles (43RDN/43RDP/43REN/43REP), Ambala 2; a district-wide
+#     top-N can miss whole tiles, leaving the composite covering only part
+#     of the district (the T-107 Sirsa/2023 bug -> northern third only).
+#   - N evenly-spaced SAR scenes (criterion 3 needs 1-2, this leaves margin)
 # ponytail: re-tune / drop the cap for the full multi-district run once
 # disk + a real per-fold split exist (T-053/T-054).
-max_optical_per_season: 3
+max_optical_per_tile: 2
 max_sar_per_season: 4
 # G2 criterion 3 (SAR chain deterministic + gamma0 plausible) needs a
 # handful of scenes, not all 16 -- and a geocoded GRD interim is ~3.5 GB.

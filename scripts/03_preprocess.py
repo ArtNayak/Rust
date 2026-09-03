@@ -70,14 +70,23 @@ def _season_window(cfg, season: int) -> tuple[date, date]:
 
 
 def _decimate(inv: pd.DataFrame, cfg) -> pd.DataFrame:
-    """Cap scenes per (district, season, sensor) — pilot disk budget (see pilot_ph.yaml)."""
-    n_opt = int(cfg.region.max_optical_per_season)
+    """Cap scenes per (district, season) — pilot disk budget (see pilot_ph.yaml).
+
+    Optical: **per MGRS tile** (a large district like Sirsa spans 4 tiles;
+    picking the N lowest-cloud scenes district-wide can miss whole tiles, so
+    the composite covers only part of the district — the T-107 bug). SAR:
+    evenly spaced across the season.
+    """
+    n_per_tile = int(cfg.region.max_optical_per_tile)
     n_sar = int(cfg.region.max_sar_per_season)
     keep: list[pd.DataFrame] = []
     for (_, _, sensor), grp in inv.groupby(["district", "season", "sensor"], sort=False):
         if sensor == "optical":
-            keep.append(grp.sort_values("cloud_cover_pct", na_position="last").head(n_opt))
-        else:  # SAR: evenly spaced across the season by acquisition_time
+            for _, tile_grp in grp.groupby("tile_id"):
+                keep.append(
+                    tile_grp.sort_values("cloud_cover_pct", na_position="last").head(n_per_tile)
+                )
+        else:  # SAR
             grp = grp.sort_values("acquisition_time")
             step = max(1, len(grp) // n_sar)
             keep.append(grp.iloc[::step].head(n_sar))
