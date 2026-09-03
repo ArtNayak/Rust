@@ -2625,6 +2625,18 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
 **ADR.** none proposed — brings T-034's implementation in line with ADR-0006's rationale; a decision-log entry + M05 note, not a new ADR, unless it grows.
 
+**Progress:**
+- **2026-09-03 — diagnostic GREEN (build it).** `scratch/t108_diag.py`, Ambala/2023, per-window NDVI at the 199 label points (1 low-cloud scene per tile per window, raw B04/B08):
+
+  | window | wheat NDVI med [IQR] | non-wheat NDVI med [IQR] | \|gap\|/std |
+  |---|---|---|---|
+  | early Nov–Dec | 0.34 [0.22, 0.42] | 0.32 [0.19, 0.45] | 0.16 |
+  | **peak Jan–Feb** | **0.52 [0.26, 0.61]** | **0.39 [0.20, 0.55]** | **0.72** |
+  | late Mar–Apr | 0.28 [0.21, 0.43] | 0.24 [0.18, 0.38] | 0.23 |
+
+  Trajectory: wheat 0.33 → 0.45 → 0.32, non-wheat 0.31 → 0.37 → 0.28. The **peak window carries a real separation the single median destroyed** (T-107 median had wheat NDVI 0.36 vs non-wheat 0.39 — *inverted*), and wheat has the bigger Jan–Feb rise. IQRs still overlap → expect an *improvement*, not a clean solve (the non-wheat set clearly includes "also green in Feb" — the wheat-dominant-default labels). Building `phenophase_composite` and re-running criterion 7 per the plan.
+- **2026-09-03 — `phenophase_composite` built + tested** (`preprocess_optical/composites.py`, `configs/features/optical.yaml`, `scripts/03_preprocess.py`). 506 pass. `max_optical_per_tile` 2→1 for the re-run (3 windows × tiles keeps the interim count bounded). Re-run in progress.
+
 ---
 
 ## Blocked
