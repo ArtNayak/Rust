@@ -107,11 +107,15 @@ def test_seasonal_composite_band_mismatch_raises(tmp_path: Path) -> None:
         composites.seasonal_composite([scene1, scene2], _cfg(tmp_path))
 
 
-def test_seasonal_composite_aligns_mismatched_grids(tmp_path: Path) -> None:
-    reference = tmp_path / "reference.tif"
-    larger = tmp_path / "larger.tif"
-    ref_values = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
-    larger_values = np.array(
+def test_seasonal_composite_grid_is_union_not_first_scene(tmp_path: Path) -> None:
+    # The composite grid must be the UNION of every scene's extent, not the
+    # first scene's (pre-T-107 behaviour silently dropped everything outside
+    # the first scene -- a district split across two MGRS tiles composited to
+    # whichever tile sorted first).
+    small = tmp_path / "small.tif"
+    big = tmp_path / "big.tif"
+    small_values = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+    big_values = np.array(
         [
             [10.0, 20.0, 30.0, 40.0],
             [50.0, 60.0, 70.0, 80.0],
@@ -119,18 +123,41 @@ def test_seasonal_composite_aligns_mismatched_grids(tmp_path: Path) -> None:
             [130.0, 140.0, 150.0, 160.0],
         ]
     )
-    # Same origin/resolution as `_TRANSFORM` -- only extent differs, so
-    # `reproject_match` degenerates to an exact crop, no interpolation.
-    _write_scene(reference, {"ndvi": ref_values}, _TRANSFORM)
-    _write_scene(larger, {"ndvi": larger_values}, _TRANSFORM)
+    # Same origin/resolution as `_TRANSFORM` -- only extent differs, so the
+    # reprojection onto the union grid degenerates to an exact crop/pad.
+    _write_scene(small, {"ndvi": small_values}, _TRANSFORM)
+    _write_scene(big, {"ndvi": big_values}, _TRANSFORM)
 
-    out = composites.seasonal_composite([reference, larger], _cfg(tmp_path))
+    ndvi = _read_band(composites.seasonal_composite([small, big], _cfg(tmp_path)), "ndvi")
 
-    ndvi = _read_band(out, "ndvi")
-    assert ndvi.shape == (3, 3)  # follows the reference (first scene), not the larger one
-    cropped = larger_values[:3, :3]
-    expected = (ref_values + cropped) / 2  # median of 2 == mean
-    np.testing.assert_allclose(ndvi, expected, atol=1e-5)
+    assert ndvi.shape == (4, 4)  # the union, even though `small` is first
+    expected = np.array(
+        [
+            [5.5, 11.0, 16.5, 40.0],  # last col: only `big` covers it
+            [27.0, 32.5, 38.0, 80.0],
+            [48.5, 54.0, 59.5, 120.0],
+            [130.0, 140.0, 150.0, 160.0],  # last row: only `big` covers it
+        ],
+        dtype=np.float32,
+    )
+    np.testing.assert_allclose(ndvi, expected, atol=1e-4)
+
+
+def test_seasonal_composite_disjoint_tiles_both_survive(tmp_path: Path) -> None:
+    # The real T-107 bug: a district covered by two adjacent MGRS tiles.
+    # scene_w covers x[0,20], scene_e covers x[20,40] -- no overlap. The
+    # union must be x[0,40] with each half taking its own scene's value.
+    from rasterio.transform import from_origin
+
+    scene_w = tmp_path / "west.tif"
+    scene_e = tmp_path / "east.tif"
+    _write_scene(scene_w, {"ndvi": np.array([[0.1, 0.2]])}, from_origin(0.0, 10.0, 10.0, 10.0))
+    _write_scene(scene_e, {"ndvi": np.array([[0.7, 0.8]])}, from_origin(20.0, 10.0, 10.0, 10.0))
+
+    ndvi = _read_band(composites.seasonal_composite([scene_w, scene_e], _cfg(tmp_path)), "ndvi")
+
+    assert ndvi.shape == (1, 4)
+    np.testing.assert_allclose(ndvi, [[0.1, 0.2, 0.7, 0.8]], atol=1e-4)
 
 
 def test_seasonal_composite_multi_band_each_band_keeps_its_own_values(tmp_path: Path) -> None:

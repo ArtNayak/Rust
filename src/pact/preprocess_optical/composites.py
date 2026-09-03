@@ -18,11 +18,16 @@ task). Not config-driven: a fixed algorithmic choice, same bar as
 
 **Grid alignment, explicit, never assumed.** Each scene's own `process_scene`
 output was reprojected from *that scene's own* native footprint (T-033's
-`chain.process_scene`), so two scenes covering the same tile can still land
-on slightly different extents. The first scene in `scenes` is the reference
-grid; every other scene is explicitly `.rio.reproject_match(reference,
-resampling=Resampling.bilinear)` before stacking -- the same explicit-
-resampling discipline T-033 already established, not a new pattern.
+`chain.process_scene`), so two scenes covering the same tile -- or, more to
+the point, adjacent MGRS tiles of the same district -- land on different
+extents. The composite grid is the **union** of every scene's extent
+(snapped to the first scene's pixel origin so pixels align exactly), at the
+scenes' own resolution; every scene, the first included, is explicitly
+`.rio.reproject(...)`ed onto that union grid before stacking. A pixel only
+one scene covers takes that scene's value; where scenes overlap, the median
+as usual. Taking the first scene's extent as the grid (the pre-T-107
+behaviour) silently dropped everything outside it -- a district split across
+two tiles composited to whichever tile happened to sort first.
 
 **Per-band, not all-bands-at-once (OBS-020, T-038 live pilot).** The
 reduction across scenes is per-pixel *and per-band independent* -- one
@@ -64,6 +69,7 @@ import numpy as np
 import rasterio
 import rioxarray  # noqa: F401 -- registers the `.rio` accessor
 import xarray as xr
+from affine import Affine
 from omegaconf import DictConfig
 from rasterio.enums import Resampling
 from rasterio.windows import Window
@@ -111,9 +117,11 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
 
     Returns:
         Path to the written composite GeoTIFF, same band names as every
-        input scene, at `get_paths(cfg).interim / "sentinel2_composite" /
-        f"{hash_dataset(scenes)}.tif"` (content-addressed, order-independent
-        -- the same scene set always resolves to the same output path).
+        input scene, covering the **union** of all scenes' extents (snapped
+        to the first scene's pixel grid), at `get_paths(cfg).interim /
+        "sentinel2_composite" / f"{hash_dataset(scenes)}.tif"`
+        (content-addressed, order-independent -- the same scene set always
+        resolves to the same output path).
 
     Raises:
         PactError: `scenes` is empty, a scene's CRS doesn't match
@@ -129,18 +137,17 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         )
     dst_crs = str(cfg.features.dst_crs)
 
-    reference, band_names = _read_composite_scene(scenes[0])
-    if reference.rio.crs.to_string() != dst_crs:
-        raise PactError(
-            f"{scenes[0]}: CRS {reference.rio.crs} != cfg.features.dst_crs {dst_crs}.",
-            stage=_STAGE,
-            record_id=scenes[0].stem,
-            reason_code="crs_mismatch",
-        )
-
-    others: list[xr.DataArray] = []
-    for scene in scenes[1:]:
+    arrays: list[xr.DataArray] = []
+    _, band_names = _read_composite_scene(scenes[0])
+    for scene in scenes:
         arr, names = _read_composite_scene(scene)
+        if arr.rio.crs.to_string() != dst_crs:
+            raise PactError(
+                f"{scene}: CRS {arr.rio.crs} != cfg.features.dst_crs {dst_crs}.",
+                stage=_STAGE,
+                record_id=scene.stem,
+                reason_code="crs_mismatch",
+            )
         if names != band_names:
             raise PactError(
                 f"{scene}: band set {names} != {scenes[0]}'s {band_names}.",
@@ -148,7 +155,35 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
                 record_id=scene.stem,
                 reason_code="band_mismatch",
             )
-        others.append(arr)
+        arrays.append(arr)
+
+    # Composite grid = union of every scene's extent, snapped to the first
+    # scene's pixel origin (so every scene resamples onto exactly aligned
+    # pixels, no half-pixel drift) at the scenes' own resolution. Not the
+    # first scene's extent -- that dropped everything the other scenes cover
+    # outside it (a two-MGRS-tile district -> half a district, T-107).
+    ref_t = arrays[0].rio.transform()
+    res_x, res_y = abs(ref_t.a), abs(ref_t.e)
+    ox, oy = ref_t.c, ref_t.f  # first scene's top-left corner
+    lefts, bottoms, rights, tops = zip(*(a.rio.bounds() for a in arrays), strict=True)
+    # snap each edge onto the first scene's pixel grid, outward
+    minx = ox + np.floor((min(lefts) - ox) / res_x) * res_x
+    maxx = ox + np.ceil((max(rights) - ox) / res_x) * res_x
+    maxy = oy + np.ceil((max(tops) - oy) / res_y) * res_y
+    miny = oy + np.floor((min(bottoms) - oy) / res_y) * res_y
+    width = int(round((maxx - minx) / res_x))
+    height = int(round((maxy - miny) / res_y))
+    transform = Affine(res_x, 0.0, minx, 0.0, -res_y, maxy)
+
+    def _on_grid(band: xr.DataArray) -> xr.DataArray:
+        out = band.rio.reproject(
+            dst_crs,
+            shape=(height, width),
+            transform=transform,
+            resampling=Resampling.bilinear,
+            nodata=np.nan,
+        )
+        return out.isel(band=0, drop=True) if "band" in out.dims else out
 
     # Write each band straight to disk as it's computed instead of collecting
     # all of them in a dict first (OBS-020's sibling, found the same way --
@@ -159,7 +194,6 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
     # top of each iteration's own ~7GB working set). Per-band was already the
     # fix for stacking all bands at once (OBS-020); this is per-band *and*
     # write-as-you-go, so at most one band's worth of extra memory is live.
-    height, width = reference.isel(band=0).shape
     out_path = get_paths(cfg).interim / "sentinel2_composite" / f"{hash_dataset(scenes)}.tif"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # Row-tiled median (OBS-024). numpy's nanmedian on NaN data routes through
@@ -185,7 +219,7 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         count=len(band_names),
         dtype="float32",
         crs=dst_crs,
-        transform=reference.rio.transform(),
+        transform=transform,
         nodata=np.nan,
         compress="deflate",
         predictor=3,
@@ -193,11 +227,7 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
         bigtiff="YES",
     ) as dst:
         for i, name in enumerate(band_names):
-            band_ref = reference.isel(band=i)
-            band_arrays = [band_ref] + [
-                other.isel(band=i).rio.reproject_match(band_ref, resampling=Resampling.bilinear)
-                for other in others
-            ]
+            band_arrays = [_on_grid(a.isel(band=i)) for a in arrays]
             stacked = xr.concat(band_arrays, dim="_scene")
             for row0 in range(0, height, tile_rows):
                 row1 = min(row0 + tile_rows, height)

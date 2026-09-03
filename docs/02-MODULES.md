@@ -258,6 +258,13 @@ def seasonal_composite(scenes: list[Path], cfg) -> Path: ...
 # NOTE: composites are used ONLY for crop masking and parcel segmentation (M07).
 # They are NEVER used as model input — ADR-0008 forbids temporal compositing
 # in the modelling path.
+# note 2026-09-03 (T-107): composite grid is the UNION of all scenes' extents
+# (snapped to the first scene's pixel origin), not the first scene's extent.
+# The old "first scene is the reference grid" behaviour silently dropped
+# everything the other scenes covered outside scene[0] — a district split
+# across two adjacent MGRS tiles composited to whichever tile sorted first
+# (T-107 pilot: Sirsa → northern third only). CRS check now applies to every
+# scene, not just the first.
 ```
 
 **Key decisions.** ADR-0005 (band resampling to 10 m), ADR-0008 (no compositing in the model path — note the deliberate, narrow exception above).
