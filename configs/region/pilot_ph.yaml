@@ -49,7 +49,7 @@ season_window:
 #     check -- criterion 3 needs 1-2, this leaves margin)
 # ponytail: re-tune / drop the cap for the full multi-district run once
 # disk + a real per-fold split exist (T-053/T-054).
-max_optical_per_season: 8
+max_optical_per_season: 6
 max_sar_per_season: 4
 # G2 criterion 3 (SAR chain deterministic + gamma0 plausible) needs a
 # handful of scenes, not all 16 -- and a geocoded GRD interim is ~3.5 GB.
