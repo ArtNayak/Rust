@@ -133,6 +133,32 @@ def test_download_scenes_marks_done_and_records_checksum(
     assert (tmp_path / "sar" / "scene-a.zip").read_bytes() == content
 
 
+def test_download_scenes_quarantines_a_zip_asset_that_isnt_a_zip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A zip asset with no checksum (common for CDSE S2): a truncated transfer
+    # or an HTML error page would pass as "done" and then crash preprocessing
+    # with BadZipFile. Verify the archive opens; quarantine if not.
+    _patch_auth(monkeypatch)
+    item = _make_item(
+        "scene-a",
+        {"prod": pystac.Asset(href="https://cdse/scene-a.zip", media_type="application/zip")},
+    )
+    monkeypatch.setattr(download, "get_item", lambda scene_id, sensor, client: item)
+    monkeypatch.setattr(
+        download,
+        "_http_session",
+        lambda: _FakeSession(lambda h: _FakeResponse(200, [b"<html>error</html>"])),
+    )
+
+    inv = _inv([{"scene_id": "scene-a", "sensor": "optical", "download_status": "pending"}])
+    result = download.download_scenes(inv, tmp_path, _CFG)
+
+    assert result.iloc[0]["download_status"] == "quarantined"
+    assert result.iloc[0]["quarantine_reason"] == "corrupt_download"
+    assert not (tmp_path / "optical" / "scene-a.zip").exists()  # discarded, not left
+
+
 def test_download_scenes_skips_already_done_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

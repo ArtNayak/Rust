@@ -140,6 +140,17 @@ def test_boa_reflectance_params_raises_when_metadata_missing(tmp_path: Path) -> 
 # --- process_scene (monkeypatched _open_scene_bands) -------------------------
 
 
+def test_ensure_extracted_raises_pacterror_on_a_corrupt_zip(tmp_path: Path) -> None:
+    # A truncated / error-page download that slipped past acquisition must
+    # quarantine the scene (PactError), not crash the batch with BadZipFile.
+    bad = tmp_path / "S2A_MSIL2A_TRUNCATED.zip"
+    bad.write_bytes(b"<html>not a zip</html>")
+
+    with pytest.raises(PactError) as exc:
+        chain._ensure_extracted(bad)
+    assert exc.value.reason_code == "corrupt_product"
+
+
 def test_process_scene_writes_expected_bands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

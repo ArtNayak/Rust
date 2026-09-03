@@ -215,6 +215,10 @@ def _process_sensor(
             inv.at[i, scol] = "quarantined"
             inv.at[i, rcol] = exc.reason_code or f"{sensor}_process_failed"
             _LOGGER.info("%s: quarantined %s (%s)", sensor, sid, inv.at[i, rcol])
+        except Exception as exc:  # noqa: BLE001 - one bad scene never aborts the batch
+            inv.at[i, scol] = "quarantined"
+            inv.at[i, rcol] = f"{type(exc).__name__}: {exc}"[:200]
+            _LOGGER.warning("%s: quarantined %s (%s)", sensor, sid, inv.at[i, rcol])
         _write_inv(inv, _inv_path(cfg))  # checkpoint per scene
     _LOGGER.info("%s: %s", sensor, inv.loc[inv["sensor"] == sensor, scol].value_counts().to_dict())
 

@@ -111,8 +111,16 @@ def _ensure_extracted(scene: Path) -> Path:
         return scene
     dest = scene.parent / f"{scene.stem}.SAFE"
     if not dest.exists():
-        with zipfile.ZipFile(scene) as zf:
-            zf.extractall(scene.parent)
+        try:
+            with zipfile.ZipFile(scene) as zf:
+                zf.extractall(scene.parent)
+        except zipfile.BadZipFile as exc:
+            raise PactError(
+                f"{scene} is not a valid zip archive (corrupt/truncated download).",
+                stage=_STAGE,
+                record_id=scene.stem,
+                reason_code="corrupt_product",
+            ) from exc
     return dest
 
 

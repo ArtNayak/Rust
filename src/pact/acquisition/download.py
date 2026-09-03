@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -160,19 +161,36 @@ def _download_one(scene_id: str, sensor: str, dest: Path, client: Client, token:
         expected = _expected_sha256(asset)
         path = _dest_path(dest, sensor, scene_id)
 
+        is_zip = asset.media_type == "application/zip"
+
         _stream_download(asset.href, token, path)
         actual = _sha256_of(path)
-        if expected is not None and actual != expected:
-            path.unlink()  # corrupt — discard and re-fetch once from scratch
+        bad_sum = expected is not None and actual != expected
+        # No checksum on the CDSE asset (common for S2) means a truncated
+        # transfer or an HTML error page silently passes as "done" -- and
+        # then crashes preprocessing with a BadZipFile. Verify the archive
+        # actually opens.
+        bad_zip = is_zip and not zipfile.is_zipfile(path)
+        if bad_sum or bad_zip:
+            path.unlink()  # discard and re-fetch once from scratch
             _stream_download(asset.href, token, path)
             actual = _sha256_of(path)
-            if actual != expected:
+            if expected is not None and actual != expected:
                 path.unlink(missing_ok=True)
                 raise PactError(
                     f"Checksum mismatch for {scene_id} persisted after retry.",
                     stage="acquisition",
                     record_id=scene_id,
                     reason_code="checksum_mismatch",
+                )
+            if is_zip and not zipfile.is_zipfile(path):
+                path.unlink(missing_ok=True)
+                raise PactError(
+                    f"{scene_id} is not a valid zip archive after retry "
+                    "(truncated transfer or an error page).",
+                    stage="acquisition",
+                    record_id=scene_id,
+                    reason_code="corrupt_download",
                 )
         return actual
     except PactError:
