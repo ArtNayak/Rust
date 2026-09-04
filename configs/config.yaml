@@ -63,3 +63,7 @@ phenology:
   # No literature source for this number; a working default, revisit against
   # real district composites before Gate G3.
   min_r2: 0.7
+  # Emergence GDD requirement for sowing back-projection (Q16 default,
+  # core.constants.GDD_EMERGENCE_REQUIREMENT_C -- source cited there).
+  # No real per-parcel sowing records exist yet to adjust this against.
+  emergence_gdd_requirement: 130.0

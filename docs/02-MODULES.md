@@ -478,10 +478,25 @@ def extract_phenophases(fit: CurveFit) -> Phenophases: ...   # greenup, peak, se
     # series, always returns a CurveFit for the caller to route on. extract_phenophases
     # raises PactError on a quality_ok=False fit rather than extracting from it --
     # peak is the argmax of the fitted curve on a fine grid, not the S/A midpoint.
+    # amendment 2026-09-05 (T-047): CurveFit gained `s_stderr: float` -- the
+    # green-up parameter's standard error from curve_fit's covariance (NaN if
+    # non-convergent), the real per-fit uncertainty source for sowing.py below.
 
 # sowing.py
 def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg) -> tuple[date, float]: ...
     # back-project from greenup using emergence GDD requirement; returns (date, uncertainty_days)
+    # note 2026-09-05 (T-047): greenup's day-of-year (fit.params.s) is matched by
+    # date identity against gdd's time index (same convention as meteo.gdd's
+    # _cumsum_since_doy/accumulate_gdd -- never a dayofyear>= comparison, for the
+    # same Dec-Jan boundary correctness). Walks backward day-by-day accumulating
+    # gdd (vectorized reversed-cumsum + first-crossing-index, since gdd>=0 always)
+    # until cfg.phenology.emergence_gdd_requirement (Q16 default, core.constants.
+    # GDD_EMERGENCE_REQUIREMENT_C=130.0, WebSearch-confirmed literature). Raises
+    # PactError on a rejected fit or non-finite s_stderr; MissingDataError if
+    # greenup isn't in gdd's index or there's insufficient pre-greenup GDD
+    # history -- never fabricates an estimate (R7). uncertainty_days = fit.
+    # s_stderr directly (first-order: a greenup-date shift shifts the
+    # back-projected sowing date by the same amount).
 
 # thermaltime.py
 def thermal_time_axis(sowing: date, daily_gdd: xr.DataArray) -> pd.Series: ...   # τ(t)

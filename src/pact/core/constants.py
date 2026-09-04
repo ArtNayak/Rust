@@ -51,6 +51,17 @@ CONDUCIVE_RH_THRESHOLD_PCT = 90.0
 CANDIDATE_LOW_NDVI_THRESHOLD = 0.2
 CANDIDATE_HIGH_NDVI_THRESHOLD = 0.5
 
+# Q16 default (docs/08-OPEN-QUESTIONS.md): "value from wheat phenology
+# literature ... source cited ... treat as a config value." Winter-wheat
+# emergence GDD requirement, base 0C (matches this project's own
+# GDD_T_BASE_C): WebSearch-confirmed agronomy extension guidance --
+# ~80 GDD to germinate + ~50 GDD to emerge, ~130 GDD total. Used by
+# `phenology.sowing.estimate_sowing_date` (T-047) as `cfg.phenology.
+# emergence_gdd_requirement`'s default. No real per-parcel sowing records
+# exist yet to adjust it against (Q16's "validate ... and adjust once");
+# revisit once T-049/real anchoring data exists.
+GDD_EMERGENCE_REQUIREMENT_C = 130.0
+
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
 # No documented quota is published, so this is a general-purpose HTTP retry

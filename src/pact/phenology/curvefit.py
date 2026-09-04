@@ -64,6 +64,10 @@ class CurveFit:
         quality_ok: Fit-quality gate result — False means the fit must not be
             used (ADR-0025: "bad fits are rejected, not accepted").
         quality_reason: Why the gate failed, or None if `quality_ok`.
+        s_stderr: Standard error of the green-up parameter `s`, from
+            `scipy.optimize.curve_fit`'s covariance matrix (`NaN` when the
+            optimizer didn't converge). T-047's real per-fit sowing-date
+            uncertainty source — not fabricated separately.
     """
 
     params: DoubleLogisticParams
@@ -72,6 +76,7 @@ class CurveFit:
     r2: float
     quality_ok: bool
     quality_reason: str | None
+    s_stderr: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -137,7 +142,7 @@ def fit_double_logistic(t: np.ndarray, ndvi: np.ndarray, cfg: DictConfig) -> Cur
     try:
         if ss_tot <= 0:
             raise RuntimeError("degenerate series: ndvi is constant")
-        popt, _ = scipy.optimize.curve_fit(
+        popt, pcov = scipy.optimize.curve_fit(
             _double_logistic, t, ndvi, p0=p0, bounds=(lower, upper), maxfev=10_000
         )
     except (RuntimeError, ValueError) as exc:
@@ -154,6 +159,9 @@ def fit_double_logistic(t: np.ndarray, ndvi: np.ndarray, cfg: DictConfig) -> Cur
     params = DoubleLogisticParams(*(float(v) for v in popt))
     residuals = ndvi - _double_logistic(t, *popt)
     r2 = 1.0 - float(np.sum(residuals**2)) / ss_tot
+    # index 2 = `s` (green-up), matching DoubleLogisticParams field order.
+    s_var = float(pcov[2, 2])
+    s_stderr = float(np.sqrt(s_var)) if np.isfinite(s_var) and s_var >= 0 else float("nan")
 
     min_r2 = float(cfg.phenology.min_r2)
     if r2 < min_r2:
@@ -168,7 +176,13 @@ def fit_double_logistic(t: np.ndarray, ndvi: np.ndarray, cfg: DictConfig) -> Cur
         quality_ok, reason = True, None
 
     return CurveFit(
-        params=params, t=t, ndvi=ndvi, r2=r2, quality_ok=quality_ok, quality_reason=reason
+        params=params,
+        t=t,
+        ndvi=ndvi,
+        r2=r2,
+        quality_ok=quality_ok,
+        quality_reason=reason,
+        s_stderr=s_stderr,
     )
 
 
