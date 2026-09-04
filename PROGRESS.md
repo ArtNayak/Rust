@@ -280,7 +280,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 ### P3 — Feature store, phenology, references
 | Task | Status | Notes |
 |---|---|---|
-| T-042 Feature store schema | TODO | |
+| T-042 Feature store schema | DONE | `PARCEL_OBS_SCHEMA` (62 fields) + `SAR_FEATURES`(14)/`OPT_FEATURES`(28)/`MET_FEATURES`(9) — see Task log |
 | T-043 Zonal statistics | TODO | std/p90−p10 are features |
 | T-044 Writer / reader | TODO | |
 | T-045 Validation | TODO | |
@@ -2870,6 +2870,34 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 - 2026-09-04 — filed.
 
 ---
+
+### T-042 — Feature store schema · M08 · deps: T-041
+
+**Status:** DONE · **Started:** 2026-09-05 · **Completed:** 2026-09-05
+
+**Plan**
+- Files created: `src/pact/featurestore/schema.py` (declared in `01-ARCHITECTURE.md` §4, line 205), `tests/unit/featurestore/__init__.py`, `tests/unit/featurestore/test_schema.py`
+- Files modified: none
+- Public API added: `PARCEL_OBS_SCHEMA: pa.Schema`, `SAR_FEATURES: list[str]` (14), `OPT_FEATURES: list[str]` (28), `MET_FEATURES: list[str]` (9) — exact names/order per `02-MODULES.md` M08 and contract C-05
+- Contracts touched: C-05 (`ParcelObservation`) — this task defines its frozen schema constant; does not write or read any data
+- Tests to add:
+  - `test_sar_features_count` / `test_opt_features_count` / `test_met_features_count` — length + exact membership match C-05's feature lists
+  - `test_schema_column_count_matches_contract` — 11 key/metadata columns + 14 + 28 + 9 = 62 fields total, no more, no less
+  - `test_schema_field_names_are_frozen_set` — `PARCEL_OBS_SCHEMA.names` is exactly keys ∪ SAR ∪ OPT ∪ MET, no duplicates
+  - `test_key_metadata_nullability_matches_contract` — `tau_gdd`/`days_since_sowing` nullable, `obs_id`/`parcel_id`/`state`/`district`/`season`/`modality`/`acquisition_time`/`quality_flag`/`is_available` non-nullable
+  - `test_feature_columns_nullable` — every SAR/OPT/MET column is nullable (structural: a `sar` row leaves `OPT_FEATURES`/`MET_FEATURES` null, and vice versa — this is schema-shape, not the ADR-0028 "silent NaN" case T-045 enforces)
+  - `test_regression_schema_is_frozen_constant_not_rebuilt` — importing schema.py twice / calling nothing yields the identical object each time (guards against accidentally making it a factory function, which would defeat "frozen constant validated on every write")
+- Risks / what could break: none downstream yet — T-043/T-044/T-045 are the first real consumers and don't exist. The one real design call: C-05's per-modality feature tables don't state Null?/type for feature columns (only the keys/metadata table does). Decision, not covered by an ADR: all SAR/OPT/MET columns are `float64`, `nullable=True` — required structurally (an `opt` row has null SAR/MET columns) and consistent with C-05's stated NaN exceptions (residuals, `dpsvi`, zero-denominator indices). `pass_direction_code` and `relative_orbit` (SAR) are integer-valued in nature but contract lists them under "SAR features" without a type table — kept `float64` for schema uniformity across the feature block (matches `dpsvi`/ratio columns already float; avoids a mixed-type block); documented in the module docstring, not silently assumed. `modality` typed as plain `string`, not a pyarrow dictionary/enum — validation of its 3 allowed values is T-045's job (`validate_parcel_obs`), matching `05-DATA-CONTRACTS.md`'s "enum" columns elsewhere in this repo (e.g. C-01 `rust_type`) which are stored as plain strings, not a native Arrow enum.
+- Defaults assumed: none from `08-OPEN-QUESTIONS.md` — no open question covers this.
+
+**Actual**
+- What was built: `src/pact/featurestore/schema.py` — `SAR_FEATURES` (14), `OPT_FEATURES` (28), `MET_FEATURES` (9) name lists and `PARCEL_OBS_SCHEMA` (a 62-field `pa.Schema`: 11 key/metadata fields + the three feature blocks). 8 unit tests in `tests/unit/featurestore/test_schema.py`.
+- Deviations from plan: none — built exactly as planned, same file, same test names.
+- Decisions taken: (1) all SAR/OPT/MET feature columns typed `float64`/`nullable=True`, including the two SAR columns that are integer-valued in concept (`pass_direction_code`, `relative_orbit`) — C-05 gives no type table for the feature blocks, only for keys/metadata, so uniform `float64` across the feature block was chosen over guessing a narrower int type per column. (2) `modality` stored as plain `pa.string()`, not a native Arrow dictionary/enum, matching how C-01's `rust_type` (also "enum" in the contract) is stored elsewhere in this repo — value-membership validation is explicitly deferred to `validate_parcel_obs` (T-045), not built here. (3) Feature-column nullability is structural (a `sar` row's `OPT_FEATURES`/`MET_FEATURES` are null by construction), documented in the module docstring so T-045 doesn't mistake this for the ADR-0028 "silent NaN" case it needs to police at the value level.
+- Defaults assumed: none (no open question covered this).
+- New ADRs proposed: none — the two type/enum decisions above are schema-shape choices within C-05's existing wording, not new architectural decisions; recorded here and in the module docstring instead.
+- Follow-ups filed: none new.
+- Verification: full Step-5 checklist run — `pytest tests/unit/featurestore` (8/8 pass), full suite (`python -m pytest -q`, 519 passed, up from 511 pre-task), `ruff check`/`ruff format --check` clean, `mypy src/pact/featurestore/schema.py` clean, no file outside the declared structure, no TODOs, no commented-out code. **Falsifiability check performed**: temporarily dropped `gamma0_vv_db` from `SAR_FEATURES` on disk — `test_sar_features_count_and_membership` and `test_schema_column_count_matches_contract` both failed as expected, then the change was reverted and the suite re-confirmed green. Leakage checklist: N/A — this task defines a schema constant only; no fold, split, neighbourhood, or cross-row statistic is computed.
 
 ## Blocked
 
