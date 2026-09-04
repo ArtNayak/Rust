@@ -283,7 +283,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-042 Feature store schema | DONE | `PARCEL_OBS_SCHEMA` (62 fields) + `SAR_FEATURES`(14)/`OPT_FEATURES`(28)/`MET_FEATURES`(9) — see Task log |
 | T-043 Zonal statistics | DONE | Exact area-weighted partial-pixel intersection — see Task log |
 | T-044 Writer / reader | DONE | pyarrow.dataset hive write/read, ArrowDtype round-trip — see Task log |
-| T-045 Validation | TODO | |
+| T-045 Validation | DONE | NaN-permitted-by-modality + quality_flag gate, dB/reflectance ranges — see Task log |
 | T-046 Phenology curve fitting | TODO | |
 | T-047 Sowing date estimation | TODO | |
 | T-048 Thermal-time axis | TODO | Lever L2 |
@@ -2961,6 +2961,35 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 - New ADRs proposed: none — implements ADR-0014 as written.
 - Follow-ups filed: none new.
 - Verification: full Step-5 checklist — `pytest tests/unit/featurestore` (22/22 pass, up from 8), full suite (`python -m pytest -q`, 533 passed, up from 525 pre-task), `ruff check`/`ruff format --check` clean, `mypy src/pact/featurestore/writer.py src/pact/featurestore/reader.py` clean. **Falsifiability check performed**: temporarily replaced `table.to_pandas(types_mapper=pd.ArrowDtype)` with plain `table.to_pandas()` in `reader.py` — `test_round_trip_preserves_dtypes_and_values` failed as expected (`days_since_sowing` came back `double` instead of nullable `int64`), the other 3 reader tests still passed, then reverted via a `.bak` backup/restore and re-confirmed all 22 green. Leakage checklist: N/A — pure I/O (write/read a Parquet tree), no cross-row statistic, fold, or neighbourhood computed; M08 is explicitly not fold-dependent (`01-ARCHITECTURE.md` module table).
+
+### T-045 — Feature store validation · M08 · deps: T-044
+
+**Status:** DONE · **Started:** 2026-09-05 · **Completed:** 2026-09-05
+
+**Plan**
+- Files created: `src/pact/featurestore/validate.py` (declared, `01-ARCHITECTURE.md` §4), `tests/unit/featurestore/test_validate.py`
+- Files modified: none
+- Public API added: `validate_parcel_obs(df: pd.DataFrame) -> ValidationReport`, `assert_valid(df: pd.DataFrame) -> None` (raises `DataContractViolation`), plus a `Violation`/`ValidationReport` dataclass pair (not declared anywhere else — no existing report type in the repo to reuse, checked via grep).
+- Contracts touched: C-05 value-level invariants, scoped per `schema.py`'s own docstring to exactly: dB ranges, reflectance ranges, NaN-only-where-permitted, plus `modality` enum membership (explicitly deferred to this task by `schema.py`). Also `valid_pixel_frac` range and `is_available == True`, both explicit C-05 invariants. **Not** re-checking column-set framing (T-044/writer's job via `pa.Table.from_pandas(schema=...)`) or "no interpolated row" / "met rows are district-scale" (not checkable from a DataFrame alone — documentation-level invariants, not data-level).
+- NaN-permitted-columns-by-modality (no ADR/open-question states these lists explicitly; derived from C-05's prose "residual columns, dpsvi, any index whose denominator was zero"):
+  - `sar`: `dpsvi`, `peer_resid_gamma0_vv_db`, `peer_resid_gamma0_vh_db`
+  - `opt`: all 10 index columns (`ndvi`…`ndmi` — any index's denominator can be zero) + `peer_resid_ndvi`, `peer_resid_ndre`, `self_resid_ndvi`
+  - `met`: none
+  - `tau_gdd` (metadata field): permitted NaN regardless of modality (pre-anchoring)
+  - Each permitted NaN must be accompanied by `quality_flag > 0` — the schema has no separate per-column flag columns (checked: `schema.py` defines only `quality_flag`), so "explicit per-column flag" in C-05's wording resolves to `quality_flag`; an unflagged permitted-NaN is still a violation (`unflagged_nan`).
+- `Violation(column, reason_code, n_rows)` / `ValidationReport(violations: list[Violation])` with `is_valid` property. `assert_valid` raises `DataContractViolation` (message names the first offending column + its row count + total violation count; `reason_code` = that violation's code).
+- Tests to add: one deliberate-violation fixture per check (bad modality string, gamma0 db out of [-35,5], reflectance band out of [0,1.6], valid_pixel_frac out of [0,1], `is_available=False`, unpermitted NaN in a non-exempt column, permitted NaN without `quality_flag>0`) each individually caught; a fully clean fixture passes with `is_valid=True`; `assert_valid` raises `DataContractViolation` naming column+count on a bad fixture and is silent on a clean one.
+- Risks: over/under-scoping the NaN-permitted list — mitigated by taking C-05's literal wording ("any index whose denominator was zero") as "all 10 index columns", the conservative reading (doesn't hide a genuine index-computation bug as an unrelated violation, since a wrongly-NaN index still requires `quality_flag>0` to pass).
+- Defaults assumed: none from `08-OPEN-QUESTIONS.md` — no open question covers validation scope.
+
+**Actual**
+- What was built: `src/pact/featurestore/validate.py` — `Violation`/`ValidationReport` dataclasses, `validate_parcel_obs(df) -> ValidationReport` (never raises), `assert_valid(df) -> None` (raises `DataContractViolation`). 10 unit tests in `tests/unit/featurestore/test_validate.py`. `tests/unit/featurestore/` now totals 32 (schema 8 + zonal 6 + writer 4 + reader 4 + validate 10).
+- Deviations from plan: none — same file, same signatures, same NaN-permitted-by-modality lists as planned.
+- Decisions taken: as planned. Scoped strictly to the value-level invariants `schema.py`'s own docstring assigns to this task (dB ranges, reflectance ranges, NaN-only-where-permitted) plus the two other explicit C-05 invariants cheap to check from a DataFrame (`valid_pixel_frac` range, `is_available == True`) and `modality` enum membership (explicitly deferred here by `schema.py`). Did **not** re-check the frozen column set (T-044/writer's job) or "no interpolated row" / "met rows are district-scale" (not observable from values alone — documentation-level invariants). "Any index whose denominator was zero" read as all 10 `OPT_FEATURES` index columns being NaN-permitted (conservative: doesn't silently swallow a genuinely broken index computation, since it still requires `quality_flag > 0` to pass). No per-column flag columns exist in the frozen schema, so "explicit per-column flag" in C-05's wording resolves to `quality_flag > 0` — an unflagged permitted-NaN is `unflagged_nan`, a non-exempt NaN is `unpermitted_nan`.
+- Defaults assumed: none.
+- New ADRs proposed: none — a scope/interpretation call within the module spec's declared API and C-05's existing wording, not a new architectural decision; recorded here and in the module docstring.
+- Follow-ups filed: none new.
+- Verification: full Step-5 checklist — `pytest tests/unit/featurestore` (32/32 pass, up from 22), full suite (`python -m pytest -q`, 543 passed, up from 533 pre-task), `ruff check`/`ruff format --check` clean (one round of auto-formatting for line length), `mypy src/pact/featurestore/validate.py` clean. **Falsifiability check performed**: temporarily replaced the `quality_flag > 0` flag-gate (`unflagged = nan_mask & (sub["quality_flag"] <= 0)`) with a no-op (`nan_mask & False`) via a `.bak` backup — `test_permitted_nan_without_flag_caught` failed as expected (no `unflagged_nan` violation raised), the other 9 tests still passed, then reverted and re-confirmed 32/32 green. Leakage checklist: N/A — pure per-row/per-column value checks, no fold/split/cross-row statistic; M08 is explicitly not fold-dependent (`01-ARCHITECTURE.md` module table).
 
 ## Blocked
 
