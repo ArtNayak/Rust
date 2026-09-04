@@ -2659,6 +2659,34 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
 ---
 
+### T-109 — Gate G2 caveat: Ambala/Sirsa label quality upgrade (3-tier, phenophase basis) · M07 · deps: T-108
+
+**Status:** IN_PROGRESS · **Started:** 2026-09-04 · deps: T-108 (DONE)
+
+**Origin.** T-108 lifted criterion-7 within-district balanced accuracy to ~0.60 with phenophase features but not to a usable level. Root cause's other half: the Ambala/Sirsa `claude_visual_review` labels are "Haryana wheat-dominant-default" — every green-in-peak cropland point was called wheat, so the label set is really "green vs not-green" and no feature can separate wheat from mustard/chickpea/fodder within it. Operator chose caveat-resolution **(a)** in full: re-review the existing points with the stricter **Karnataka 3-tier method**, phenophase composites as the visual basis. Keep phenophase features regardless.
+
+**Plan.**
+1. **Review harness** (`scratch/t109_review.py`, not committed): for each Ambala/Sirsa × {2023,2024} label point — sample the T-108 phenophase composite at the point → (a) NDVI trajectory `early → peak → late`, (b) a small true-colour chip (B04/B03/B02) per window at ~30–40 px around the point, (c) an ESRI World Imagery chip (`server.arcgisonline.com`, keyless, ~400 m) for field geometry / permanent features — same source as the Ambala/2019 review. Tile into numbered contact sheets (one per district-season, ~5×5).
+2. **Re-review, 3-tier** (Dharwad precedent, adapted — Haryana *is* wheat-dominant so tier-2 is more populated than in Karnataka, but the rule is the same):
+   - **confident non-wheat** (`label=0`, `confidence=high`) — permanent non-ag (settlement, canal, forest, water, built, bare) OR a real non-wheat **phenology** signal: evergreen across all 3 windows (orchard/plantation/perennial), green early + brown by peak (short-cycle crop), still green in the late window past wheat senescence (sugarcane/fodder/late-sown), OR orchard/row-crop texture.
+   - **flagged wheat** (`label=1`, `confidence=low`, `label_confidence_note` set) — wheat-like trajectory (moderate early, Jan–Feb peak, senescing by late) + clean broadcast-sown field geometry + no counter-signal.
+   - **confident wheat** (`label=1`, `confidence=high`) — the trajectory + geometry are textbook and unambiguous. Used sparingly.
+   - **skip** (`label=NaN`, pending) — trajectory genuinely ambiguous (e.g. a phenophase window is cloud-gapped at that point, or two crops are indistinguishable).
+3. **Merge** into `season={2023,2024}/labels.parquet` — overwrite `label` / `label_confidence` / `label_confidence_note` for Ambala/Sirsa rows only, keep `label_id` / `geometry` / `split` / everything else. C-15 invariants asserted on write (`scratch/t109_merge.py`). Record the W↔NW flip / high→low / new-skip counts per district-season.
+4. **Re-run criterion 7** — `python scripts/04_build_parcels.py --region pilot_ph --stage mask` (composites already on disk from T-108, no re-download). Report the new balanced-accuracy table next to the T-107-median and T-108-phenophase-old-labels numbers in the G2 re-evaluation. State whether it clears ~0.75-on-≥3/4 with **Sirsa/2023 excluded**.
+5. `season_manifest.csv` note; `docs/02-MODULES.md` M07 dated note; commit + push.
+
+**Scope.** Seasons 2023 + 2024 only (~798 points; Sirsa/2023's ~156 corrupt-tile points re-reviewed for completeness but not counted). The other 6 Ambala/Sirsa seasons keep T-038 labels until the full P4 re-run picks up the same method.
+
+**Risks.** (1) ~640 effective points of real visual judgement — the bulk of the work, done district-season by district-season. (2) If the 3-tier re-review still leaves criterion 7 near-chance, the honest conclusion is that `claude_visual_review` (however careful) cannot substitute for crop-type ground truth here, and the operator faces the (b)/(c) choice again — report it straight, do not nudge. (3) Fewer labelled points after skips → smaller `n_train`; acceptable, recorded.
+
+**ADR.** none — label-review quality within ADR-0006. `label_source` stays `claude_visual_review`.
+
+**Progress:**
+- 2026-09-04 — task filed (`docs/04-TASKS.md` T-109), plan written. Building the review harness.
+
+---
+
 ## Blocked
 
 | Task | Blocker | Options considered | Recommendation | Asked on |
