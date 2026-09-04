@@ -62,6 +62,22 @@ CANDIDATE_HIGH_NDVI_THRESHOLD = 0.5
 # revisit once T-049/real anchoring data exists.
 GDD_EMERGENCE_REQUIREMENT_C = 130.0
 
+# Q15 default (docs/08-OPEN-QUESTIONS.md): "Approximately first-node stage to
+# late grain fill. Set initial bounds from wheat GDD literature in Phase 3,
+# validate against observed NDVI curves, and record the final values in
+# config." Cumulative GDD since sowing, base 0C (matches GDD_T_BASE_C).
+# WebSearch-confirmed agronomy sources: ~400-500 GDD sowing-to-jointing/
+# first-node (Zadoks 31, ~100 GDD/leaf phyllochron to the 4-5 leaf stage
+# jointing reaches), ~1330 GDD sowing-to-maturity (NDAWN's "~2400 GDD degF,
+# base 32F" converted to Celsius-degree-days, /1.8) -- late grain fill sits
+# somewhat before full maturity. No real anchored phenology-vs-GDD curves
+# exist yet to validate against (same gap as GDD_EMERGENCE_REQUIREMENT_C);
+# working defaults, revisit before Gate G3. Used by
+# `phenology.thermaltime.analysis_window_tau` (T-048) as
+# `cfg.phenology.analysis_window_{start,end}_gdd`'s defaults.
+ANALYSIS_WINDOW_START_GDD_C = 450.0
+ANALYSIS_WINDOW_END_GDD_C = 1200.0
+
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
 # No documented quota is published, so this is a general-purpose HTTP retry

@@ -502,6 +502,15 @@ def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg) -> tuple[date, f
 def thermal_time_axis(sowing: date, daily_gdd: xr.DataArray) -> pd.Series: ...   # τ(t)
 def reindex_to_tau(obs: pd.DataFrame, tau: pd.Series) -> pd.DataFrame: ...
 def analysis_window_tau(cfg) -> tuple[float, float]: ...   # first node → late grain fill, in GDD
+    # note 2026-09-05 (T-048): thermal_time_axis reindexes meteo.gdd.accumulate_gdd's
+    # output (sowing date -> day-of-year) onto a date-indexed pd.Series -- no
+    # reimplementation of the accumulation itself (R2). reindex_to_tau matches by
+    # normalized (time-of-day stripped) calendar date and raises MissingDataError
+    # on any unmatched acquisition date rather than dropping it, which is what
+    # makes "preserves observation count exactly" true by construction. Analysis
+    # window bounds are cfg.phenology.analysis_window_{start,end}_gdd (Q15 default,
+    # core.constants.ANALYSIS_WINDOW_{START,END}_GDD_C = 450.0/1200.0,
+    # WebSearch-confirmed literature -- working default, revisit before Gate G3).
 
 # fallback.py
 def sar_phenology(vh_series: pd.DataFrame, cfg) -> CurveFit | None: ...   # fallback 1
