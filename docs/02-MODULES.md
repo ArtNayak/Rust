@@ -255,9 +255,21 @@ def process_batch(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...
 
 # composites.py
 def seasonal_composite(scenes: list[Path], cfg) -> Path: ...
+def phenophase_composite(windows: dict[str, list[Path]], cfg) -> Path: ...
 # NOTE: composites are used ONLY for crop masking and parcel segmentation (M07).
 # They are NEVER used as model input — ADR-0008 forbids temporal compositing
 # in the modelling path.
+# note 2026-09-04 (T-108): phenophase_composite stacks per-Rabi-window medians
+# (early Nov–Dec / peak Jan–Feb / late Mar–Apr — cfg.features.phenophase_windows)
+# into ONE multi-band GeoTIFF with window-prefixed band names (early_ndvi,
+# peak_ndvi, …). This is the ADR-0006-faithful mask feature: a single seasonal
+# median collapses the Rabi phenology trajectory that separates wheat from other
+# green Rabi crops, and the T-107 pilot measured that directly (wheat-mask
+# balanced accuracy ~0.5 on the median). Phenophase features lift within-district
+# balanced accuracy to ~0.60 — a real improvement, still short of usable on the
+# "wheat-dominant-default" T-038 labels; label strengthening is the other half.
+# Empty window → that block stays NaN (never imputed — ADR-0008 / R7). Reuses
+# seasonal_composite's union-grid / per-band handle-release path.
 # note 2026-09-03 (T-107): composite grid is the UNION of all scenes' extents
 # (snapped to the first scene's pixel origin), not the first scene's extent.
 # The old "first scene is the reference grid" behaviour silently dropped
