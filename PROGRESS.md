@@ -282,7 +282,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-042 Feature store schema | DONE | `PARCEL_OBS_SCHEMA` (62 fields) + `SAR_FEATURES`(14)/`OPT_FEATURES`(28)/`MET_FEATURES`(9) — see Task log |
 | T-043 Zonal statistics | DONE | Exact area-weighted partial-pixel intersection — see Task log |
-| T-044 Writer / reader | TODO | |
+| T-044 Writer / reader | DONE | pyarrow.dataset hive write/read, ArrowDtype round-trip — see Task log |
 | T-045 Validation | TODO | |
 | T-046 Phenology curve fitting | TODO | |
 | T-047 Sowing date estimation | TODO | |
@@ -2929,6 +2929,38 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 - New ADRs proposed: none — a methodology choice within the module spec's existing wording ("partial-pixel weighting"), not a new architectural decision.
 - Follow-ups filed: none new. Noted as a documented ceiling (not a follow-up task): exact per-pixel shapely intersection is O(pixels-in-parcel-bbox), fine at parcel scale; revisit only if a real full-district run shows it's the bottleneck.
 - Verification: full Step-5 checklist — `pytest tests/unit/featurestore/test_zonal.py` (6/6 pass), full suite (`python -m pytest -q`, 525 passed, up from 519 pre-task), `ruff check`/`ruff format --check` clean, `mypy src/pact/featurestore/zonal.py` clean (no untyped-def errors after annotating `geom`/`cfg`), no file outside the declared structure. **Falsifiability check performed**: temporarily replaced the exact area-intersection `overlap` with a constant `1.0` (i.e. "no partial-pixel weighting") — `test_hand_computed_fractional_edge` failed as expected (got `mean=1.5`, wanted `1.333...`), the other 5 tests still passed (they don't exercise a fractional edge), then reverted via a `.bak` backup/restore and re-confirmed all 6 green. Leakage checklist: N/A — per-parcel raster statistics only, no fold/split/cross-parcel neighbourhood computed.
+
+---
+
+### T-044 — Feature store writer/reader · M08 · deps: T-043
+
+**Status:** DONE · **Started:** 2026-09-05 · **Completed:** 2026-09-05
+
+**Plan**
+- Files created: `src/pact/featurestore/writer.py`, `src/pact/featurestore/reader.py` (both declared, `01-ARCHITECTURE.md` §4 lines 206-207), `tests/unit/featurestore/test_writer.py`, `tests/unit/featurestore/test_reader.py`
+- Files modified: none
+- Public API added: `write_parcel_obs(df: pd.DataFrame, paths: Paths) -> None`, `read_parcel_obs(paths: Paths, districts=None, seasons=None, parcels=None) -> pd.DataFrame` — exact declared M08 signatures (`02-MODULES.md`)
+- Contracts touched: C-05 (`ParcelObservation`) — this is the module that actually writes/reads it. Uses `PARCEL_OBS_SCHEMA` (T-042) to cast on write; does **not** call `validate_parcel_obs` (T-045 — doesn't exist yet, and is not this task's dependency) — value-level contract checks are explicitly T-045's job, not this one's. `write_parcel_obs` still enforces the schema's *types* via `pa.Table.from_pandas(df, schema=PARCEL_OBS_SCHEMA)`, which raises on a genuine type/column mismatch — that's schema conformance, not the value-range invariants (dB/reflectance ranges, NaN-only-where-permitted) T-045 owns.
+- Mechanism (ADR-0014): `pyarrow.dataset.write_dataset` with hive partitioning on `(state, district, season)`, `basename_template="part-{i}.parquet"`, writing under `paths.featurestore / "parcel_obs"`. Reader opens the same tree via `pyarrow.dataset.dataset(..., partitioning="hive")` and pushes `district`/`season`/`state` filters down as an `Expression` so pyarrow only opens matching files (this is what makes pruning measurable in bytes, not just row count). `parcels` (a list of `parcel_id`) is **not** a partition key (ADR-0014: three levels only) — filtered post-scan.
+- Dtype round-trip: convert back via `table.to_pandas(types_mapper=pd.ArrowDtype)` (pandas 2.3, arrow-backed dtypes) rather than plain `to_pandas()` — the default silently loses nullable-int/dictionary/tz-aware-timestamp fidelity through numpy-backed pandas columns; ArrowDtype round-trips exactly, which is what the DoD's "preserves dtypes" literally requires.
+- Tests to add:
+  - Round-trip: write a small schema-conformant `DataFrame` spanning 2+ partitions, read it back unfiltered, assert dtypes (via each column's underlying arrow type) and values are identical to the input
+  - Partition pruning: write across 3 distinct districts, read with a `districts=[...]` filter naming 1, assert (a) returned rows only belong to that district and (b) the bytes of files actually touched (via `dataset.get_fragments(filter=...)`) is measurably less than the bytes of all files
+  - `seasons` filter narrows correctly (independent of `districts`)
+  - `parcels` filter (non-partition key) narrows correctly post-scan
+  - Writing a `DataFrame` with a wrong dtype/extra column raises (schema enforcement, not silently accepted)
+  - Regression: only `state=*/district=*/season=*/part-*.parquet` — three partition levels, no deeper nesting (ADR-0014 explicit constraint)
+- Risks: `write_dataset`'s default `existing_data_behavior` ("error") would break a second write to the same tree (e.g. a later season being added) — set to `"overwrite_or_ignore"` so re-running a season's write replaces that season's own partition files without touching others', while still failing loudly on schema mismatch. `parcel_id` uniqueness/`obs_id` PK is not enforced here — that's a T-045 value-invariant, not a writer concern.
+- Defaults assumed: none from `08-OPEN-QUESTIONS.md` — no open question covers writer/reader mechanics; ADR-0014 already answers the partitioning question.
+
+**Actual**
+- What was built: `src/pact/featurestore/writer.py` (`write_parcel_obs`, `_PARTITIONING` constant reused by the reader) and `src/pact/featurestore/reader.py` (`read_parcel_obs`), exactly as planned. 8 new unit tests: `tests/unit/featurestore/test_writer.py` (4) and `test_reader.py` (4, including the mandated round-trip-dtypes test and the pruning-measured-by-bytes test) — `tests/unit/featurestore/` now totals 22 (schema 8 + zonal 6 + writer 4 + reader 4).
+- Deviations from plan: none — same files, same public signatures, same mechanism (`pyarrow.dataset.write_dataset`/`dataset` with hive partitioning, `types_mapper=pd.ArrowDtype` on read).
+- Decisions taken: as planned — `existing_data_behavior="overwrite_or_ignore"` so re-running a season's write replaces only that season's files; `parcels` filtered post-scan since it's not a partition key (ADR-0014: three levels only); schema-type enforcement via `pa.Table.from_pandas(df, schema=PARCEL_OBS_SCHEMA)` on write, explicitly not calling T-045's (not-yet-built) `validate_parcel_obs` — value-level invariants remain that task's job.
+- Defaults assumed: none.
+- New ADRs proposed: none — implements ADR-0014 as written.
+- Follow-ups filed: none new.
+- Verification: full Step-5 checklist — `pytest tests/unit/featurestore` (22/22 pass, up from 8), full suite (`python -m pytest -q`, 533 passed, up from 525 pre-task), `ruff check`/`ruff format --check` clean, `mypy src/pact/featurestore/writer.py src/pact/featurestore/reader.py` clean. **Falsifiability check performed**: temporarily replaced `table.to_pandas(types_mapper=pd.ArrowDtype)` with plain `table.to_pandas()` in `reader.py` — `test_round_trip_preserves_dtypes_and_values` failed as expected (`days_since_sowing` came back `double` instead of nullable `int64`), the other 3 reader tests still passed, then reverted via a `.bak` backup/restore and re-confirmed all 22 green. Leakage checklist: N/A — pure I/O (write/read a Parquet tree), no cross-row statistic, fold, or neighbourhood computed; M08 is explicitly not fold-dependent (`01-ARCHITECTURE.md` module table).
 
 ## Blocked
 
