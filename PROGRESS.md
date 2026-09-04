@@ -2683,7 +2683,21 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 **ADR.** none — label-review quality within ADR-0006. `label_source` stays `claude_visual_review`.
 
 **Progress:**
-- 2026-09-04 — task filed (`docs/04-TASKS.md` T-109), plan written. Building the review harness.
+- 2026-09-04 — task filed (`docs/04-TASKS.md` T-109), plan written. Built the review harness (`scratch/t109_review.py` — ESRI crop + per-window true-colour chip + NDVI trajectory per point, 5×5 contact sheets). Ran it for Ambala/2023.
+- **2026-09-04 — pre-review diagnostic changed the picture; paused for operator.** Before re-reviewing ~800 points, sampled the phenophase composites at the existing label points and tested class separability + classifier behaviour per district-season (`scratch/t109_diag`, not committed). Holdout balanced accuracy, existing labels:
+
+  | district-season | 5 phenology feats (early/peak/late NDVI + Δpeak + Δlate) | 9 veg-idx (ndvi/evi2/ndre1 ×3 windows) | all 63 bands (current pipeline) | class medians (peak NDVI · Δpeak · Δlate, W / NW) |
+  |---|---|---|---|---|
+  | Ambala/2023 | **0.73** | 0.60 | 0.64 | 0.80/0.61 · +0.20/+0.07 · −0.15/−0.07 — **separate cleanly** |
+  | Ambala/2024 | 0.50 | 0.55 | 0.55 | 0.69/0.70 · +0.35/+0.35 · −0.05/−0.05 — **identical, non-separable** |
+  | Sirsa/2024  | 0.57 | 0.68 | 0.69 | 0.84/0.77 · +0.54/+0.41 · +0.02/+0.00 — modest |
+
+  **The bottleneck is not uniform:**
+  - **Ambala/2023** — existing labels are good; wheat vs non-wheat phenology separates cleanly. A classifier given explicit phenology-*shape* features (the Δpeak rise / Δlate senescence, which the raw band stack doesn't contain) hits **0.73** on the *unchanged* labels. The current 63-raw-band RF (~140 train points, no Δ features) is overfitting — that's the 0.64.
+  - **Sirsa/2024** — full spectral (63 bands / 9 veg-idx) already ≈ 0.69; NDVI-only is worse (SWIR/red-edge carry crop-type info here).
+  - **Ambala/2024** — genuinely stuck at ≈ 0.50 with W and NW class medians *identical* on every phenology feature. This is the one district-season where the labels (or the specific window scenes chosen for 2024 — that season had the corrupt-download rebuild) are the real problem.
+
+  So a blanket 800-point 3-tier re-review is not the surgical fix. Surfaced to the operator with a refined recommendation (feature-shape fix to the mask classifier + targeted Ambala/2024-only re-review). Awaiting the call.
 
 ---
 
