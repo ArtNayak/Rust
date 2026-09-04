@@ -586,6 +586,27 @@ def peer_reference(obs: pd.DataFrame, neigh: dict, method: str = "healthy_quanti
     # method="median" | "healthy_quantile"; default is healthy_quantile per ADR-0013
 def peer_residual(obs: pd.DataFrame, ref: pd.DataFrame, cols: list[str]) -> pd.DataFrame: ...
 def prevalence_stratum(bag_id, records) -> str: ...    # "high" | "low" — for stratified reporting
+    # note 2026-09-05 (T-051): `neigh` is real-typed `dict[str, neighbours.
+    # Neighbourhood]` (T-050's own output, R2). `peer_reference` matches each
+    # neighbour to its own nearest-tau_gdd row (no interpolation) then takes
+    # quantile(0.5) ("median") or quantile(q) ("healthy_quantile") per feature
+    # column across the matched values -- the generalization taken for
+    # "quantile instead of median" where ADR-0013's prose doesn't fully pin the
+    # mechanics; NaN where a parcel has no `neigh` entry or no neighbour has an
+    # observation (C-05's own permitted-NaN case, never fabricated). `obs` is
+    # pre-filtered to one modality by the caller. `peer_residual` is exactly
+    # `obs[cols] - ref[cols]`, index-aligned -- `obs`'s own columns are read,
+    # never mutated, so absolute features are retained by construction.
+    # `prevalence_stratum(bag_id, records)` operates on C-02 Bag-shaped
+    # `records` (bag_id/district/season/is_positive), a median split on the
+    # bag's (district,season) is_positive rate -- the real owner of
+    # `groundtruth/bags.py`'s own placeholder (`_prevalence_strata`, T-020's
+    # docstring: "superseded once T-051 lands"). Observed issue (not fixed):
+    # `bags.py` isn't rewired to call it yet -- `build_bags` computes its
+    # stratum per row while constructing the C-02 table, before any table
+    # exists for `prevalence_stratum`'s `records` argument to query; both
+    # currently implement the same algorithm on equivalent data, so no wrong
+    # numbers today, just duplicated logic (PROGRESS.md T-051).
 
 # selfref.py
 def fit_early_trajectory(obs: pd.DataFrame, tau_cutoff: float) -> TrajectoryFit: ...
