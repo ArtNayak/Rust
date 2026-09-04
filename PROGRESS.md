@@ -2698,6 +2698,32 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
   - **Ambala/2024** — genuinely stuck at ≈ 0.50 with W and NW class medians *identical* on every phenology feature. This is the one district-season where the labels (or the specific window scenes chosen for 2024 — that season had the corrupt-download rebuild) are the real problem.
 
   So a blanket 800-point 3-tier re-review is not the surgical fix. Surfaced to the operator with a refined recommendation (feature-shape fix to the mask classifier + targeted Ambala/2024-only re-review). Awaiting the call.
+- **2026-09-04 — operator chose the diagnostic-driven plan.** (1) phenology-shape features + RF regularization (free, no relabeling); (2) targeted 3-tier re-review of **Ambala/2024 only** — but *first* check its phenophase composite spans a sane early/peak/late window (rule out a scene-selection artifact from the corrupt-download rebuild before blaming labels). Re-run criterion 7; Sirsa/2023 stays excluded.
+- **2026-09-04 — scene-selection artifact found in Ambala/2024; NOT a labelling problem.** Window scene dates:
+
+  | district-season | early | peak | late |
+  |---|---|---|---|
+  | Ambala/2023 (works, 0.73) | Dec 20 | Feb 28 | **Mar 9 + Apr 8** |
+  | Ambala/2024 (stuck, 0.50) | Dec 19 | Jan 23 + Feb 17 | **Mar 24 + Mar 31** — no April |
+  | Sirsa/2024 (0.69) | Dec 2 + 22 | Feb 5 + 15 | Mar 7 + 22 |
+
+  Ambala/2023's late window has an **Apr 8** scene → captures wheat senescence (diag Δlate −0.15 W / −0.07 NW). Ambala/2024's late window is **both in late March** → wheat still green, senescence not captured (diag Δlate −0.05 / −0.05, *identical*). That is why Ambala/2024's classes look non-separable — the discriminating phenophase is missing from the composite, not mislabelled. Root cause: `_decimate` picks the **lowest-cloud** scene per (tile, window); Mar 24 (0.000007 %) beat Apr 8 (0.0004 %). `ponytail:` — `_decimate` should prefer a scene near the window's phenological centre, then cloud; noted for the full P4 run, not fixed in the pilot.
+  **Fix:** swapped Ambala/2024 late → the near-cloud-free **Apr 8** scene (`20250408`, both tiles), matching Ambala/2023's working phase. Rebuilding just that composite. **No label re-review needed** — the operator's pre-condition ("rule out scene selection before concluding it's labelling") is not met, so T-109 does *not* proceed to the ~200-point Ambala/2024 review.
+- **2026-09-04 — code changes (the "free" half):**
+  - `preprocess_optical/composites.py` — `phenophase_composite` now also writes phenology-*shape* bands: `d<w2>_<idx> = <w2>_<idx> − <w1>_<idx>` for consecutive windows, `idx ∈ {ndvi, evi2, ndre1}` (`_SHAPE_INDICES`). The raw per-window stack lets an RF infer the rise/fall; on ~140 train points it overfits instead — the diagnostic's 5 explicit features (3 NDVI + Δpeak + Δlate) hit 0.73 where 63 raw bands hit 0.64. 3 windows → +6 bands (69 total). `scratch/t109_add_shape_bands.py` back-fills the 6 bands into the 3 already-built composites (pure function of bands present; no re-download).
+  - `parcels/cropmask.py` — `fit_wheat_classifier` RF gains `class_weight="balanced"` (labels ~35/65 W/NW, balanced-accuracy is the metric; multiplies with the confidence `sample_weight`).
+  - tests updated (`test_composites.py` — shape band asserted); 506 → still green.
+- **2026-09-04 — the "free" fix under honest evaluation: the earlier 0.73 was a holdout-split artifact.** Re-checked with 5-fold stratified CV (the 30 %-single-holdout `n=60` is too small to be stable). On the 69-band composites, existing labels:
+
+  | district-season | single 30 % holdout (what T-108/earlier reported) | **5-fold stratified CV (honest)** |
+  |---|---|---|
+  | Ambala/2023, 5 phenology feats | 0.73 ± 0.01 (seed-stable) | **0.57 ± 0.08** |
+  | Ambala/2023, all 69 bands + balanced | 0.64 | ~0.55 |
+  | Sirsa/2024, 5 phenology feats | 0.60 | **0.56 ± 0.06** |
+  | Sirsa/2024, all 69 bands + balanced | 0.69 | ~0.56 |
+
+  The **Ambala/2023 holdout split just happens to be an easy 30 %** — its CV number is ~0.57, in line with everything else. Feature selection, the shape bands, `class_weight`, and RF regularization (`max_depth`/`max_features`/`min_samples_leaf` sweeps) **all land at CV ~0.55–0.60** — none moves the honest number. The `class_weight="balanced"` change is kept (it is correct on its own terms — imbalanced labels, balanced-acc metric) and the shape bands are kept (available, zero cost, verified identical to on-the-fly deltas), but neither is the fix the diagnostic first suggested.
+  **Honest conclusion forming:** the binding constraint is the labels — `claude_visual_review` "green vs not-green" caps a crop-type classifier at ~0.55–0.60 CV regardless of features/model. The Ambala/2024 April-window swap is still worth finishing (its composite was genuinely deficient), but a 3-tier re-review that stays within `claude_visual_review` may not break the ceiling either. Reporting to the operator with the CV numbers once the Ambala/2024 rebuild lands.
 
 ---
 

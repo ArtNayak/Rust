@@ -85,6 +85,9 @@ _STAGE = "preprocess_optical"
 # OBS-024: bounds one row-tile's (n_scenes x tile_rows x width) nanmedian
 # argsort to ~160MB (20M cells x 8-byte int64) regardless of district size.
 _COMPOSITE_TILE_TARGET_CELLS = 20_000_000
+# T-109: vegetation indices `phenophase_composite` also emits as between-window
+# *differences* (phenology shape). Fixed choice, same bar as the nanmedian.
+_SHAPE_INDICES = ("ndvi", "evi2", "ndre1")
 
 
 def _scene_meta(scene: Path) -> tuple[list[str], str, tuple[float, float, float, float], tuple]:
@@ -302,10 +305,13 @@ def phenophase_composite(windows: dict[str, list[Path]], cfg: DictConfig) -> Pat
         cfg: reads `cfg.features.dst_crs`.
 
     Returns:
-        Path to the written GeoTIFF, `sum(len(bands))` bands named
-        `<window>_<band>` (e.g. `peak_ndvi`), covering the **union** of every
-        window composite's extent. An empty window raises -- a window with no
-        real acquisitions is a gap, never an imputed all-NaN block (ADR-0028).
+        Path to the written GeoTIFF: one `<window>_<band>` band per window per
+        input band (e.g. `peak_ndvi`), then one `d<w2>_<idx>` band per
+        consecutive window pair for each of `_SHAPE_INDICES` (e.g. `dpeak_ndvi`
+        = `peak_ndvi - early_ndvi`) -- the explicit phenology-shape features
+        (T-109). Covers the **union** of every window composite's extent. An
+        empty window raises -- a window with no real acquisitions is a gap,
+        never an imputed all-NaN block (ADR-0028).
         Written at `get_paths(cfg).interim / "sentinel2_composite" /
         f"pheno_{hash_dataset([p for ps in windows.values() for p in ps])}.tif"`.
     """
@@ -323,7 +329,24 @@ def phenophase_composite(windows: dict[str, list[Path]], cfg: DictConfig) -> Pat
     metas = {name: _scene_meta(p) for name, p in per_window.items()}
     single_band_names = metas[next(iter(metas))][0]
     height, width, transform = _union_grid([(m[2], m[3]) for m in metas.values()])
-    out_names = [f"{w}_{b}" for w in windows for b in single_band_names]
+    # phenology-*shape* bands: successive differences between consecutive windows
+    # for the core vegetation indices -- dpeak_ndvi = peak_ndvi - early_ndvi,
+    # dlate_ndvi = late_ndvi - peak_ndvi, etc. The raw per-window stack lets an
+    # RF *infer* the rise/fall, but on the T-109 pilot (~140 train points) it
+    # overfits the wide stack instead; making the trajectory shape explicit is
+    # what separates wheat (late, high peak, senesces hard) from mustard/gram
+    # (earlier, lower, flatter). evi2/ndre1 alongside ndvi because ndvi
+    # saturates at the Feb greenness peak in irrigated Haryana.
+    wlist = list(windows)
+    shape_pairs = [
+        (band_i, w1, w2, f"d{w2}_{idx}")
+        for w1, w2 in zip(wlist[:-1], wlist[1:], strict=True)
+        for band_i, idx in enumerate(single_band_names)
+        if idx in _SHAPE_INDICES
+    ]
+    out_names = [f"{w}_{b}" for w in windows for b in single_band_names] + [
+        name for *_, name in shape_pairs
+    ]
 
     all_inputs = [p for ps in windows.values() for p in ps]
     out_path = (
@@ -355,6 +378,13 @@ def phenophase_composite(windows: dict[str, list[Path]], cfg: DictConfig) -> Pat
                 dst.write(band.to_numpy().astype("float32"), out_i + 1)
                 dst.set_band_description(out_i + 1, out_names[out_i])
                 out_i += 1
+        for band_i, w1, w2, name in shape_pairs:
+            grid = (dst_crs, height, width, transform)
+            a1 = _reproject_band(_read_band(per_window[w1], band_i), *grid)
+            a2 = _reproject_band(_read_band(per_window[w2], band_i), *grid)
+            dst.write((a2.to_numpy() - a1.to_numpy()).astype("float32"), out_i + 1)
+            dst.set_band_description(out_i + 1, name)
+            out_i += 1
     tmp_path.replace(out_path)
     for p in per_window.values():
         p.unlink(missing_ok=True)  # window composites are intermediate

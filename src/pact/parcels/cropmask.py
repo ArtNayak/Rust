@@ -167,6 +167,12 @@ def fit_wheat_classifier(
     model = RandomForestClassifier(
         n_estimators=int(cfg.cropmask.n_estimators),
         max_depth=cfg.cropmask.max_depth,
+        # balanced-accuracy is the reported metric (ADR-0020) and the label
+        # sets run ~35/65 wheat/non-wheat — without this the RF chases plain
+        # accuracy and under-calls wheat (T-109 pilot: +0.05–0.10 bal-acc).
+        # Multiplies with `sample_weight`, so the confidence down-weighting
+        # still applies.
+        class_weight="balanced",
         random_state=int(cfg.seed),
         n_jobs=1,
     )

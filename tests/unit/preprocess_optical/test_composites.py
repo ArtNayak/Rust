@@ -264,10 +264,12 @@ def test_phenophase_composite_stacks_windows_with_prefixed_bands(tmp_path: Path)
     out = composites.phenophase_composite({"early": [e1, e2], "peak": [p1, p2]}, _cfg(tmp_path))
 
     with rasterio.open(out) as ds:
-        assert list(ds.descriptions) == ["early_ndvi", "peak_ndvi"]
+        # raw window bands, then the phenology-shape difference band (T-109)
+        assert list(ds.descriptions) == ["early_ndvi", "peak_ndvi", "dpeak_ndvi"]
     # med(0.1,0.3), med(0.2,0.4) / med(0.7,0.9), med(0.8,1.0)
     np.testing.assert_allclose(_read_band(out, "early_ndvi"), [[0.2, 0.3]], atol=1e-4)
     np.testing.assert_allclose(_read_band(out, "peak_ndvi"), [[0.8, 0.9]], atol=1e-4)
+    np.testing.assert_allclose(_read_band(out, "dpeak_ndvi"), [[0.6, 0.6]], atol=1e-4)
 
 
 def test_phenophase_composite_empty_window_raises(tmp_path: Path) -> None:
