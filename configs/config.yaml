@@ -54,3 +54,12 @@ parcels:
   # dominated and unstable (ADR-0004 heterogeneity-as-feature rationale).
   # ponytail: re-tune against a real district parcel set before Gate G2.
   max_elongation: 8.0
+
+# M09 phenology curve fitting (T-046, ADR-0025). Root block while it is one key.
+# ponytail: graduate to configs/phenology/default.yaml if M09 config grows.
+phenology:
+  # Fit-quality gate threshold (ADR-0025: "R2, parameter plausibility" --
+  # bad fits routed to the SAR/district-modal fallback, never accepted).
+  # No literature source for this number; a working default, revisit against
+  # real district composites before Gate G3.
+  min_r2: 0.7

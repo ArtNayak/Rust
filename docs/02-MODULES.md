@@ -469,6 +469,15 @@ def assert_valid(df: pd.DataFrame) -> None: ...          # raises DataContractVi
 # curvefit.py
 def fit_double_logistic(t: Array, ndvi: Array, cfg) -> CurveFit: ...
 def extract_phenophases(fit: CurveFit) -> Phenophases: ...   # greenup, peak, senescence
+    # note 2026-09-05 (T-046): standard double-logistic f(t) = vb + va*(sigmoid(m_s*(t-s))
+    # - sigmoid(m_a*(t-a))), fit via scipy.optimize.curve_fit (no new dep) with
+    # data-derived initial guess/bounds. Fit-quality gate (ADR-0025) sets
+    # CurveFit.quality_ok/quality_reason from r2 >= cfg.phenology.min_r2 (default
+    # 0.7, no ADR/literature value -- working default) plus parameter plausibility
+    # (m_s, m_a > 0; s < a; va > 0); never raises on non-convergence or a degenerate
+    # series, always returns a CurveFit for the caller to route on. extract_phenophases
+    # raises PactError on a quality_ok=False fit rather than extracting from it --
+    # peak is the argmax of the fitted curve on a fine grid, not the S/A midpoint.
 
 # sowing.py
 def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg) -> tuple[date, float]: ...
