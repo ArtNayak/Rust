@@ -559,6 +559,26 @@ def build_neighbourhoods(parcels: gpd.GeoDataFrame, sowing: pd.Series, fold_id: 
                          k: int = 30, max_km: float = 10.0, sow_tol_days: int = 10,
                          train_mask: Array) -> dict[int, list[int]]: ...
     # LEAKAGE CRITICAL: neighbours restricted to train-fold parcels only
+    # note 2026-09-05 (T-050): real signature moves train_mask before the
+    # defaulted tunables (build_neighbourhoods(parcels, sowing, fold_id,
+    # train_mask, k=30, max_km=10.0, sow_tol_days=10)) -- the pseudocode order
+    # above isn't valid Python (required arg after defaulted ones). Returns
+    # dict[str, Neighbourhood] (parcel_id is str per C-06, not int); Neighbourhood
+    # is a local NamedTuple (fold_id, neighbour_ids, n_neighbours,
+    # max_distance_km, insufficient) that maps directly onto C-08's row shape.
+    # Candidate eligibility (train_mask & not-self & real sowing date within
+    # sow_tol_days) is computed BEFORE distance/ranking -- the LEAKAGE CRITICAL
+    # invariant holds by construction, not a post-hoc filter. Distance is exact
+    # WGS84 geodesic (pyproj.Geod on C-06's centroid_lon/centroid_lat), not the
+    # codebase's usual estimate_utm_crs() reprojection -- the real study
+    # districts cross UTM zones (43N Punjab/Haryana, 43N/44N Karnataka) and a
+    # single-zone reprojection would distort distances near a zone boundary.
+    # insufficient = n_neighbours < k (no separate k_min -- not ADR/Q-pinned,
+    # k itself is the conservative threshold). A parcel with no sowing-date
+    # entry gets no dict entry (can't evaluate ±sow_tol_days either way).
+    # ponytail: O(n_train) per query parcel via vectorized pyproj calls, O(n^2)
+    # total -- fine at per-fold parcel counts; swap for a KD-tree prefilter if
+    # a fold ever grows past the thousands.
 
 # peer.py
 def peer_reference(obs: pd.DataFrame, neigh: dict, method: str = "healthy_quantile",
