@@ -2770,6 +2770,44 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
 ---
 
+### T-110 — Gate G2 caveat: WorldCereal-2021 real crop-type labels (Ambala/Sirsa wheat mask) · M07 · deps: T-109
+
+**Status:** IN_PROGRESS · **Started:** 2026-09-04 · deps: T-109 (DONE)
+
+**Origin.** T-108/T-109 proved the `claude_visual_review` label ceiling (~0.6 CV, unbreakable without circularity). Operator: source real crop-type labels — **WorldCereal 2021, same districts**, accepting the ~2-season temporal transfer. (AgriFieldNet rejected as a direct source: it covers UP/Rajasthan/Odisha/Bihar, not Punjab/Haryana → geographic-transfer confound on top of the temporal one.)
+
+**Finding that changes the effort estimate.** The WorldCereal file already on disk (`world_cereals_scaled_final_all.geoparquet`, used by T-038 for season 2021) is **only the cereals-vs-maize model training points** — 3 classes globally (Winter Cereals 3.34 M / Spring Cereals 1.06 M / Maize 2.43 M); India = 449 k winter-cereal + 20 k maize; **Ambala + Sirsa = 5,854 winter-cereal + 31 maize, nothing else.** No mustard, gram, fallow, or non-cropland anywhere in it → it cannot build a wheat-vs-everything-else negative pool. `assemble_worldcereal_labels` as-is only distinguishes cereal from maize.
+
+**Plan.**
+1. **Get the WorldCereal 2021 raster products** for AEZ **25147** (covers Ambala) + **34119** (covers Sirsa) — verified via the geoparquet's `aez_id` over the Punjab/Haryana bbox. Need `tc-wintercereals/wintercereals` (classification + confidence) and `tc-annual/temporarycrops` (classification + confidence), 10 m.
+   - **Access route — operator input wanted:** (a) **Zenodo** record 7875105 — organised by product, one 4–25 GB ZIP per season/product containing *all ~106 AEZs* (no per-AEZ download); 34 GB free disk makes this tight but doable one product at a time. (b) **Google Earth Engine** `ESA_WorldCereal_2021_MODELS_v100` — a one-off `clip(Ambala∪Sirsa).sample()` export, trivial, but needs `earthengine-api` + an auth flow (new dependency → short ADR). (c) **Terrascope** per-AEZ GeoTIFF — lightest if the URL pattern checks out (not yet confirmed).
+2. **Sample a balanced label set** per district: positive = `wintercereals==100`; negative = (`temporarycrops==100 & wintercereals==0`) [other Rabi crops] + (`temporarycrops==0`) [non-cropland]; ~200–400 pts/district, filter to high `confidence`, 30 % stratified holdout. New `label_source="worldcereal_wintercereals_2021_raster"`, written to its **own** store (not `season=2021/labels.parquet` — that's the cereals-vs-maize set T-038 uses).
+3. **Extend the ingest** — `assemble_worldcereal_labels` gets a raster path, or a sibling `sample_worldcereal_mask_labels` (declare in `02-MODULES.md` first, R2).
+4. **Wire `scripts/04_build_parcels.py`** pilot path to use these labels for Ambala/Sirsa, sampling the 2023 + 2024 phenophase composites at the WorldCereal point locations; criterion-7 **5-fold CV**.
+5. **Quantify the temporal transfer** — fraction of 2021 winter-cereal points that still show winter-cereal phenology (rise+senesce) on the 2023 phenophase composite; if low, rotation is high and the transfer is weak.
+
+**Risks.** Temporal transfer (2021 → 2023/24) — the rice-wheat belt Rabi slot is stable but not perfectly; step 5 measures it. WorldCereal's own commission/omission error in these AEZs (its confidence layer + the ESSD paper's validation numbers bound it). Disk (34 GB free) if the Zenodo route is taken.
+
+**ADR.** GEE route → short ADR (new dep + the label-source decision). Otherwise decision-log + `02-MODULES.md` note.
+
+**Progress:**
+- 2026-09-04 — filed; established the geoparquet is cereals-vs-maize-only, identified AEZ 25147 + 34119, surveyed access routes. Awaiting the operator's access-route call before downloading.
+
+---
+
+### T-111 — Methodology sanity-check: phenology-shape features vs AgriFieldNet ground truth · M07 · deps: T-109
+
+**Status:** TODO · deps: T-109 (DONE) — runs alongside T-110
+
+**Origin.** Operator-requested confidence check: validate the phenology-shape-feature mask *method* against real field-level wheat-vs-mustard ground truth in AgriFieldNet's own region (UP/Rajasthan/Odisha/Bihar, Rabi ~2021-22) **before** trusting it on WorldCereal-derived Ambala/Sirsa labels in T-110.
+
+**Plan.** Pull an AgriFieldNet India subset (Source Cooperative, post Radiant-MLHub-sunset) → build a phenophase composite over its AOI for that Rabi season (`scripts/03_preprocess.py` + `phenophase_composite`, incl. the T-109 Δ-shape bands) → sample at field points → 5-fold CV, wheat vs (mustard + gram). **Green ≥ ~0.75 CV** → method sound, T-110 can proceed on that basis. **Red ~chance** → the feature approach is insufficient (needs SAR / red-edge time-series / redesign) and WorldCereal labels won't rescue it. Scratch scripts (one-off, like the T-108 diagnostic).
+
+**Progress:**
+- 2026-09-04 — filed.
+
+---
+
 ## Blocked
 
 | Task | Blocker | Options considered | Recommendation | Asked on |
