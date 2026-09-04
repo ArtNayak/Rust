@@ -83,6 +83,14 @@ This decision is what makes MIL (ADR-0009) possible: parcels are the instances, 
 
 **Verification.** Leakage test asserts the classifier never sees non-train-fold labels, and fails on a violating fixture.
 
+**Amendment (2026-09-04, T-108/T-109/T-110).** The `claude_visual_review` label source (season = 2019-2025, all 5 invested districts) is a "green vs not-green" visual call, not real crop-type ground truth. T-108 (phenophase-window compositing) and T-109 (targeted 3-tier re-review + feature engineering) established this caps criterion-7 balanced accuracy at ~0.6 (5-fold CV) for Ambala/Sirsa regardless of feature or model work — a label ceiling, not a modelling problem (T-109 also caught and rejected a ~120-point trajectory-based relabel that scored 0.956 CV even on NDVI-free bands, i.e. was circular w.r.t. the classifier's own features).
+
+For Ambala and Sirsa specifically, this is now fixed by sourcing real, independent crop-type ground truth: ESA WorldCereal 2021's raw 10m AEZ raster products (`wintercereals`/`temporarycrops`, classification + confidence bands; AEZ 25147 = Ambala, AEZ 34119 = Sirsa), sampled via `parcels.labels.assemble_worldcereal_raster_labels`. This breaks the ceiling directly: classification-only CV bal-acc 0.700–0.888 across the pilot's non-excluded district-seasons.
+
+**Confidence filter is a uniform data-quality standard, not a per-district fix.** Every sampled pixel must clear `confidence >= 90` (0–100 scale) on both the `wintercereals` and `temporarycrops` confidence layers — applied identically to every district this source covers, in the same call, with no per-district parameter to relax it. This is stated as policy, not chosen post hoc to make an underperforming district pass: Ambala needed it (0.700→0.820 in 2023, 0.698→0.852 in 2024) and got it; Sirsa/2024 already cleared the ~0.75 bar unfiltered (0.841) and the filter still applies to it going forward, because the policy is "remove the source's own uncertain pixels everywhere it's used," not "only where the number is short." Sirsa/2023 remains excluded from criterion-7 on a separate, unrelated data-corruption/coverage issue.
+
+This label source and confidence policy cover Ambala/Sirsa (Haryana) only — the only districts with a fetched WorldCereal AEZ raster pair. Dharwad/Bagalkot/Gadag (Karnataka) remain on `claude_visual_review` (3-tier hybrid) until/unless their AEZ rasters are similarly sourced; this is not silently generalized to them. Full numbers, the access-route resolution, and the real short-read bug this work also found (see ADR-0028's fail-loud principle applied to DEM/orbit-file caching) are in `PROGRESS.md` T-110.
+
 ---
 
 ## ADR-0007 — Thermal time (GDD since sowing) as the temporal axis

@@ -335,6 +335,21 @@ def assemble_worldcereal_labels(geoparquet_path: Path, districts: gpd.GeoDataFra
                                 season: int, cfg) -> gpd.GeoDataFrame: ...
     # spatial-filters a WorldCereal scaled-final point table to `districts`,
     # maps Crop -> binary wheat-proxy label, tags label_source (C-15)
+def assemble_worldcereal_raster_labels(raster_dir: Path, districts: gpd.GeoDataFrame,
+                                       aez_ids: dict[str, str], cfg, n_per_class: int = 300,
+                                       seed: int = 0) -> gpd.GeoDataFrame: ...
+    # amendment 2026-09-04 (T-110, ADR-0006): real wheat-vs-everything-else labels
+    # from WorldCereal's raw 10m AEZ rasters (wintercereals/temporarycrops,
+    # classification + confidence), not the scaled-final point product's
+    # Maize-only negative. positive=wintercereals==100; negative=
+    # (temporarycrops==100 & wintercereals==0) | temporarycrops==0.
+    # CONFIDENCE FILTER (>=90/100, both classification layers) IS A UNIFORM
+    # POLICY: applied identically to every district in one call, never
+    # per-district -- it filters the source's own uncertain/mixed pixels, not
+    # a knob tuned to clear a bar only where a district underperforms.
+    # season=2021 always (the raster's real vintage); a caller scoring these
+    # points against a later season's composite records that temporal
+    # transfer itself. See PROGRESS.md T-110 for the CV numbers this produced.
 def sample_label_candidates(composite: Path, district: str, state: str, season: int,
                             cfg, n: int = 200, seed: int = 0) -> gpd.GeoDataFrame: ...
     # candidate points from a real composite, NDVI-stratified, label=None

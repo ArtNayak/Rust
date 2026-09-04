@@ -10,6 +10,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+import rasterio
 import xarray as xr
 from rasterio.transform import from_origin
 from shapely.geometry import Point, box
@@ -17,6 +18,7 @@ from shapely.geometry import Point, box
 from pact.core.exceptions import MissingDataError, PactError
 from pact.parcels.labels import (
     assemble_worldcereal_labels,
+    assemble_worldcereal_raster_labels,
     sample_label_candidates,
     split_holdout,
     write_label_manifest,
@@ -84,6 +86,87 @@ def test_assemble_worldcereal_labels_rejects_non_2021_season(tmp_path: Path) -> 
     )
     with pytest.raises(PactError):
         assemble_worldcereal_labels(geoparquet_path, districts, 2020, cfg=None)
+
+
+# --- assemble_worldcereal_raster_labels -----------------------------------------
+
+_AEZ_TRANSFORM = from_origin(west=0.0, north=4.0, xsize=1.0, ysize=1.0)
+
+
+def _write_aez_raster(path: Path, array: np.ndarray) -> None:
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=4,
+        width=4,
+        count=1,
+        dtype="uint8",
+        crs="EPSG:4326",
+        transform=_AEZ_TRANSFORM,
+        nodata=255,
+    ) as dst:
+        dst.write(array.astype("uint8"), 1)
+
+
+def test_assemble_worldcereal_raster_labels_filters_by_confidence_uniformly(
+    tmp_path: Path,
+) -> None:
+    # 4x4 AEZ grid. Row 0: 2 confident wheat pixels, 1 LOW-confidence wheat
+    # pixel (must be excluded) sharing (row,col)=(0,2). Rows 2-3: confident
+    # non-wheat/non-cropland negative pool.
+    wc = np.array([[100, 100, 100, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], dtype=np.uint8)
+    tc = np.array([[100, 100, 100, 0], [100, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], dtype=np.uint8)
+    wc_conf = np.full((4, 4), 95, dtype=np.uint8)
+    wc_conf[0, 2] = 50  # the one low-confidence wheat pixel
+    tc_conf = np.full((4, 4), 95, dtype=np.uint8)
+
+    raster_dir = tmp_path / "rasters"
+    raster_dir.mkdir()
+    _write_aez_raster(raster_dir / "1_wintercereals_classification.tif", wc)
+    _write_aez_raster(raster_dir / "1_temporarycrops_classification.tif", tc)
+    _write_aez_raster(raster_dir / "1_wintercereals_confidence.tif", wc_conf)
+    _write_aez_raster(raster_dir / "1_temporarycrops_confidence.tif", tc_conf)
+
+    districts = gpd.GeoDataFrame(
+        {"district": ["A"], "state": ["StateA"]},
+        geometry=[box(0, 0, 4, 4)],
+        crs="EPSG:4326",
+    )
+
+    result = assemble_worldcereal_raster_labels(
+        raster_dir, districts, aez_ids={"A": "1"}, cfg=None, n_per_class=10, seed=0
+    )
+
+    assert set(result["label"]) == {0, 1}
+    # Only the 2 confident wheat pixels are eligible -- the low-confidence one
+    # must never appear regardless of n_per_class.
+    assert (result["label"] == 1).sum() == 2
+    assert (result["label_source"] == "worldcereal_wintercereals_2021_raster_conf90").all()
+    assert (result["season"] == 2021).all()
+    assert (result["label_confidence"] == "high").all()
+
+
+def test_assemble_worldcereal_raster_labels_skips_district_without_aez_id(
+    tmp_path: Path,
+) -> None:
+    districts = gpd.GeoDataFrame(
+        {"district": ["NoAez"], "state": ["StateX"]}, geometry=[box(0, 0, 1, 1)], crs="EPSG:4326"
+    )
+    result = assemble_worldcereal_raster_labels(
+        tmp_path, districts, aez_ids={}, cfg=None, n_per_class=10, seed=0
+    )
+    assert len(result) == 0
+
+
+def test_assemble_worldcereal_raster_labels_raises_on_missing_raster(tmp_path: Path) -> None:
+    districts = gpd.GeoDataFrame(
+        {"district": ["A"], "state": ["StateA"]}, geometry=[box(0, 0, 4, 4)], crs="EPSG:4326"
+    )
+    with pytest.raises(PactError, match="worldcereal_raster_missing"):
+        assemble_worldcereal_raster_labels(
+            tmp_path, districts, aez_ids={"A": "1"}, cfg=None, n_per_class=10, seed=0
+        )
 
 
 # --- sample_label_candidates -----------------------------------------------------

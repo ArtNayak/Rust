@@ -36,6 +36,17 @@ Two label sources, per Q7/Q8 (`08-OPEN-QUESTIONS.md`):
 holdout split (Q8: 30%) and a per-season source/status record (mirrors
 `data/raw/groundtruth/boundaries/manifest.csv`'s convention).
 
+- `assemble_worldcereal_raster_labels` (added 2026-09-04, T-110 amendment to
+  ADR-0006): a real wheat-vs-everything-else source, unlike
+  `assemble_worldcereal_labels`'s Maize-only negative. Reads WorldCereal's raw
+  10m AEZ raster products (`wintercereals`/`temporarycrops`, classification +
+  confidence bands) instead of the scaled-final point product. **Confidence
+  filter (>= 90/100 on both classification layers) is a uniform data-quality
+  standard, applied identically to every district this function samples in
+  one call** — it removes the source's own uncertain/mixed pixels, not a
+  threshold tuned per district to pass a bar. See the function docstring and
+  `PROGRESS.md` T-110 for the numbers this filter produced.
+
 **`label_source="claude_visual_review"`** (season 2019, Ambala, 2026-08-25):
 not a function in this module -- a one-off, non-reproducible visual review
 Claude performed directly on `sample_label_candidates`' real output,
@@ -63,8 +74,11 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import rasterio
 import rasterio.transform
+import shapely.geometry.base
 import shapely.wkb
 from omegaconf import DictConfig
+from rasterio.mask import mask as rio_mask
+from rasterio.warp import Resampling, reproject
 from shapely.geometry import Point
 
 from pact.core.constants import CANDIDATE_HIGH_NDVI_THRESHOLD, CANDIDATE_LOW_NDVI_THRESHOLD
@@ -178,6 +192,199 @@ def assemble_worldcereal_labels(
 
     result = pd.concat(parts, ignore_index=True)
     return gpd.GeoDataFrame(result[_C15_COLUMNS], geometry="geometry", crs="EPSG:4326")
+
+
+_WORLDCEREAL_RASTER_LABEL_SOURCE = "worldcereal_wintercereals_2021_raster_conf90"
+_WORLDCEREAL_RASTER_SEASON = 2021
+# 0-100 WorldCereal confidence scale. Uniform policy (2026-09-04, ADR-0006
+# amendment, operator-directed): every sampled pixel must clear this on BOTH
+# the wintercereals and temporarycrops confidence layers, in every district
+# this function samples, every time. It filters the source's own
+# uncertain/mixed pixels -- not a knob tuned per district to clear a bar
+# (T-110: unfiltered Ambala/2023 0.700, Ambala/2024 0.698 CV bal-acc; at this
+# threshold 0.820/0.852. Sirsa already cleared ~0.75 unfiltered -- the filter
+# still applies to it, since the policy is "filter uncertain pixels
+# everywhere", not "filter only where needed").
+_WORLDCEREAL_RASTER_CONF_THRESHOLD = 90
+_WORLDCEREAL_RASTER_NODATA = 255
+_WORLDCEREAL_RASTER_NOTE = (
+    "WorldCereal 2021 AEZ raster (T-110): positive=wintercereals==100, "
+    "negative=(temporarycrops==100 & wintercereals==0) | temporarycrops==0. "
+    f"Confidence-filtered (>= {_WORLDCEREAL_RASTER_CONF_THRESHOLD}/100 on both "
+    "classification layers) as a uniform policy applied to every district this "
+    "source covers, not per-district. ~2-season temporal transfer to a later "
+    "composite's season is an accepted, separately-recorded application of "
+    "these same 2021 label points -- see PROGRESS.md T-110."
+)
+
+
+def _clip_to_geometry(
+    path: Path, geom: shapely.geometry.base.BaseGeometry
+) -> tuple[np.ndarray, rasterio.Affine, rasterio.CRS]:
+    with rasterio.open(path) as src:
+        arr, tfm = rio_mask(src, [geom.buffer(0.001)], crop=True, nodata=_WORLDCEREAL_RASTER_NODATA)
+        return arr[0], tfm, src.crs
+
+
+def _reproject_onto(
+    src_arr: np.ndarray,
+    src_tfm: rasterio.Affine,
+    src_crs: rasterio.CRS,
+    dst_shape: tuple[int, ...],
+    dst_tfm: rasterio.Affine,
+    dst_crs: rasterio.CRS,
+) -> np.ndarray:
+    """Resample one categorical WorldCereal layer onto another's exact grid.
+
+    The `wintercereals` and `temporarycrops` AEZ rasters for the same AEZ
+    don't share a pixel origin (live-verified, T-110) -- nearest-neighbour
+    only, both inputs are class codes, never interpolated.
+    """
+    out = np.full(dst_shape, _WORLDCEREAL_RASTER_NODATA, dtype=np.uint8)
+    reproject(
+        src_arr,
+        out,
+        src_transform=src_tfm,
+        src_crs=src_crs,
+        src_nodata=_WORLDCEREAL_RASTER_NODATA,
+        dst_transform=dst_tfm,
+        dst_crs=dst_crs,
+        dst_nodata=_WORLDCEREAL_RASTER_NODATA,
+        resampling=Resampling.nearest,
+    )
+    return out
+
+
+def assemble_worldcereal_raster_labels(
+    raster_dir: Path,
+    districts: gpd.GeoDataFrame,
+    aez_ids: dict[str, str],
+    cfg: DictConfig,
+    n_per_class: int = 300,
+    seed: int = 0,
+) -> gpd.GeoDataFrame:
+    """Real wheat-vs-everything-else labels from WorldCereal's 10m AEZ rasters.
+
+    Sibling to `assemble_worldcereal_labels`: that function's scaled-final
+    point product only names a Maize-only negative class (no non-crop/fallow).
+    This reads the raw classification+confidence raster pair for
+    `wintercereals` and `temporarycrops` per AEZ and builds a real
+    wheat-vs-everything-else pool: positive = `wintercereals==100`; negative =
+    other Rabi cropland (`temporarycrops==100 & wintercereals==0`) or
+    non-cropland (`temporarycrops==0`).
+
+    **The confidence filter is a uniform policy, not a per-district knob**
+    (`_WORLDCEREAL_RASTER_CONF_THRESHOLD`, see its module comment) — every
+    row sampled, for every district in one call, must clear it on both
+    confidence layers. There is no parameter to relax it for one district.
+
+    Args:
+        raster_dir: Directory holding `<aez_id>_wintercereals_classification.tif`,
+            `<aez_id>_temporarycrops_classification.tif`, and the matching
+            `<aez_id>_..._confidence.tif` pair, per AEZ in `aez_ids`.
+        districts: `district`/`state`/`geometry` columns, EPSG:4326 (e.g.
+            `scripts/03_preprocess.py`'s `_district_polygons` output, joined
+            to a state name).
+        aez_ids: `{district: AEZ id}`. A `districts` row with no entry here is
+            skipped, not guessed.
+        cfg: Composed config; unused (declared-signature convention, as
+            `assemble_worldcereal_labels`).
+        n_per_class: Points sampled per class, per district (fewer if a
+            district's confidence-filtered pool has fewer real pixels).
+        seed: Explicit seed (07-CONVENTIONS.md §4).
+
+    Returns:
+        C-15-shaped `GeoDataFrame`, `label_source=
+        "worldcereal_wintercereals_2021_raster_conf90"`, `season=2021` (the
+        raster's real vintage — scoring these points against a later
+        season's composite is a temporal-transfer application a caller
+        performs and records explicitly, not something this function fakes
+        by relabelling its own output's season).
+
+    Raises:
+        PactError: an AEZ's classification/confidence raster is missing
+            (`reason_code="worldcereal_raster_missing"`).
+    """
+    rng = np.random.default_rng(seed)
+    parts: list[dict[str, object]] = []
+    for _, drow in districts.iterrows():
+        district = drow["district"]
+        aez = aez_ids.get(district)
+        if aez is None:
+            continue
+        paths = {
+            name: raster_dir / f"{aez}_{name}.tif"
+            for name in (
+                "wintercereals_classification",
+                "temporarycrops_classification",
+                "wintercereals_confidence",
+                "temporarycrops_confidence",
+            )
+        }
+        missing = [str(p) for p in paths.values() if not p.exists()]
+        if missing:
+            raise PactError(
+                f"assemble_worldcereal_raster_labels: {district} (AEZ {aez}) "
+                f"missing raster(s): {missing}.",
+                stage=_STAGE,
+                record_id=district,
+                reason_code="worldcereal_raster_missing",
+            )
+
+        wc, tfm, crs = _clip_to_geometry(paths["wintercereals_classification"], drow.geometry)
+        tc = _reproject_onto(
+            *_clip_to_geometry(paths["temporarycrops_classification"], drow.geometry),
+            wc.shape,
+            tfm,
+            crs,
+        )
+        wc_conf = _reproject_onto(
+            *_clip_to_geometry(paths["wintercereals_confidence"], drow.geometry),
+            wc.shape,
+            tfm,
+            crs,
+        )
+        tc_conf = _reproject_onto(
+            *_clip_to_geometry(paths["temporarycrops_confidence"], drow.geometry),
+            wc.shape,
+            tfm,
+            crs,
+        )
+
+        confident = (wc_conf >= _WORLDCEREAL_RASTER_CONF_THRESHOLD) & (
+            tc_conf >= _WORLDCEREAL_RASTER_CONF_THRESHOLD
+        )
+        pools = {
+            1: (wc == 100) & confident,
+            0: (((tc == 100) & (wc == 0)) | (tc == 0)) & confident,
+        }
+        for label, pool in pools.items():
+            rr, cc = np.nonzero(pool)
+            n = min(n_per_class, len(rr))
+            pick = rng.choice(len(rr), size=n, replace=False)
+            for r, c in zip(rr[pick], cc[pick], strict=True):
+                x, y = tfm * (c + 0.5, r + 0.5)
+                parts.append(
+                    {
+                        "label_id": f"wcraster_{district}_{label}_{len(parts)}",
+                        "state": drow["state"],
+                        "district": district,
+                        "season": _WORLDCEREAL_RASTER_SEASON,
+                        "geometry": Point(x, y),
+                        "label": label,
+                        "label_source": _WORLDCEREAL_RASTER_LABEL_SOURCE,
+                        "label_confidence_note": _WORLDCEREAL_RASTER_NOTE,
+                        "label_confidence": "high",
+                        "crop_raw": None,
+                        "ndvi": None,
+                        "split": None,
+                    }
+                )
+
+    if not parts:
+        return gpd.GeoDataFrame(columns=_C15_COLUMNS, geometry="geometry", crs="EPSG:4326")
+    result = gpd.GeoDataFrame(parts, geometry="geometry", crs="EPSG:4326")
+    return result[_C15_COLUMNS]
 
 
 def sample_label_candidates(
