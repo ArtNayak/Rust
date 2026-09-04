@@ -281,7 +281,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | Task | Status | Notes |
 |---|---|---|
 | T-042 Feature store schema | DONE | `PARCEL_OBS_SCHEMA` (62 fields) + `SAR_FEATURES`(14)/`OPT_FEATURES`(28)/`MET_FEATURES`(9) — see Task log |
-| T-043 Zonal statistics | TODO | std/p90−p10 are features |
+| T-043 Zonal statistics | DONE | Exact area-weighted partial-pixel intersection — see Task log |
 | T-044 Writer / reader | TODO | |
 | T-045 Validation | TODO | |
 | T-046 Phenology curve fitting | TODO | |
@@ -2898,6 +2898,37 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 - New ADRs proposed: none — the two type/enum decisions above are schema-shape choices within C-05's existing wording, not new architectural decisions; recorded here and in the module docstring instead.
 - Follow-ups filed: none new.
 - Verification: full Step-5 checklist run — `pytest tests/unit/featurestore` (8/8 pass), full suite (`python -m pytest -q`, 519 passed, up from 511 pre-task), `ruff check`/`ruff format --check` clean, `mypy src/pact/featurestore/schema.py` clean, no file outside the declared structure, no TODOs, no commented-out code. **Falsifiability check performed**: temporarily dropped `gamma0_vv_db` from `SAR_FEATURES` on disk — `test_sar_features_count_and_membership` and `test_schema_column_count_matches_contract` both failed as expected, then the change was reverted and the suite re-confirmed green. Leakage checklist: N/A — this task defines a schema constant only; no fold, split, neighbourhood, or cross-row statistic is computed.
+
+---
+
+### T-043 — Zonal statistics · M08 · deps: T-042
+
+**Status:** DONE · **Started:** 2026-09-05 · **Completed:** 2026-09-05
+
+**Plan**
+- Files created: `src/pact/featurestore/zonal.py` (declared in `01-ARCHITECTURE.md` §4, line 204), `tests/unit/featurestore/test_zonal.py`
+- Files modified: none
+- Public API added: `zonal_stats(raster: Path, parcels: gpd.GeoDataFrame, stats: list[str], cfg) -> pd.DataFrame` — single-band raster in, one row per parcel out, columns `parcel_id` + one per requested stat name (`mean`/`median`/`std`/`p10`/`p90`).
+- Contracts touched: feeds C-05's SAR/OPT std and p90−p10 heterogeneity columns (a later task, T-044, assembles `zonal_stats`'s per-band output into full `ParcelObservation` rows) — this task does not read/write C-05 itself, no partition/Parquet I/O here.
+- Design decision (no ADR/open-question covers it — M08's spec names "partial-pixel weighting" but not a method): **exact area-weighted intersection**, not an approximate supersampled/rasterized mask. For each parcel, only the raster window overlapping its bounding box is touched; each candidate pixel's box polygon is intersected with the parcel geometry via shapely, weight = `intersection.area / pixel.area`. This is the conservative choice per `CLAUDE.md` §6 (exact over approximate) and it's what makes a "hand-computed 5×5 raster" DoD test actually exact rather than approximate-and-close. `nodata`/NaN pixels get weight 0 (excluded, not zero-filled — R7). Parcels reprojected to the raster's CRS before intersecting (parcels are stored EPSG:4326 per C-06; rasters are UTM).
+- Weighted stats: `mean`/`std` are the standard weighted formulas. `median`/`p10`/`p90` use the standard weighted-percentile definition (sort by value, cumulative weight minus half its own weight, normalize, linear-interpolate) — deterministic, hand-verifiable, no numpy weighted-quantile builtin exists so this is the minimum needed, not an abstraction.
+- Tests to add:
+  - Hand-computed 5×5 raster + a polygon covering some cells fully and one at a fractional edge — assert exact `mean`/`std`/`median`/`p10`/`p90` against manually worked values (the DoD's literal requirement)
+  - A polygon covering a whole pixel exactly (weight 1.0) as a sanity anchor
+  - A polygon touching a nodata pixel — confirms it's excluded, not treated as 0
+  - Multiple parcels in one call → one row per parcel, correct `parcel_id`
+  - Regression: requesting an unknown stat name raises rather than silently returning nothing
+- Risks: raster/parcel CRS mismatch silently producing wrong (or zero) overlaps if not reprojected — guarded by an explicit `to_crs` before intersecting, tested. Performance is O(pixels-in-bbox × shapely intersection) per parcel; acceptable at parcel scale (a few pixels to a few hundred, ponytail: exact-intersection cost, revisit with `rasterio.features` supersampling only if a real per-district run proves this the bottleneck).
+- Defaults assumed: none from `08-OPEN-QUESTIONS.md` — no open question covers zonal-stat methodology.
+
+**Actual**
+- What was built: `src/pact/featurestore/zonal.py` — `zonal_stats(raster, parcels, stats, cfg) -> pd.DataFrame`, plus private helpers `_pixel_weights` (exact shapely area-intersection per pixel in a parcel's bbox window) and `_weighted_stats`/`_weighted_percentile` (weighted mean/std/median/p10/p90). 6 unit tests in `tests/unit/featurestore/test_zonal.py`.
+- Deviations from plan: none — built exactly as planned (exact area-weighted intersection, same file, same public signature).
+- Decisions taken: as planned — exact per-pixel shapely intersection over an approximate rasterized/supersampled mask, since M08's spec names "partial-pixel weighting" but no ADR/open-question picks a method; documented in the module docstring and here. `nodata`/NaN pixels excluded from the weighted sum entirely (weight 0), never coerced to 0 (R7) — a parcel with zero valid overlap raises `MissingDataError` rather than emitting a fabricated stat.
+- Defaults assumed: none.
+- New ADRs proposed: none — a methodology choice within the module spec's existing wording ("partial-pixel weighting"), not a new architectural decision.
+- Follow-ups filed: none new. Noted as a documented ceiling (not a follow-up task): exact per-pixel shapely intersection is O(pixels-in-parcel-bbox), fine at parcel scale; revisit only if a real full-district run shows it's the bottleneck.
+- Verification: full Step-5 checklist — `pytest tests/unit/featurestore/test_zonal.py` (6/6 pass), full suite (`python -m pytest -q`, 525 passed, up from 519 pre-task), `ruff check`/`ruff format --check` clean, `mypy src/pact/featurestore/zonal.py` clean (no untyped-def errors after annotating `geom`/`cfg`), no file outside the declared structure. **Falsifiability check performed**: temporarily replaced the exact area-intersection `overlap` with a constant `1.0` (i.e. "no partial-pixel weighting") — `test_hand_computed_fractional_edge` failed as expected (got `mean=1.5`, wanted `1.333...`), the other 5 tests still passed (they don't exercise a fractional edge), then reverted via a `.bak` backup/restore and re-confirmed all 6 green. Leakage checklist: N/A — per-parcel raster statistics only, no fold/split/cross-parcel neighbourhood computed.
 
 ## Blocked
 
