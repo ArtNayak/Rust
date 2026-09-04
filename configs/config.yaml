@@ -72,3 +72,11 @@ phenology:
   # No real anchored phenology data exists yet to validate against.
   analysis_window_start_gdd: 450.0
   analysis_window_end_gdd: 1200.0
+
+# M10 self reference (T-052, ADR-0013). Root block while it is one key.
+# ponytail: graduate to configs/references/default.yaml if M10 config grows.
+references:
+  # Early-window cutoff (GDD since sowing) for fit_early_trajectory --
+  # core.constants.SELF_REF_TAU_CUTOFF_GDD (source cited there). No real
+  # anchored self-reference data exists yet to validate against.
+  self_ref_tau_cutoff_gdd: 150.0

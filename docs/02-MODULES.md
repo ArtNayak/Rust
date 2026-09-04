@@ -611,6 +611,17 @@ def prevalence_stratum(bag_id, records) -> str: ...    # "high" | "low" — for 
 # selfref.py
 def fit_early_trajectory(obs: pd.DataFrame, tau_cutoff: float) -> TrajectoryFit: ...
 def self_residual(obs: pd.DataFrame, fit: TrajectoryFit) -> pd.DataFrame: ...
+    # note 2026-09-05 (T-052): `TrajectoryFit` is a local dataclass (tau_cutoff,
+    # slopes/intercepts per feature column, feature_cols) -- degree-1 np.polyfit
+    # per column against tau_gdd, fit on rows with tau_gdd <= tau_cutoff only (no
+    # ADR pins a curve form beyond "early window is roughly linear growth").
+    # `obs` is one parcel's own observations -- no cross-parcel read at all, so
+    # unlike peer.py this carries no leakage risk by construction.
+    # tau_cutoff default is `cfg.references.self_ref_tau_cutoff_gdd` ->
+    # core.constants.SELF_REF_TAU_CUTOFF_GDD = 150.0, WebSearch-cited to real
+    # wheat stripe/yellow rust latent-period literature (~10-14 days at Punjab
+    # Rabi winter temperatures) -- no real anchored self-reference data exists
+    # yet to validate against, working default, revisit before Gate G3.
 ```
 
 **Key decisions.** ADR-0013 (reference normalization and contamination handling).

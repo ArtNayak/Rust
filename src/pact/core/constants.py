@@ -78,6 +78,20 @@ GDD_EMERGENCE_REQUIREMENT_C = 130.0
 ANALYSIS_WINDOW_START_GDD_C = 450.0
 ANALYSIS_WINDOW_END_GDD_C = 1200.0
 
+# ADR-0013's self-reference: "fit the parcel's own trajectory over the early,
+# pre-symptomatic part of the window." Cumulative GDD since sowing, base 0C
+# (matches GDD_T_BASE_C). WebSearch-confirmed plant-pathology literature:
+# wheat stripe/yellow rust's latent period (infection to visible symptoms) is
+# commonly cited as 10-14 days at the ~10-15C mean temperatures typical of a
+# Punjab Rabi winter (Frontiers 2026, fpls.2026.1812395; PMC9504906) -- the
+# symptom-free window before rust becomes visible. ~14 days x ~10.7C mean
+# ~= 150 GDD. No real anchored self-reference data exists yet to validate
+# against (same gap as GDD_EMERGENCE_REQUIREMENT_C/ANALYSIS_WINDOW_*_GDD_C);
+# working default, revisit before Gate G3. Used by
+# `references.selfref.fit_early_trajectory` (T-052) as `cfg.references.
+# self_ref_tau_cutoff_gdd`'s default.
+SELF_REF_TAU_CUTOFF_GDD = 150.0
+
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
 # No documented quota is published, so this is a general-purpose HTTP retry
