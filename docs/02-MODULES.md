@@ -349,6 +349,13 @@ def fit_wheat_classifier(composite: Path, labels: gpd.GeoDataFrame,
     # `labels` (C-15) must carry an int `fold` column; fits on split!="holdout"
     # & fold!=fold_id. `sample_weight` from C-15 `label_confidence` (T-039 /
     # OBS-022): "low" rows down-weighted by cfg.cropmask.low_confidence_label_weight.
+    # note 2026-09-04 (T-109): RF uses class_weight="balanced" (label sets are
+    # ~35/65 wheat/non-wheat, balanced accuracy is the metric; multiplies with
+    # the confidence sample_weight). On the G2 pilot, criterion-7 balanced
+    # accuracy is ~0.6 (5-fold CV) with phenophase composites + these tweaks --
+    # the ceiling is the claude_visual_review labels (not crop-type truth), not
+    # the classifier or features. A single 30% holdout (n~60) is too noisy to
+    # report; use k-fold CV.
 def predict_wheat_mask(clf: WheatClassifier, composite: Path) -> Array: ...
     # int8 (h, w): 1 wheat, 0 non-wheat, -1 nodata (any NaN band) -- R7, flagged not imputed.
     # raises PactError if composite bands != clf.feature_bands.
