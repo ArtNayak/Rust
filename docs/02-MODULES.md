@@ -516,6 +516,27 @@ def analysis_window_tau(cfg) -> tuple[float, float]: ...   # first node → late
 def sar_phenology(vh_series: pd.DataFrame, cfg) -> CurveFit | None: ...   # fallback 1
 def district_modal_sowing(district: str, season: int, cfg) -> date: ...   # fallback 2
 def anchor_with_fallback(...) -> tuple[date, float, QualityFlag]: ...
+    # note 2026-09-05 (T-049): sar_phenology reuses curvefit.fit_double_logistic on
+    # vh_series's gamma0_vh_db column (day-of-year from acquisition_time, C-05
+    # convention) -- same double-logistic form and fit-quality gate as the optical
+    # step (R2); returns None (never raises) on too few points or a rejected fit,
+    # so the ladder can always fall through. district_modal_sowing reads
+    # already-anchored sowing_date_est/anchor_method from C-06's own declared path
+    # (data/processed/parcels/parcels.parquet), excluding anchor_method=="district_
+    # modal" rows (no modal-of-modal), and raises MissingDataError rather than
+    # fabricating a default if the artifact or a match doesn't exist (R7). Real
+    # signature: anchor_with_fallback(t_ndvi, ndvi, gdd, vh_series, district,
+    # season, cfg) -> tuple[date, float, QualityFlag] -- tries optical fit +
+    # sowing.estimate_sowing_date first (QualityFlag.CLEAN), falls through on a
+    # PactError to sar_phenology + estimate_sowing_date (QualityFlag.PARTIAL), then
+    # to district_modal_sowing (QualityFlag.FALLBACK, uncertainty_days=nan -- not
+    # estimable at this tier, never fabricated). QualityFlag's existing int values
+    # (core/types.py) already match C-05 quality_flag / C-06 anchor_quality's 0/1/2
+    # encoding, so this return value directly is the DoD's "fed to the model as an
+    # input feature" value -- no separate mapping function. Observed issue (not
+    # fixed): district_modal_sowing's declared signature has no fold_id/train_mask,
+    # so its cross-parcel district-season read isn't fold-gated as built --
+    # flagged for review before Gate G2/G3 (PROGRESS.md T-049).
 ```
 
 **Key decisions.** ADR-0007 (thermal time as the temporal axis), ADR-0025 (fallback ladder for cloud-gapped parcels).

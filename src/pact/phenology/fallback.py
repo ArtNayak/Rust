@@ -1,0 +1,151 @@
+"""Phenology fallback ladder — M09, T-049, ADR-0025.
+
+Sowing-date anchoring depends on a good optical fit (ADR-0007), which
+cloud-gapped parcels don't have. ADR-0025's three-step ladder: optical fit
+(T-046/T-047) -> SAR fit (VH rises with canopy development) -> district
+modal sowing. Each step's `QualityFlag` is fed to the model as an input
+feature (C-05 `quality_flag` / C-06 `anchor_quality`) rather than silently
+pooling fallback-anchored parcels with clean ones.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import xarray as xr
+from omegaconf import DictConfig
+
+from pact.core.exceptions import MissingDataError, PactError
+from pact.core.paths import get_paths
+from pact.core.types import QualityFlag
+from pact.phenology.curvefit import CurveFit, fit_double_logistic
+from pact.phenology.sowing import estimate_sowing_date
+
+_STAGE = "phenology"
+
+
+def sar_phenology(vh_series: pd.DataFrame, cfg: DictConfig) -> CurveFit | None:
+    """Fallback step 2: fit phenology from SAR VH backscatter.
+
+    VH rises with canopy development (ADR-0025), so the same double-logistic
+    form used for optical NDVI (`curvefit.fit_double_logistic`, R2 — not
+    reimplemented) is fit against `vh_series`'s `gamma0_vh_db` column.
+
+    Args:
+        vh_series: SAR observations with `acquisition_time` (datetime) and
+            `gamma0_vh_db` (float, C-05 convention) columns.
+        cfg: Composed config; reads `cfg.phenology.min_r2` (same fit-quality
+            gate as the optical step).
+
+    Returns:
+        A `quality_ok` `CurveFit`, or `None` if there are too few
+        observations or the fit-quality gate rejects it — never raises, so
+        the ladder can always fall through to the next step.
+    """
+    t = vh_series["acquisition_time"].dt.dayofyear.to_numpy(dtype=np.float64)
+    vh = vh_series["gamma0_vh_db"].to_numpy(dtype=np.float64)
+    try:
+        fit = fit_double_logistic(t, vh, cfg)
+    except PactError:
+        return None
+    return fit if fit.quality_ok else None
+
+
+def district_modal_sowing(district: str, season: int, cfg: DictConfig) -> date:
+    """Fallback step 3: district-season modal sowing date.
+
+    Reads already-anchored sowing dates from the C-06 `Parcel` artifact
+    (`05-DATA-CONTRACTS.md`'s own declared path) for the same district and
+    season, excluding rows anchored by this same fallback step (no
+    modal-of-modal circularity), and returns the mode.
+
+    Args:
+        district: District name, matching C-06's `district` column.
+        season: Season year, matching C-06's `season` column.
+        cfg: Composed config; reads `cfg.paths.root` via `core.paths.get_paths`.
+
+    Returns:
+        The modal `sowing_date_est` among matching rows. Ties broken by the
+        earliest date (deterministic).
+
+    Raises:
+        MissingDataError: the C-06 artifact doesn't exist yet, or no
+            matching non-null, non-fallback-anchored row exists — never
+            fabricates a district default (R7).
+    """
+    path = get_paths(cfg).processed / "parcels" / "parcels.parquet"
+    if not path.exists():
+        raise MissingDataError(
+            f"district_modal_sowing: no parcels artifact at {path}.",
+            stage=_STAGE,
+            reason_code="parcels_artifact_missing",
+        )
+    columns = ["district", "season", "sowing_date_est", "anchor_method"]
+    parcels = pd.read_parquet(path, columns=columns)
+    matches = parcels[
+        (parcels["district"] == district)
+        & (parcels["season"] == season)
+        & parcels["sowing_date_est"].notna()
+        & (parcels["anchor_method"] != "district_modal")
+    ]
+    if matches.empty:
+        raise MissingDataError(
+            f"district_modal_sowing: no anchored sowing dates for district={district!r}, "
+            f"season={season} in {path}.",
+            stage=_STAGE,
+            reason_code="no_anchored_parcels_in_district_season",
+        )
+    modal = matches["sowing_date_est"].mode().sort_values()
+    result = modal.iloc[0]
+    return result if isinstance(result, date) else pd.Timestamp(result).date()
+
+
+def anchor_with_fallback(
+    t_ndvi: np.ndarray,
+    ndvi: np.ndarray,
+    gdd: xr.DataArray,
+    vh_series: pd.DataFrame,
+    district: str,
+    season: int,
+    cfg: DictConfig,
+) -> tuple[date, float, QualityFlag]:
+    """The three-step fallback ladder (ADR-0025), in order.
+
+    1. Optical fit (`curvefit.fit_double_logistic` + `sowing.estimate_sowing_date`
+       on `t_ndvi`/`ndvi`) -> `QualityFlag.CLEAN`.
+    2. SAR fit (`sar_phenology` + `estimate_sowing_date` on `vh_series`) ->
+       `QualityFlag.PARTIAL`.
+    3. District modal sowing (`district_modal_sowing`) -> `QualityFlag.FALLBACK`,
+       with `uncertainty_days = nan` (not estimable at this tier — never
+       fabricated, R7).
+
+    A step's rejection (bad fit, insufficient GDD history, too few SAR
+    observations) falls through to the next step rather than propagating —
+    that is exactly the condition this ladder exists to route around.
+
+    Returns:
+        `(sowing_date, uncertainty_days, quality_flag)`. `quality_flag`'s
+        int value is already C-05/C-06's own `quality_flag`/`anchor_quality`
+        encoding (`core.types.QualityFlag`) — this is the DoD's "fed to the
+        model as an input feature" value.
+    """
+    try:
+        optical_fit = fit_double_logistic(t_ndvi, ndvi, cfg)
+        if optical_fit.quality_ok:
+            sowing_date, uncertainty = estimate_sowing_date(optical_fit, gdd, cfg)
+            return sowing_date, uncertainty, QualityFlag.CLEAN
+    except PactError:
+        pass
+
+    sar_fit = sar_phenology(vh_series, cfg)
+    if sar_fit is not None:
+        try:
+            sowing_date, uncertainty = estimate_sowing_date(sar_fit, gdd, cfg)
+            return sowing_date, uncertainty, QualityFlag.PARTIAL
+        except PactError:
+            pass
+
+    sowing_date = district_modal_sowing(district, season, cfg)
+    return sowing_date, float("nan"), QualityFlag.FALLBACK
