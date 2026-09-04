@@ -2790,6 +2790,16 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
 **ADR.** GEE route → short ADR (new dep + the label-source decision). Otherwise decision-log + `02-MODULES.md` note.
 
+**Audit (operator-requested, 2026-09-04) — same short-read-as-EOF bug shape checked against `src/pact`'s own downloaders.** The T-110 fetcher's bug: an HTTP Range GET for a *fixed byte span* can come back **shorter than requested with a perfectly valid, complete response** (RFC 7233 explicitly permits a server to serve less than a requested range) — no exception, `zipfile` just saw what looked like EOF. Checked every real download site in `src/pact` for the same failure shape (a "clean" truncation with no exception, cached forever because `path.exists()` is trusted on the next run):
+
+| site | fixed-range request? | independent post-download check? | verdict |
+|---|---|---|---|
+| `acquisition/download.py` `_stream_download` (T-025, main S1/S2 downloader) | No — **open-ended** `bytes={resume_from}-`, not a fixed span, so the specific RFC 7233 "server serves less than requested" ambiguity doesn't apply the same way | Yes — `zipfile.is_zipfile()` (Bug #10, T-107); a truncated zip is missing its end-of-central-directory record regardless of *how* it was truncated | **Protected**, no change |
+| `preprocess_sar/calibrate.py` `_download_orbit_file` | Open-ended | **None** — `apply_orbit` trusts `dest.exists()` forever, no format/size check | **Real gap — fixed** |
+| `preprocess_sar/dem.py` `_download_tile` | Open-ended | **None** — `_download_tile` trusts `path.exists()` forever, no format/size check | **Real gap — fixed** |
+
+Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never impute) applied to *files*, not just data values: a corrupt-but-present cache file was indistinguishable from a good one, forever. Fixed both the same way — verify the download actually parses (rasterio open for the DEM GeoTIFF, XML well-formedness for the orbit `.EOF`) immediately after writing; delete and raise (`dem_tile_corrupt` / `orbit_file_corrupt`) if not. 2 new regression tests (`test_dem.py`, `test_calibrate.py`) simulate exactly this shape — a 200 OK, complete, garbage body — and assert both the raise and that no poisoned file is left on disk. **508 tests pass, ruff/mypy clean.**
+
 **Progress:**
 - 2026-09-04 — filed; established the geoparquet is cereals-vs-maize-only, identified AEZ 25147 + 34119, surveyed access routes. Awaiting the operator's access-route call before downloading.
 - **2026-09-04 — access route resolved: Terrascope is UI-only (fails), Zenodo Range-GET confirmed and used.** Operator: confirm Terrascope's per-AEZ URL first; it turned out to be a login-gated web hub (`hub.esa-worldcereal.org`) with no scriptable endpoint — fails the check. Fell back to Zenodo (record 7875105): verified it honors HTTP Range (206 Partial Content) via a raw curl probe, then read each product zip's **central directory only** (a few KB) to locate the 2 AEZ members and range-extracted just those — **never downloaded a full 15–25 GB archive**. `scratch/t110_check_zenodo_range.py` (`HTTPRangeFile`, a minimal seekable range-reader over `requests`), `scratch/t110_fetch_aez.py`.
@@ -2807,12 +2817,22 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
   **Real crop-type labels lift criterion 7 substantially over the whole pilot** — Sirsa clears ~0.75 comfortably on both seasons; Ambala reaches ~0.70, a real, stable signal (±0.02 across folds) though just under the plan's 0.75 target. This is not circular: the labels come from WorldCereal's own independently-trained classifier, not from the Sentinel-2 composite being scored. The temporal-transfer check (2021 winter-cereal points re-checked for wheat-like phenology on the 2023 composite) shows real but incomplete transfer — 60–80% — meaning some 2021 winter-cereal parcels rotated or the WorldCereal call itself has error; the CV numbers already reflect that noise, not a clean upper bound.
   **This is the strongest evidence yet that the phenology-shape mask design (ADR-0006, T-108/T-109) works** — it just needed labels that aren't "green vs not-green." Whether ~0.70–0.89 is sufficient for P3 entry, or Ambala's 0.70 needs to clear a firmer 0.75 first (e.g. via confidence-layer filtering, skipped in this first pass), is the operator's call.
+- **2026-09-04 — Q1 answered: confidence-layer filtering clears the bar for Ambala too, per district-season (not averaged).** Fetched AEZ 25147's confidence layers (`wintercereals_confidence` 173 MB, `temporarycrops_confidence` 642 MB, same targeted Zenodo route) and re-sampled Ambala's 600 points restricted to pixels with `confidence >= 90/100` on **both** classification layers (`scratch/t110_sample_labels_conf.py`). The confidence filter shrinks the usable pool a lot (positive 8.42M → 1.31M px, negative 11.31M → 0.99M px) but there's still ample headroom for 300+300.
+
+  | district-season | classification-only CV | **confidence-filtered (≥90) CV** |
+  |---|---|---|
+  | Ambala/2023 | 0.700 ± 0.02 | **0.820 ± 0.04** |
+  | Ambala/2024 | 0.698 ± 0.02 | **0.852 ± 0.03** |
+  | Sirsa/2024  | 0.841 ± 0.04 | *(not re-run — already clears the bar)* |
+  | Sirsa/2023  | 0.888 ± 0.06 | *(excluded — coverage, not labels)* |
+
+  **Per-district-season, not averaged: every non-excluded cell now clears ~0.75.** Ambala/2023 0.82, Ambala/2024 0.85, Sirsa/2024 0.84, Sirsa/2023 0.89 (excluded on coverage grounds only). Confidence filtering removes the WorldCereal-model's own uncertain pixels — mixed/edge pixels and borderline crop-type calls — which is exactly where label noise would depress the number; the jump (~0.70→~0.82-0.85) confirms that noise, not the phenology-shape method, was capping Ambala. `label_source="worldcereal_wintercereals_2021_raster_conf90"`, written to `labels_ambala_conf90.parquet` (not yet merged into the main WorldCereal store — a separate file pending the operator's call on whether Sirsa should also be confidence-filtered before production wiring).
 
 ---
 
 ### T-111 — Methodology sanity-check: phenology-shape features vs AgriFieldNet ground truth · M07 · deps: T-109
 
-**Status:** TODO · deps: T-109 (DONE) — runs alongside T-110
+**Status:** CANCELLED (2026-09-04) — superseded by T-110's direct result. T-111 existed to validate the phenology-shape mask *method* on real ground truth before trusting it on WorldCereal-derived Ambala/Sirsa labels (an indirect check, in a different region). T-110 already did that validation directly, in-region: 5-fold CV bal-acc 0.70–0.89 against real WorldCereal 2021 crop-type labels on the actual pilot composites. A same-purpose indirect check in a different region adds nothing once the direct one exists. Operator confirmed cancellation.
 
 **Origin.** Operator-requested confidence check: validate the phenology-shape-feature mask *method* against real field-level wheat-vs-mustard ground truth in AgriFieldNet's own region (UP/Rajasthan/Odisha/Bihar, Rabi ~2021-22) **before** trusting it on WorldCereal-derived Ambala/Sirsa labels in T-110.
 

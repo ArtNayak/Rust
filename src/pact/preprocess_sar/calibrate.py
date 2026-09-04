@@ -39,6 +39,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# xml.etree is used below only to check well-formedness (nothing is extracted);
+# the source is CDSE/ESA's own orbit-file download, not untrusted input.
+from xml.etree import ElementTree
+
 import numpy as np
 import requests
 import xarray as xr
@@ -134,6 +138,20 @@ def _download_orbit_file(product_id: str, token: str, dest: Path) -> None:
         with dest.open("wb") as f:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
                 f.write(chunk)
+    # `apply_orbit` only re-downloads when `dest` doesn't exist -- an
+    # unverified partial write (a dropped connection that completes the HTTP
+    # response without raising, T-110) would cache a corrupt .EOF file
+    # forever. Verify it's well-formed XML before trusting it.
+    try:
+        ElementTree.parse(dest)
+    except ElementTree.ParseError as exc:
+        dest.unlink(missing_ok=True)
+        raise PactError(
+            f"Orbit file download for {product_id} produced unparseable XML (truncated?): {exc}",
+            stage="preprocess_sar",
+            record_id=product_id,
+            reason_code="orbit_file_corrupt",
+        ) from exc
 
 
 @dataclass(frozen=True)

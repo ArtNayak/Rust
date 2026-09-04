@@ -219,3 +219,43 @@ def test_apply_orbit_deterministic_given_identical_inputs(
     second = calibrate.apply_orbit(_S1A, _AT, tmp_path, _CFG)
 
     assert first == second
+
+
+class _FakeOrbitResponse:
+    """A "clean" truncated HTTP response -- ok, complete, just short (T-110:
+    the real failure shape is a transfer that finishes without raising)."""
+
+    def __init__(self, body: bytes) -> None:
+        self.status_code = 200
+        self.ok = True
+        self._body = body
+
+    def __enter__(self) -> _FakeOrbitResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+    def iter_content(self, chunk_size: int) -> object:
+        yield self._body
+
+
+class _FakeOrbitSession:
+    def get(self, url: str, headers: dict, stream: bool, timeout: int) -> _FakeOrbitResponse:
+        return _FakeOrbitResponse(b"<Earth_Explorer_File><truncated mid-el")
+
+
+def test_download_orbit_file_rejects_unparseable_xml_and_does_not_cache_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A truncated-but-complete download must raise, not silently cache a
+    corrupt .EOF that `dest.exists()` would trust forever on the next run
+    (T-110: exactly this shape truncated a WorldCereal extraction with no
+    error)."""
+    monkeypatch.setattr(calibrate, "_http_session", lambda: _FakeOrbitSession())
+    dest = tmp_path / "orbit.EOF"
+
+    with pytest.raises(PactError, match="orbit_file_corrupt"):
+        calibrate._download_orbit_file("p1", "tok", dest)
+
+    assert not dest.exists()

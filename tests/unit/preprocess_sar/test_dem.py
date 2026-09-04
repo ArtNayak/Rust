@@ -9,6 +9,7 @@ to this file since it's DEM-specific).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -190,3 +191,43 @@ def test_acquire_dem_raises_when_zero_tiles_available(
 
     with pytest.raises(PactError, match="dem_no_coverage"):
         dem.acquire_dem(box(75.0, 30.9, 75.08, 31.0), tmp_path / "out.tif", _CFG)
+
+
+class _FakeResponse:
+    """A "clean" truncated HTTP response -- ok, complete, just short (T-110:
+    the real failure shape is a ranged/CDN transfer that finishes without
+    raising, not a dropped connection)."""
+
+    def __init__(self, body: bytes) -> None:
+        self.status_code = 200
+        self.ok = True
+        self._body = body
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+    def iter_content(self, chunk_size: int) -> Any:
+        yield self._body
+
+
+class _FakeSession:
+    def get(self, url: str, stream: bool, timeout: int) -> _FakeResponse:
+        return _FakeResponse(b"not a real geotiff, truncated mid-transfer")
+
+
+def test_download_tile_rejects_unreadable_file_and_does_not_cache_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A truncated-but-complete download must raise, not silently cache a
+    corrupt tile that `path.exists()` would trust forever on the next run
+    (T-110: exactly this shape truncated a WorldCereal extraction at 328 of
+    503 MB with no error)."""
+    monkeypatch.setattr(dem, "_http_session", lambda: _FakeSession())
+
+    with pytest.raises(PactError, match="dem_tile_corrupt"):
+        dem._download_tile("bad", dem._GLO30_BUCKET, dem._GLO30_CODE, tmp_path)
+
+    assert not (tmp_path / "bad.tif").exists()

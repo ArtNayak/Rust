@@ -102,11 +102,27 @@ def _download_tile(tile_id: str, bucket: str, code: str, dest_dir: Path) -> Path
                 for chunk in response.iter_content(chunk_size=1024 * 1024):
                     f.write(chunk)
     except requests.RequestException as exc:
+        path.unlink(missing_ok=True)
         raise PactError(
             f"DEM tile fetch failed for {tile_id}: {exc}",
             stage="preprocess_sar",
             record_id=tile_id,
             reason_code="dem_tile_unavailable",
+        ) from exc
+    # `path.exists()` above is the resume/skip check on every future call --
+    # an unverified partial write (e.g. a dropped connection that completes
+    # the HTTP response without raising, T-110) would cache a corrupt tile
+    # forever. Verify it actually opens as a raster before trusting it.
+    try:
+        with rasterio.open(path):
+            pass
+    except rasterio.errors.RasterioIOError as exc:
+        path.unlink(missing_ok=True)
+        raise PactError(
+            f"DEM tile fetch for {tile_id} produced an unreadable file (truncated?): {exc}",
+            stage="preprocess_sar",
+            record_id=tile_id,
+            reason_code="dem_tile_corrupt",
         ) from exc
     return path
 
