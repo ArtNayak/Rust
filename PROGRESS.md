@@ -413,8 +413,8 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-045 Validation | DONE | NaN-permitted-by-modality + quality_flag gate, dB/reflectance ranges — see Task log |
 | T-046 Phenology curve fitting | DONE | `fit_double_logistic`/`extract_phenophases`, ADR-0025 fit-quality gate (`min_r2` + parameter plausibility) — see Task log |
 | T-047 Sowing date estimation | DONE | `estimate_sowing_date` back-projects from green-up via `emergence_gdd_requirement` (Q16); `uncertainty_days` = fit's own `s_stderr` — see Task log |
-| T-048 Thermal-time axis | TODO | Lever L2 |
-| T-049 Fallback ladder | TODO | |
+| T-048 Thermal-time axis | DONE | `thermal_time_axis`/`reindex_to_tau`/`analysis_window_tau` — see Task log |
+| T-049 Fallback ladder | DONE | `sar_phenology`/`district_modal_sowing`/`anchor_with_fallback`, ADR-0025 — see Task log |
 | T-050 Peer neighbourhoods | TODO | **LEAKAGE CRITICAL** |
 | T-051 Peer reference / residuals | TODO | Lever L5 |
 | T-052 Self reference | TODO | |
