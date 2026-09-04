@@ -31,11 +31,20 @@ honesty precedent `negatives.py` (T-018) set for its own proxies:
   once they exist; this table is expected to be rebuilt then, same as after
   T-041.
 - **`prevalence_stratum`.** Its real owner is `M10.peer.py`'s
-  `prevalence_stratum(bag_id, records)` (T-051), which needs peer
-  neighbourhoods that don't exist until P3. The placeholder here is a
-  median split on each (district, season)'s own rust-positive rate within
-  the input `records` -- no arbitrary threshold constant, just "above or
-  below the observed median" -- superseded once T-051 lands.
+  `prevalence_stratum(bag_id, records)` (T-051, DONE). The placeholder here
+  is a median split on each (district, season)'s own rust-positive rate
+  within the input `records` -- no arbitrary threshold constant, just
+  "above or below the observed median" -- the same algorithm T-051's
+  function applies, generalized to that module's `is_positive`/`bag_id`
+  shape. **This is permanent, not a stopgap awaiting a call-site swap**:
+  `groundtruth` (M02, Phase P1, fold-agnostic) importing `references` (M10,
+  Phase P3, fold-aware) would go against `01-ARCHITECTURE.md` Sec.6's
+  downward-only import direction, and `build_bags` runs before parcels/
+  phenology/folds exist anyway -- M10's own dependencies aren't built yet
+  at this point in the pipeline. Real fix is a future bag-rebuild pass once
+  those exist (post-Gate-G2/G3, same "expected to be rebuilt then" as
+  `tau_start`/`tau_end` below), calling the real function then. See
+  PROGRESS.md OBS-030.
 
 `has_fallback_anchor` is always `False` this pass: no phenology fit exists
 yet (T-046-T-049, P3), so nothing could have used a fallback anchor.
