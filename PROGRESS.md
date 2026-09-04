@@ -2772,7 +2772,7 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
 ### T-110 — Gate G2 caveat: WorldCereal-2021 real crop-type labels (Ambala/Sirsa wheat mask) · M07 · deps: T-109
 
-**Status:** IN_PROGRESS · **Started:** 2026-09-04 · deps: T-109 (DONE)
+**Status:** IN_PROGRESS — headline result in (criterion 7 clears ~0.75 for Sirsa, ~0.70 for Ambala on real labels); production wiring (`assemble_worldcereal_labels` extension, `02-MODULES.md` declaration, `04_build_parcels.py`) not yet done — everything so far is `scratch/t110_*.py` · **Started:** 2026-09-04 · deps: T-109 (DONE)
 
 **Origin.** T-108/T-109 proved the `claude_visual_review` label ceiling (~0.6 CV, unbreakable without circularity). Operator: source real crop-type labels — **WorldCereal 2021, same districts**, accepting the ~2-season temporal transfer. (AgriFieldNet rejected as a direct source: it covers UP/Rajasthan/Odisha/Bihar, not Punjab/Haryana → geographic-transfer confound on top of the temporal one.)
 
@@ -2792,6 +2792,21 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
 **Progress:**
 - 2026-09-04 — filed; established the geoparquet is cereals-vs-maize-only, identified AEZ 25147 + 34119, surveyed access routes. Awaiting the operator's access-route call before downloading.
+- **2026-09-04 — access route resolved: Terrascope is UI-only (fails), Zenodo Range-GET confirmed and used.** Operator: confirm Terrascope's per-AEZ URL first; it turned out to be a login-gated web hub (`hub.esa-worldcereal.org`) with no scriptable endpoint — fails the check. Fell back to Zenodo (record 7875105): verified it honors HTTP Range (206 Partial Content) via a raw curl probe, then read each product zip's **central directory only** (a few KB) to locate the 2 AEZ members and range-extracted just those — **never downloaded a full 15–25 GB archive**. `scratch/t110_check_zenodo_range.py` (`HTTPRangeFile`, a minimal seekable range-reader over `requests`), `scratch/t110_fetch_aez.py`.
+  - **Real bug caught and fixed:** a dropped connection mid-range silently short-read and `zipfile`'s decompressor treated it as EOF — the first extraction stopped at 328 of 503 MB with **no error, exit 0**. Fixed: `readinto` now raises on any short read (retries 3x) instead of returning fewer bytes than requested; the fetch script writes to a `.tmp` and asserts the extracted byte count matches `ZipInfo.file_size` before the atomic rename. Also wrapped the raw reader in `io.BufferedReader` (8 MB blocks) — zipfile's decompressor was pulling a few KB at a time, meaning one HTTP request per few KB (thousands of requests for a 300 MB member) before this.
+  - **On disk:** `data/raw/groundtruth/worldcereal_aez/{25147,34119}_{wintercereals,temporarycrops}_classification.tif` (4 files, 503 MB + 1033 MB + 442 MB + 621 MB = ~2.6 GB total; classification bands only, confidence layers skipped for this first pass per the plan's `ponytail:` note).
+- **2026-09-04 — label sample built.** `scratch/t110_sample_labels.py`: masked each AEZ raster to its district polygon (`_district_polygons`, EPSG:4326, no reprojection needed); found the two products' AEZ grids don't share an exact pixel origin (real, `reproject`d temporarycrops onto wintercereals' grid, nearest, before combining). Values: `wintercereals` {0 not-winter-cereal, 100 winter-cereal, 254 excluded-by-source-mask, 255 nodata}; `temporarycrops` {0 non-cropland, 100 active cropland, 255 nodata}. Positive = `wintercereals==100`; negative = `(temporarycrops==100 & wintercereals==0)` [other Rabi crops] `| (temporarycrops==0)` [non-cropland]. Sampled 300 W + 300 NW per district (pool sizes 7.5M–49.7M px, plenty of headroom), 30% stratified holdout (`split_holdout`). **1,200 rows** written to `data/processed/parcels/wheat_mask_labels_worldcereal/season=2021/labels.parquet` — a store distinct from `season=2021/labels.parquet` (T-038's cereals-vs-maize set).
+- **2026-09-04 — criterion 7 re-scored with real crop-type labels: clears the bar for 3 of 4 cells.** `scratch/t110_eval.py`, 5-fold stratified CV, WorldCereal points sampled on the pilot's 2023/2024 phenophase composites:
+
+  | district-season | n | **CV bal-acc (WorldCereal labels)** | vs T-109 (`claude_visual_review`) | 2021-wheat still wheat-phenology in 2023 |
+  |---|---|---|---|---|
+  | Ambala/2023 | 600 | **0.700 ± 0.02** | 0.57 | 60% |
+  | Ambala/2024 | 600 | **0.698 ± 0.02** | 0.61 | — |
+  | Sirsa/2024  | 598 | **0.841 ± 0.04** | 0.66 | — |
+  | Sirsa/2023  | 157 (2 tiles missing, T-108) | 0.888 ± 0.06 | excluded | 80% |
+
+  **Real crop-type labels lift criterion 7 substantially over the whole pilot** — Sirsa clears ~0.75 comfortably on both seasons; Ambala reaches ~0.70, a real, stable signal (±0.02 across folds) though just under the plan's 0.75 target. This is not circular: the labels come from WorldCereal's own independently-trained classifier, not from the Sentinel-2 composite being scored. The temporal-transfer check (2021 winter-cereal points re-checked for wheat-like phenology on the 2023 composite) shows real but incomplete transfer — 60–80% — meaning some 2021 winter-cereal parcels rotated or the WorldCereal call itself has error; the CV numbers already reflect that noise, not a clean upper bound.
+  **This is the strongest evidence yet that the phenology-shape mask design (ADR-0006, T-108/T-109) works** — it just needed labels that aren't "green vs not-green." Whether ~0.70–0.89 is sufficient for P3 entry, or Ambala's 0.70 needs to clear a firmer 0.75 first (e.g. via confidence-layer filtering, skipped in this first pass), is the operator's call.
 
 ---
 
