@@ -2724,6 +2724,18 @@ Running `extract_all` fresh surfaced a real regression, not a stale-cache issue:
 
   The **Ambala/2023 holdout split just happens to be an easy 30 %** — its CV number is ~0.57, in line with everything else. Feature selection, the shape bands, `class_weight`, and RF regularization (`max_depth`/`max_features`/`min_samples_leaf` sweeps) **all land at CV ~0.55–0.60** — none moves the honest number. The `class_weight="balanced"` change is kept (it is correct on its own terms — imbalanced labels, balanced-acc metric) and the shape bands are kept (available, zero cost, verified identical to on-the-fly deltas), but neither is the fix the diagnostic first suggested.
   **Honest conclusion forming:** the binding constraint is the labels — `claude_visual_review` "green vs not-green" caps a crop-type classifier at ~0.55–0.60 CV regardless of features/model. The Ambala/2024 April-window swap is still worth finishing (its composite was genuinely deficient), but a 3-tier re-review that stays within `claude_visual_review` may not break the ceiling either. Reporting to the operator with the CV numbers once the Ambala/2024 rebuild lands.
+- **2026-09-04 — Ambala/2024 rebuilt (April-swapped, 69-band). Criterion 7 re-scored, honest 5-fold CV, all district-seasons, existing labels:**
+
+  | district-season | n | W/NW | single 30 % holdout (pipeline) | LODO (pipeline) | **5-fold CV, all 69 bands** | 5-fold CV, 5 phenology feats |
+  |---|---|---|---|---|---|---|
+  | Ambala/2023 | 199 | 69/130 | 0.636 | 0.484 | **0.571 ± 0.10** | 0.570 ± 0.08 |
+  | Ambala/2024 | 199 | 76/123 | 0.504 | 0.588 | **0.507 ± 0.05** | 0.545 ± 0.05 |
+  | Sirsa/2024  | 200 | 84/116 | 0.689 | 0.686 | **0.662 ± 0.07** | 0.555 ± 0.06 |
+  | Sirsa/2023  | 43 (corrupt) | 11/32 | 0.446 | 0.469 | 0.543 — *excluded* | 0.540 |
+
+  **The April swap did what it was meant to** — Ambala/2024 `dlate` went −0.05/−0.05 → **−0.37/−0.35** (senescence now captured). But W and NW stay phenologically *identical* (late-NDVI 0.28 vs 0.27, `dpeak` +0.35 both) — vs Ambala/2023 which separates on every feature (late-NDVI 0.46/0.37, `dlate` −0.15/−0.07, `dpeak` +0.20/+0.07). So Ambala/2024 is **confirmed a labelling problem, not scene selection** — the operator's pre-condition for the re-review is now met.
+  Honest criterion-7 picture: **best is Sirsa/2024 at CV 0.66; Ambala both years ~0.51–0.57; the ~0.75 bar is not met by any margin.** The label ceiling is confirmed three independent ways (T-108 phenophase, T-109 feature-eng, T-109 CV).
+- **2026-09-04 — proceeding with the Ambala/2024-only 3-tier re-review** (operator: "if scene selection is clean, proceed with the ~200-point re-review as planned" — it is clean). Building the contact sheets now. Ambala/2023 + Sirsa/2024 keep their labels (they are as separable as `claude_visual_review` gets); Sirsa/2023 excluded (data corruption).
 
 ---
 
