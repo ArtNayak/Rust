@@ -151,13 +151,16 @@ def _prep_s2(img: Any, valid_scl: list[int]) -> Any:
     ndvi = sr.normalizedDifference(["B8", "B4"]).rename("ndvi")
     ndre1 = sr.normalizedDifference(["B8A", "B5"]).rename("ndre1")
     ndre2 = sr.normalizedDifference(["B8A", "B6"]).rename("ndre2")
-    # distance (in pixels) from each pixel to the nearest cloud/shadow pixel.
-    # fastDistanceTransform returns squared distance; sqrt → pixels.
-    # ponytail: 256-px search window ceiling; raise if a parcel is ever >256 px
-    # from any invalid pixel and the exact number matters.
-    cloud_dist = valid.Not().fastDistanceTransform(256).sqrt().rename("cloud_proximity_px")
+    # distance (pixels) from each pixel to the nearest cloud/shadow pixel.
+    # fastDistanceTransform returns squared distance in pixels; sqrt → pixels,
+    # clamped to the 256-px search window (a scene with no invalid pixels
+    # otherwise returns EE's large "unreachable" sentinel, not a real distance).
+    # ponytail: 256-px ceiling — fine as a "cloud is far" signal; widen the
+    # window if the exact number past 256 px ever matters.
+    cloud_dist = valid.Not().fastDistanceTransform(256).sqrt().min(256).rename("cloud_proximity_px")
     stacked = sr.addBands([ndvi, ndre1, ndre2, valid.rename("valid").unmask(0), cloud_dist])
-    return stacked.copyProperties(img, ["system:time_start"])
+    # copyProperties returns an Element; cast back so .reduceRegions is available.
+    return ee.Image(stacked.copyProperties(img, ["system:time_start"]))
 
 
 def fetch_optical_obs(
@@ -188,6 +191,7 @@ def fetch_optical_obs(
         ic = ee.ImageCollection(_S2_COLLECTION).filter(date_filter).filterBounds(fc.geometry())
 
         def _reduce_one(img: Any, _fc: Any = fc, _tile: int = tile_scale) -> Any:
+            img = ee.Image(img)
             prepped = _prep_s2(img, valid_scl)
             reduced = prepped.reduceRegions(
                 collection=_fc, reducer=_reducer(), scale=10, tileScale=_tile
@@ -262,6 +266,7 @@ def fetch_sar_obs(
         ic = base.filterBounds(fc.geometry())
 
         def _reduce_one(img: Any, _fc: Any = fc, _tile: int = tile_scale) -> Any:
+            img = ee.Image(img)
             reduced = img.select(["VV", "VH", "angle"]).reduceRegions(
                 collection=_fc, reducer=_reducer(), scale=10, tileScale=_tile
             )
