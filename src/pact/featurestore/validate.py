@@ -92,11 +92,13 @@ def validate_parcel_obs(df: pd.DataFrame) -> ValidationReport:
     if bad_modality.any():
         violations.append(Violation("modality", "invalid_modality", int(bad_modality.sum())))
 
-    for col in df.columns:
-        if col.startswith("gamma0_") and col.endswith("_db"):
-            v = _out_of_range(df, col, -35, 5, "gamma0_db_out_of_range")
-            if v:
-                violations.append(v)
+    # C-05's [-35, 5] dB bound is on the backscatter *level*, not the derived
+    # within-parcel spread (`_std_db`, `_p90_p10_db` — non-negative, routinely
+    # > 5 dB over a heterogeneous field) or the peer *difference* residuals.
+    for col in ("gamma0_vv_db", "gamma0_vh_db"):
+        v = _out_of_range(df, col, -35, 5, "gamma0_db_out_of_range")
+        if v:
+            violations.append(v)
 
     for col in _REFLECTANCE_BANDS:
         v = _out_of_range(df, col, 0, 1.6, "reflectance_out_of_range")

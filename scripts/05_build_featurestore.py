@@ -186,6 +186,7 @@ def _meteo_stage(cfg) -> None:
 
 _STATE = {"Ambala": "Haryana", "Sirsa": "Haryana"}
 _PASS_CODE = {"asc": 0.0, "desc": 1.0}
+_S2_BANDS_L = ["b02", "b03", "b04", "b05", "b06", "b07", "b08", "b8a", "b11", "b12"]
 
 
 def _opt_parquet(cfg, district: str, season: int):
@@ -398,6 +399,11 @@ def _references_stage(cfg) -> None:
         neigh = build_neighbourhoods(pcl, sowing, fold_id=0, train_mask=train_mask)
         for modality in ("opt", "sar"):
             df = pd.read_parquet(_obs_parquet(cfg, modality, district, season))
+            if "peer_resid_ndvi" in df.columns or "peer_resid_gamma0_vv_db" in df.columns:
+                _LOGGER.info(
+                    "references: %s/%s/%s already done, skipping", modality, district, season
+                )
+                continue
             if modality == "opt":  # ndre1 mean isn't in the fetch parquet — cheap here
                 df["ndre1"] = (df["b8a"] - df["b05"]) / (df["b8a"] + df["b05"])
             base = list(resid_cols[modality])
@@ -461,8 +467,20 @@ def _write_stage(cfg) -> None:
 
     for district, season in _iter_ds(cfg):
         state = _STATE[district]
-        # --- optical
+        # --- optical (drop rows with a band mean outside C-05's [0, 1.6] —
+        #     bright-target / shadow-edge pixels GEE's SCL mask missed;
+        #     ADR-0028 quarantine, not clip)
         o = pd.read_parquet(_obs_parquet(cfg, "opt", district, season))
+        bands = list(_S2_BANDS_L)
+        n0 = len(o)
+        o = o[o[bands].ge(0.0).all(axis=1) & o[bands].le(1.6).all(axis=1)].reset_index(drop=True)
+        if n0 - len(o):
+            _LOGGER.info(
+                "write: %s/%s dropped %d opt rows outside band [0,1.6]",
+                district,
+                season,
+                n0 - len(o),
+            )
         o = o.assign(**_optical_indices(o))
         o["modality"] = "opt"
         # --- sar (drop γ⁰ outside C-05's [-35, 5] dB — GEE σ⁰ noise, ADR-0028
