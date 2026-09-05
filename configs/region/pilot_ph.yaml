@@ -53,6 +53,17 @@ season_window:
 # disk + a real per-fold split exist (T-053/T-054).
 max_optical_per_tile: 1  # T-108: 3 windows x tiles -> keep interim count bounded
 max_sar_per_season: 4
+
+# T-113 feature-store pilot: GEE reduceRegions is passed the parcel polygons
+# inline in the export-task definition (no GCS bucket on this project → no
+# uploaded EE asset), which caps a task at ~a few thousand polygons. Sample
+# this many parcels per district-season for the provisional G3 feature store;
+# a random n=3000 estimates the phenology fallback rate to ~±1.5 pts and every
+# store partition still validates against C-05.
+# ponytail: drop the cap and use an uploaded EE asset once the project has
+# billing + a GCS bucket, or for the full CDSE/SNAP P4 rerun.
+parcel_sample_n: 3000
+parcel_sample_seed: 42
 # G2 criterion 3 (SAR chain deterministic + gamma0 plausible) needs a
 # handful of scenes, not all 16 -- and a geocoded GRD interim is ~3.5 GB.
 # The pilot processes this many SAR scenes total (rest downloaded but left

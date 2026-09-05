@@ -67,10 +67,25 @@ def _season_window(cfg, season: int) -> tuple[date, date]:
 
 
 def _parcels(cfg) -> gpd.GeoDataFrame:
-    """The pilot parcel set (C-06-subset from T-107), EPSG:4326."""
+    """The pilot parcel set (C-06-subset from T-107), EPSG:4326.
+
+    Sampled to `cfg.region.parcel_sample_n` per district-season when set — the
+    GEE export path can't carry the full ~61k polygons (no EE asset without a
+    GCS bucket). Deterministic (`parcel_sample_seed`).
+    """
     path = get_paths(cfg).processed / "parcels" / "pilot_ph_parcels.parquet"
     g = gpd.read_parquet(path)
-    return g.to_crs(4326) if g.crs is not None and g.crs.to_epsg() != 4326 else g
+    if g.crs is not None and g.crs.to_epsg() != 4326:
+        g = g.to_crs(4326)
+    n = cfg.region.get("parcel_sample_n")
+    if n:
+        seed = int(cfg.region.get("parcel_sample_seed", 42))
+        g = (
+            g.groupby(["district", "season"], group_keys=False)[g.columns.tolist()]
+            .apply(lambda s: s.sample(min(len(s), int(n)), random_state=seed))
+            .reset_index(drop=True)
+        )
+    return g
 
 
 def _gee_dir(cfg):
