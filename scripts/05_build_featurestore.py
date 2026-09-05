@@ -295,10 +295,10 @@ def _anchor_stage(cfg) -> None:
             adf.loc[pending, "anchor_method"] = "district_modal"
             adf.loc[pending, "anchor_quality"] = int(QualityFlag.FALLBACK)
         q = adf.loc[idx, "anchor_quality"]
-        n_total = len(idx)
+        n_total = int(len(idx))
         n_fb = int((q == 2).sum())
         n_unanchored = int(adf.loc[idx, "sowing_date_est"].isna().sum())
-        fb_rate = (n_fb + n_unanchored) / n_total if n_total else 1.0
+        fb_rate = float((n_fb + n_unanchored) / n_total) if n_total else 1.0
         report[f"{district}_{season}"] = {
             "n_total": n_total,
             "n_clean": int((q == 0).sum()),
@@ -306,15 +306,14 @@ def _anchor_stage(cfg) -> None:
             "n_fallback": n_fb,
             "n_unanchored": n_unanchored,
             "fallback_rate": round(fb_rate, 3),
-            "exceeds_40pct_exclude": fb_rate > 0.40,
-            "sirsa_2023_corrupt_tiles": district == "Sirsa" and season == 2023,
+            "exceeds_40pct_exclude": bool(fb_rate > 0.40),
         }
 
-    out = _parcels(cfg).merge(adf.drop(columns=["district", "season"]), on="parcel_id", how="left")
+    out = parcels.merge(adf.drop(columns=["district", "season"]), on="parcel_id", how="left")
     out["state"] = out["district"].map(_STATE)
     out.to_parquet(_anchored_path(cfg))
     rpath = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_fallback_rate.json"
-    rpath.write_text(json.dumps(report, indent=2, default=str))
+    rpath.write_text(json.dumps(report, indent=2))
     _LOGGER.info("anchor: fallback-rate report → %s\n%s", rpath.name, json.dumps(report, indent=2))
 
 
@@ -399,6 +398,8 @@ def _references_stage(cfg) -> None:
         neigh = build_neighbourhoods(pcl, sowing, fold_id=0, train_mask=train_mask)
         for modality in ("opt", "sar"):
             df = pd.read_parquet(_obs_parquet(cfg, modality, district, season))
+            if modality == "opt":  # ndre1 mean isn't in the fetch parquet — cheap here
+                df["ndre1"] = (df["b8a"] - df["b05"]) / (df["b8a"] + df["b05"])
             base = list(resid_cols[modality])
             obs = df[["parcel_id", "tau_gdd", *base]].copy()
             ref = peer_reference(obs, neigh)
