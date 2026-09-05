@@ -26,6 +26,7 @@ artifact" precedent as T-043–T-052).
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import ee
@@ -34,6 +35,7 @@ import pandas as pd
 from omegaconf import DictConfig
 from shapely.geometry import mapping
 
+from pact.core.exceptions import PactError
 from pact.core.logging import get_logger
 
 _LOGGER = get_logger(__name__)
@@ -74,8 +76,6 @@ def init_ee(cfg: DictConfig) -> None:
     global _initialized
     if _initialized:
         return
-    from pact.core.exceptions import PactError
-
     project = cfg.gee.get("project")
     if not project:
         raise PactError(
@@ -124,81 +124,120 @@ def _reducer() -> Any:
     )
 
 
-def _batched(parcels: gpd.GeoDataFrame, n: int) -> list[gpd.GeoDataFrame]:
-    return [parcels.iloc[i : i + n] for i in range(0, len(parcels), n)]
-
-
 def _aoi_rect(parcels: gpd.GeoDataFrame) -> Any:
-    """Client-side bbox of the parcels as an `ee.Geometry.Rectangle` for `filterBounds`.
-
-    Cheaper and smaller in the request than sending the parcel union.
-    """
+    """Client-side bbox of the parcels as an `ee.Geometry.Rectangle` for `filterBounds`."""
     minx, miny, maxx, maxy = parcels.total_bounds
     return ee.Geometry.Rectangle([float(minx), float(miny), float(maxx), float(maxy)])
 
 
-def _reduce_images(
-    ic: Any,
-    parcels: gpd.GeoDataFrame,
-    prep_fn: Any,
-    cfg: DictConfig,
-    extra_props: tuple[str, ...],
-    aoi: Any,
-) -> pd.DataFrame:
-    """Reduce every image in `ic` over the parcels, one `getInfo` per image × parcel batch.
+def _drive_service(cfg: DictConfig) -> Any:
+    """A Drive v3 client on the same OAuth creds EE uses (the `drive` scope is present)."""
+    import json
 
-    Iterating images client-side keeps each `getInfo` well under EE's 5000-element
-    and 10 MB payload limits (a whole-collection `reduceRegions().flatten()` blows
-    both at pilot parcel counts). Each image is `.clip(aoi)`'d first so focal ops
-    (`fastDistanceTransform`) run over the district, not the whole ~110 km scene.
-    One row per `(parcel, image)`; each carries the image's `acquisition_ms` plus
-    any `extra_props` (SAR orbit metadata).
-    """
-    del aoi  # kept in the signature for callers; reduceRegions pulls per-polygon
-    simplify = float(cfg.gee.get("geom_simplify_deg", 0.0))
-    batch_n = int(cfg.gee.parcel_batch_size)
-    tile_scale = int(cfg.gee.tile_scale)
+    import google.auth.transport.requests as gtr
+    import google.oauth2.credentials as goc
+    from ee import oauth
+    from googleapiclient.discovery import build
 
-    # Same-date scenes are adjacent MGRS/GRD *tiles* of one acquisition (a
-    # multi-tile district returns 3-4× the acquisition count). Mosaic them per
-    # calendar day → one image per real acquisition covering every parcel.
-    # This is spatial stitching, not temporal compositing — ADR-0008 holds.
-    meta_ms = ic.aggregate_array("system:time_start").getInfo()
-    if not meta_ms:
-        return pd.DataFrame()
-    extras_arr = {k: ic.aggregate_array(k).getInfo() for k in extra_props}
-    by_day: dict[str, list[int]] = {}
-    for i, ms in enumerate(meta_ms):
-        by_day.setdefault(pd.Timestamp(ms, unit="ms", tz="UTC").strftime("%Y-%m-%d"), []).append(i)
-    fcs = [_fc_from_parcels(b, simplify) for b in _batched(parcels, batch_n)]
-    _LOGGER.info(
-        "_reduce_images: %d scenes → %d daily mosaics × %d parcel batch(es)",
-        len(meta_ms),
-        len(by_day),
-        len(fcs),
+    key = cfg.gee.get("service_account_key")
+    if key:
+        from google.oauth2 import service_account
+
+        creds = service_account.Credentials.from_service_account_file(
+            str(key), scopes=["https://www.googleapis.com/auth/drive"]
+        )
+    else:
+        d = json.loads((Path.home() / ".config" / "earthengine" / "credentials").read_text())
+        creds = goc.Credentials(
+            None,
+            refresh_token=d["refresh_token"],
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=oauth.CLIENT_ID,
+            client_secret=oauth.CLIENT_SECRET,
+            scopes=d["scopes"],
+        )
+        creds.refresh(gtr.Request())
+    return build("drive", "v3", credentials=creds, cache_discovery=False)
+
+
+def _download_drive_csv(cfg: DictConfig, name: str) -> pd.DataFrame:
+    """Download `<name>.csv` from Drive root into a DataFrame, then delete it."""
+    import io
+
+    from googleapiclient.http import MediaIoBaseDownload
+
+    drive = _drive_service(cfg)
+    hits = (
+        drive.files()
+        .list(q=f"name = '{name}.csv' and trashed = false", fields="files(id,name)")
+        .execute()
+        .get("files", [])
     )
+    if not hits:
+        raise FileNotFoundError(f"Drive has no '{name}.csv' after the export task completed.")
+    fid = hits[0]["id"]
+    buf = io.BytesIO()
+    dl = MediaIoBaseDownload(buf, drive.files().get_media(fileId=fid))
+    done = False
+    while not done:
+        _, done = dl.next_chunk()
+    drive.files().delete(fileId=fid).execute()
+    buf.seek(0)
+    return pd.read_csv(buf)
 
-    rows: list[dict[str, Any]] = []
-    for k, (day, idxs) in enumerate(sorted(by_day.items())):
-        first = min(idxs, key=lambda j: meta_ms[j])
-        day_ic = ic.filterDate(day, (pd.Timestamp(day) + pd.Timedelta(days=1)).strftime("%Y-%m-%d"))
-        prepped = prep_fn(day_ic.mosaic())
-        for fc in fcs:
-            reduced = prepped.reduceRegions(
-                collection=fc, reducer=_reducer(), scale=10, tileScale=tile_scale
+
+def _export_reduce(
+    ic: Any,
+    fc: Any,
+    prep_fn: Any,
+    selectors: list[str],
+    extra_props: tuple[str, ...],
+    desc: str,
+    cfg: DictConfig,
+) -> pd.DataFrame:
+    """Reduce every image in `ic` over `fc` via an Earth Engine batch export task.
+
+    A per-image `reduceRegions` over a flattened whole-collection FeatureCollection
+    is far past `getInfo`'s 5000-element cap, and looping images client-side is
+    ~1 min/scene at pilot parcel counts. An `Export.table.toDrive` task runs the
+    whole thing server-side in minutes regardless of size; we poll it, then pull
+    the CSV from Drive with the same OAuth creds. One row per `(parcel, image)`.
+    """
+    import time
+
+    def _per_image(img: Any) -> Any:
+        img = ee.Image(img)
+        reduced = prep_fn(img).reduceRegions(collection=fc, reducer=_reducer(), scale=10)
+        props: dict[str, Any] = {"acq_ms": img.get("system:time_start")}
+        for k in extra_props:
+            props[k] = img.get(k)
+        return reduced.map(lambda f: f.set(props))
+
+    res = ic.map(_per_image).flatten()
+    task = ee.batch.Export.table.toDrive(
+        collection=res, description=desc, fileNamePrefix=desc, fileFormat="CSV", selectors=selectors
+    )
+    task.start()
+    _LOGGER.info("_export_reduce: task %s (%s) started", task.id, desc)
+    waited = 0
+    while task.active():
+        time.sleep(20)
+        waited += 20
+        if waited % 120 == 0:
+            _LOGGER.info(
+                "_export_reduce: %s still %s (%ds)", desc, task.status().get("state"), waited
             )
-            for feat in reduced.getInfo()["features"]:
-                props = feat["properties"]
-                props["acquisition_ms"] = meta_ms[first]
-                for name, vals in extras_arr.items():
-                    props[name] = vals[first]
-                rows.append(props)
-        if (k + 1) % 10 == 0:
-            _LOGGER.info("_reduce_images: %d/%d mosaics", k + 1, len(by_day))
-    df = pd.DataFrame(rows)
+    state = task.status().get("state")
+    if state != "COMPLETED":
+        raise PactError(
+            f"GEE export {desc!r} ended {state}: {task.status().get('error_message', '')}",
+            stage="acquisition",
+            reason_code="gee_export_failed",
+        )
+    df = _download_drive_csv(cfg, desc)
     if df.empty:
         return df
-    df["acquisition_time"] = pd.to_datetime(df.pop("acquisition_ms"), unit="ms", utc=True)
+    df["acquisition_time"] = pd.to_datetime(df.pop("acq_ms"), unit="ms", utc=True)
     return df
 
 
@@ -227,12 +266,13 @@ def _prep_s2(img: Any, valid_scl: list[int]) -> Any:
 
 
 def fetch_optical_obs(
-    parcels: gpd.GeoDataFrame, start: date, end: date, cfg: DictConfig
+    parcels: gpd.GeoDataFrame, start: date, end: date, cfg: DictConfig, desc: str = "pact_opt"
 ) -> pd.DataFrame:
     """Per-parcel, per-acquisition Sentinel-2 optical values from GEE.
 
     One row per `(parcel_id, acquisition_time)` for every S2_SR_HARMONIZED
     scene intersecting the parcels between `start` and `end`. No compositing.
+    `desc` names the batch-export task and its transient Drive CSV.
 
     Returns:
         Columns: `parcel_id`, `acquisition_time` (UTC); the 10 reflectance
@@ -244,15 +284,19 @@ def fetch_optical_obs(
     """
     init_ee(cfg)
     valid_scl = list(cfg.gee.s2_valid_scl_classes)
-    aoi = _aoi_rect(parcels)
+    simplify = float(cfg.gee.get("geom_simplify_deg", 0.0))
+    fc = _fc_from_parcels(parcels, simplify)
     ic = (
         ee.ImageCollection(_S2_COLLECTION)
         .filter(ee.Filter.date(start.isoformat(), end.isoformat()))
-        .filterBounds(aoi)
+        .filterBounds(_aoi_rect(parcels))
     )
-    df = _reduce_images(
-        ic, parcels, lambda img: _prep_s2(img, valid_scl), cfg, extra_props=(), aoi=aoi
+    selectors = (
+        ["parcel_id", "acq_ms", "valid_mean", "ndvi_mean", "ndvi_stdDev", "ndvi_p10", "ndvi_p90"]
+        + [f"{g}_mean" for g in _S2_BANDS]
+        + ["ndre1_stdDev"]
     )
+    df = _export_reduce(ic, fc, lambda img: _prep_s2(img, valid_scl), selectors, (), desc, cfg)
     if df.empty:
         _LOGGER.warning("fetch_optical_obs: no S2 scenes for %s..%s", start, end)
         return df
@@ -260,7 +304,6 @@ def fetch_optical_obs(
     out = pd.DataFrame({"parcel_id": df["parcel_id"], "acquisition_time": df["acquisition_time"]})
     for gee_name, col in _S2_BANDS.items():
         out[col] = df[f"{gee_name}_mean"]
-        out[f"{col}_std"] = df[f"{gee_name}_stdDev"]
     out["ndvi"] = df["ndvi_mean"]
     out["ndvi_std"] = df["ndvi_stdDev"]
     out["ndvi_p90_p10"] = df["ndvi_p90"] - df["ndvi_p10"]
@@ -272,14 +315,19 @@ def fetch_optical_obs(
 
     n_before = len(out)
     out = out.dropna(subset=["b08"]).reset_index(drop=True)
-    dropped = n_before - len(out)
-    if dropped:
+    if n_before - len(out):
         _LOGGER.info(
-            "fetch_optical_obs: dropped %d/%d parcel-scene rows with no valid coverage "
-            "(no valid pixels in the parcel for that acquisition)",
-            dropped,
-            n_before,
+            "fetch_optical_obs: dropped %d/%d no-coverage rows", n_before - len(out), n_before
         )
+    # overlapping-tile duplicates for one (parcel, date) — keep the most complete.
+    out["_d"] = out["acquisition_time"].dt.date
+    out = (
+        out.sort_values("valid_pixel_frac")
+        .drop_duplicates(["parcel_id", "_d"], keep="last")
+        .drop(columns="_d")
+        .sort_values(["parcel_id", "acquisition_time"])
+        .reset_index(drop=True)
+    )
     return out
 
 
@@ -287,14 +335,14 @@ def fetch_optical_obs(
 
 
 def fetch_sar_obs(
-    parcels: gpd.GeoDataFrame, start: date, end: date, cfg: DictConfig
+    parcels: gpd.GeoDataFrame, start: date, end: date, cfg: DictConfig, desc: str = "pact_sar"
 ) -> pd.DataFrame:
     """Per-parcel, per-acquisition Sentinel-1 backscatter from GEE (provisional).
 
     One row per `(parcel_id, acquisition_time)` for every S1_GRD IW scene
     (VV+VH) intersecting the parcels between `start` and `end`. GEE's S1_GRD
     is σ⁰ dB (≈ γ⁰ on flat terrain — a recorded provisional deviation from
-    ADR-0004). No compositing.
+    ADR-0004). No compositing. `desc` names the export task / Drive CSV.
 
     Returns:
         Columns: `parcel_id`, `acquisition_time` (UTC); `gamma0_vv_db`,
@@ -303,22 +351,32 @@ def fetch_sar_obs(
         (`asc`/`desc`); `relative_orbit`.
     """
     init_ee(cfg)
-    aoi = _aoi_rect(parcels)
+    simplify = float(cfg.gee.get("geom_simplify_deg", 0.0))
+    fc = _fc_from_parcels(parcels, simplify)
     ic = (
         ee.ImageCollection(_S1_COLLECTION)
         .filter(ee.Filter.date(start.isoformat(), end.isoformat()))
         .filter(ee.Filter.eq("instrumentMode", "IW"))
         .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VV"))
         .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
-        .filterBounds(aoi)
+        .filterBounds(_aoi_rect(parcels))
     )
-    df = _reduce_images(
+    selectors = [
+        "parcel_id",
+        "acq_ms",
+        "relativeOrbitNumber_start",
+        "orbitProperties_pass",
+        *[f"{b}_{s}" for b in ("VV", "VH") for s in ("mean", "stdDev", "p10", "p90")],
+        "angle_mean",
+    ]
+    df = _export_reduce(
         ic,
-        parcels,
-        lambda img: img.select(["VV", "VH", "angle"]),
+        fc,
+        lambda img: ee.Image(img).select(["VV", "VH", "angle"]),
+        selectors,
+        ("relativeOrbitNumber_start", "orbitProperties_pass"),
+        desc,
         cfg,
-        extra_props=("relativeOrbitNumber_start", "orbitProperties_pass"),
-        aoi=aoi,
     )
     if df.empty:
         _LOGGER.warning("fetch_sar_obs: no S1 scenes for %s..%s", start, end)
@@ -343,4 +401,12 @@ def fetch_sar_obs(
     )
     out["relative_orbit"] = df["relative_orbit"]
     out = out.dropna(subset=["gamma0_vv_db"]).reset_index(drop=True)
+    # adjacent same-date GRD frames → one row per (parcel, date, orbit)
+    out["_d"] = out["acquisition_time"].dt.date
+    out = (
+        out.drop_duplicates(["parcel_id", "_d", "relative_orbit"], keep="first")
+        .drop(columns="_d")
+        .sort_values(["parcel_id", "acquisition_time"])
+        .reset_index(drop=True)
+    )
     return out

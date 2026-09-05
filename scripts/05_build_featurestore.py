@@ -99,7 +99,7 @@ def _fetch_stage(cfg, modality: str) -> None:
             _LOGGER.info(
                 "%s: %s/%s — %d parcels, %s..%s", modality, district, season, len(sub), start, end
             )
-            df = fetch(sub, start, end, cfg)
+            df = fetch(sub, start, end, cfg, f"pact_{cfg.region.name}_{tag}_{district}_{season}")
             df.insert(0, "district", district)
             df.insert(1, "season", season)
             df.to_parquet(out, index=False)

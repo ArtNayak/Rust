@@ -50,13 +50,6 @@ def test_init_ee_raises_without_project() -> None:
     assert exc.value.reason_code == "missing_gee_project"
 
 
-def test_batched_chunks_cover_all_rows_without_overlap() -> None:
-    parcels = _parcels(5)
-    batches = gee._batched(parcels, 2)
-    assert [len(b) for b in batches] == [2, 2, 1]
-    assert pd.concat(batches)["parcel_id"].tolist() == parcels["parcel_id"].tolist()
-
-
 class _Stub:
     def __getattr__(self, _name: str) -> _Stub:
         return self
@@ -71,7 +64,7 @@ def _patch_gee(monkeypatch: pytest.MonkeyPatch, reduced: pd.DataFrame) -> None:
     stub = _Stub()
     monkeypatch.setattr(gee, "ee", stub)
     monkeypatch.setattr(gee, "init_ee", lambda cfg: None)
-    monkeypatch.setattr(gee, "_reduce_images", lambda *a, **k: reduced.copy())
+    monkeypatch.setattr(gee, "_export_reduce", lambda *a, **k: reduced.copy())
 
 
 def test_fetch_optical_obs_maps_columns_scales_and_drops_no_coverage(

@@ -115,9 +115,9 @@ module = "sklearn.*"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# earthengine-api ships no py.typed marker/stubs (T-112, provisional Gate G3
-# pilot only -- ADR-0003 amendment; sunsets at G3 re-evaluation).
-module = "ee.*"
+# earthengine-api + its google-api-python-client dep ship no py.typed/stubs
+# (T-112, provisional Gate G3 pilot only -- ADR-0003 amendment).
+module = ["ee.*", "googleapiclient.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
