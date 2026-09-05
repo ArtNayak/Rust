@@ -401,6 +401,17 @@ def fetch_sar_obs(
     )
     out["relative_orbit"] = df["relative_orbit"]
     out = out.dropna(subset=["gamma0_vv_db"]).reset_index(drop=True)
+    # GEE's uncleaned σ⁰ occasionally has corner-reflector / layover-edge pixels
+    # that push a parcel mean outside C-05's physical [-35, 5] dB — quarantine
+    # those rows rather than clip (ADR-0028), a provisional-pilot artifact of
+    # GEE's noise handling (recorded in the ADR-0003 amendment).
+    n0 = len(out)
+    ok = out["gamma0_vv_db"].between(-35.0, 5.0) & out["gamma0_vh_db"].between(-35.0, 5.0)
+    out = out[ok].reset_index(drop=True)
+    if n0 - len(out):
+        _LOGGER.info(
+            "fetch_sar_obs: dropped %d/%d rows with γ⁰ outside [-35, 5] dB", n0 - len(out), n0
+        )
     # adjacent same-date GRD frames → one row per (parcel, date, orbit)
     out["_d"] = out["acquisition_time"].dt.date
     out = (

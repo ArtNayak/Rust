@@ -26,7 +26,7 @@ from pact.phenology.sowing import estimate_sowing_date
 _STAGE = "phenology"
 
 
-def sar_phenology(vh_series: pd.DataFrame, cfg: DictConfig) -> CurveFit | None:
+def sar_phenology(vh_series: pd.DataFrame, gdd: xr.DataArray, cfg: DictConfig) -> CurveFit | None:
     """Fallback step 2: fit phenology from SAR VH backscatter.
 
     VH rises with canopy development (ADR-0025), so the same double-logistic
@@ -36,6 +36,9 @@ def sar_phenology(vh_series: pd.DataFrame, cfg: DictConfig) -> CurveFit | None:
     Args:
         vh_series: SAR observations with `acquisition_time` (datetime) and
             `gamma0_vh_db` (float, C-05 convention) columns.
+        gdd: The district-season daily GDD series — its first date is the
+            time origin, so the fit's axis is days-since-that (monotonic,
+            no Rabi year-wrap; matches `sowing.estimate_sowing_date`).
         cfg: Composed config; reads `cfg.phenology.min_r2` (same fit-quality
             gate as the optical step).
 
@@ -44,7 +47,9 @@ def sar_phenology(vh_series: pd.DataFrame, cfg: DictConfig) -> CurveFit | None:
         observations or the fit-quality gate rejects it — never raises, so
         the ladder can always fall through to the next step.
     """
-    t = vh_series["acquisition_time"].dt.dayofyear.to_numpy(dtype=np.float64)
+    origin = pd.Timestamp(gdd["time"].values[0]).normalize()
+    acq = pd.DatetimeIndex(vh_series["acquisition_time"]).tz_localize(None).normalize()
+    t = (acq - origin).days.to_numpy(dtype=np.float64)
     vh = vh_series["gamma0_vh_db"].to_numpy(dtype=np.float64)
     try:
         fit = fit_double_logistic(t, vh, cfg)
@@ -113,6 +118,12 @@ def anchor_with_fallback(
 ) -> tuple[date, float, QualityFlag]:
     """The three-step fallback ladder (ADR-0025), in order.
 
+    `t_ndvi` (and, internally, the SAR axis) is **days since `gdd`'s first
+    date** — a monotonic within-season axis. A day-of-year axis wraps at the
+    Dec→Jan Rabi boundary, which makes every double-logistic fit fail the
+    quality gate (T-113 — this was silently sending ~95% of real parcels to
+    the district-modal rung).
+
     1. Optical fit (`curvefit.fit_double_logistic` + `sowing.estimate_sowing_date`
        on `t_ndvi`/`ndvi`) -> `QualityFlag.CLEAN`.
     2. SAR fit (`sar_phenology` + `estimate_sowing_date` on `vh_series`) ->
@@ -146,7 +157,7 @@ def anchor_with_fallback(
         except PactError:
             pass
 
-    sar_fit = sar_phenology(vh_series, cfg)
+    sar_fit = sar_phenology(vh_series, gdd, cfg)
     if sar_fit is not None:
         try:
             sowing_date, uncertainty = estimate_sowing_date(sar_fit, gdd, cfg)

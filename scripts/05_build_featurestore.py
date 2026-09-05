@@ -221,12 +221,17 @@ def _anchor_stage(cfg) -> None:
     parcels["centroid_lon"] = parcels.geometry.centroid.x
     parcels["centroid_lat"] = parcels.geometry.centroid.y
     min_valid = float(cfg.gee.get("min_valid_pixel_frac", 0.2))
-    recs: list[dict] = []
+    chunks: list[pd.DataFrame] = []
     for drow in _district_polygons(cfg).itertuples():
         for season in (int(s) for s in cfg.region.seasons):
             district = drow.district
             sub = parcels[(parcels["district"] == district) & (parcels["season"] == season)]
             if sub.empty:
+                continue
+            cache = _gee_dir(cfg) / f"{cfg.region.name}_anchor_{district}_{season}.parquet"
+            if cache.exists():
+                _LOGGER.info("anchor: %s/%s cached, skipping fits", district, season)
+                chunks.append(pd.read_parquet(cache))
                 continue
             opt = pd.read_parquet(_opt_parquet(cfg, district, season))
             opt = opt[opt["valid_pixel_frac"] >= min_valid]
@@ -234,14 +239,20 @@ def _anchor_stage(cfg) -> None:
             gdd = xr.open_dataset(
                 get_paths(cfg).processed / "meteo_daily" / f"{district}_{season}.nc"
             )["gdd_daily"]
+            origin = pd.Timestamp(gdd["time"].values[0]).normalize()
             opt_by = {pid: g for pid, g in opt.groupby("parcel_id")}
             sar_by = {pid: g for pid, g in sar.groupby("parcel_id")}
             _LOGGER.info("anchor: %s/%s — %d parcels", district, season, len(sub))
+            recs: list[dict] = []
             for pid in sub["parcel_id"]:
                 o = opt_by.get(pid, opt.iloc[:0]).sort_values("acquisition_time")
                 s = sar_by.get(pid, sar.iloc[:0]).sort_values("acquisition_time")
+                # days since gdd's first date — monotonic, no Rabi year-wrap
                 t_ndvi = (
-                    pd.DatetimeIndex(o["acquisition_time"]).dayofyear.to_numpy(dtype=float)
+                    (
+                        pd.DatetimeIndex(o["acquisition_time"]).tz_localize(None).normalize()
+                        - origin
+                    ).days.to_numpy(dtype=float)
                     if len(o)
                     else np.empty(0)
                 )
@@ -251,9 +262,8 @@ def _anchor_stage(cfg) -> None:
                         t_ndvi, o["ndvi"].to_numpy(), gdd, vh, district, season, cfg
                     )
                     method = {0: "optical_fit", 1: "sar_fit", 2: "district_modal"}[int(qf)]
-                except Exception as exc:  # MissingDataError from the modal rung — no file yet
+                except Exception:  # MissingDataError from the modal rung — no file yet
                     sow, unc, qf, method = None, float("nan"), None, "pending_modal"
-                    _ = exc
                 recs.append(
                     {
                         "parcel_id": pid,
@@ -261,14 +271,19 @@ def _anchor_stage(cfg) -> None:
                         "season": season,
                         "n_obs_opt": int(len(o)),
                         "n_obs_sar": int(len(s)),
-                        "sowing_date_est": sow,
+                        "sowing_date_est": pd.Timestamp(sow) if sow else pd.NaT,
                         "sowing_uncertainty_days": unc,
                         "anchor_method": method,
-                        "anchor_quality": None if qf is None else int(qf),
+                        "anchor_quality": pd.NA if qf is None else int(qf),
                     }
                 )
+            chunk = pd.DataFrame(recs)
+            chunk["sowing_date_est"] = pd.to_datetime(chunk["sowing_date_est"])
+            chunk["anchor_quality"] = chunk["anchor_quality"].astype("Int64")
+            chunk.to_parquet(cache, index=False)
+            chunks.append(chunk)
 
-    adf = pd.DataFrame(recs)
+    adf = pd.concat(chunks, ignore_index=True)
     report: dict[str, dict] = {}
     for (district, season), g in adf.groupby(["district", "season"]):
         idx = g.index
@@ -449,8 +464,13 @@ def _write_stage(cfg) -> None:
         o = pd.read_parquet(_obs_parquet(cfg, "opt", district, season))
         o = o.assign(**_optical_indices(o))
         o["modality"] = "opt"
-        # --- sar
+        # --- sar (drop γ⁰ outside C-05's [-35, 5] dB — GEE σ⁰ noise, ADR-0028
+        #     quarantine not clip; the anchor stage's parquets predate the
+        #     equivalent guard now in fetch_sar_obs)
         s = pd.read_parquet(_obs_parquet(cfg, "sar", district, season))
+        s = s[s["gamma0_vv_db"].between(-35, 5) & s["gamma0_vh_db"].between(-35, 5)].reset_index(
+            drop=True
+        )
         vv_lin, vh_lin = 10 ** (s["gamma0_vv_db"] / 10), 10 ** (s["gamma0_vh_db"] / 10)
         s["vh_vv_ratio"] = vh_lin / vv_lin
         s["rvi"] = 4 * vh_lin / (vv_lin + vh_lin)

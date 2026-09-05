@@ -52,13 +52,17 @@ def _vh_series(t: np.ndarray, values: np.ndarray, year: int = 2021) -> pd.DataFr
     return pd.DataFrame({"acquisition_time": times, "gamma0_vh_db": values})
 
 
+# gdd origin = 2021-01-01, so days-since-origin ≈ the abstract `t` fixtures use.
+_GDD = _gdd_series("2021-01-01", "2021-12-01", value=10.0)
+
+
 # --- sar_phenology --------------------------------------------------------
 
 
 def test_sar_phenology_returns_fit_on_good_curve() -> None:
     t = np.linspace(1, 300, 60)
     vh = _good_curve(t)
-    fit = sar_phenology(_vh_series(t, vh), _CFG)
+    fit = sar_phenology(_vh_series(t, vh), _GDD, _CFG)
     assert fit is not None
     assert fit.quality_ok
 
@@ -66,14 +70,14 @@ def test_sar_phenology_returns_fit_on_good_curve() -> None:
 def test_sar_phenology_none_on_insufficient_points() -> None:
     t = np.array([10.0])
     vh = np.array([-12.0])
-    assert sar_phenology(_vh_series(t, vh), _CFG) is None
+    assert sar_phenology(_vh_series(t, vh), _GDD, _CFG) is None
 
 
 def test_sar_phenology_none_on_bad_fit() -> None:
     rng = np.random.default_rng(0)
     t = np.linspace(1, 300, 60)
     vh = rng.normal(0, 1, size=t.shape)  # pure noise, no phenological shape
-    assert sar_phenology(_vh_series(t, vh), _CFG) is None
+    assert sar_phenology(_vh_series(t, vh), _GDD, _CFG) is None
 
 
 # --- district_modal_sowing -------------------------------------------------

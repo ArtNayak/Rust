@@ -60,9 +60,15 @@ parcels:
 phenology:
   # Fit-quality gate threshold (ADR-0025: "R2, parameter plausibility" --
   # bad fits routed to the SAR/district-modal fallback, never accepted).
-  # No literature source for this number; a working default, revisit against
-  # real district composites before Gate G3.
-  min_r2: 0.7
+  # Calibrated 2026-09-06 (T-113, Gate G3 pilot) against the real per-parcel
+  # S2 NDVI fits: un-smoothed 10 m Sentinel-2 over real fields carries
+  # atmospheric/BRDF/mixed-pixel noise, and the median R2 of structurally
+  # valid double-logistic fits is ~0.57 (not the ~0.9 a smoothed series
+  # gives). 0.7 rejected ~72% of genuine wheat parcels. 0.5 keeps the
+  # structural plausibility checks (m_s>0, m_a>0, s<a, va>0) as the real
+  # guard and rejects only the clearly-shapeless. Recorded in PROGRESS.md
+  # T-113; revisit against a wheat-filtered parcel set in the P4 rerun.
+  min_r2: 0.5
   # Minimum real optical acquisitions in the window before a double-logistic
   # fit is even attempted (T-113). Below this the anchor stage skips straight
   # to the SAR rung with QualityFlag.PARTIAL -- a thin/gappy series (e.g.

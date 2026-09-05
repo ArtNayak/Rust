@@ -36,8 +36,11 @@ def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg: DictConfig) -> t
             point is not meaningful (ADR-0025); routing a rejected fit to
             the SAR/district-modal fallback is the caller's job (T-049).
         gdd: Daily GDD (e.g. `meteo.gdd.daily_gdd`'s output), indexed by a
-            `time` dim with datetime coordinates covering the season
-            `fit.t`'s day-of-year values were computed over.
+            `time` dim with datetime coordinates. **`fit.t` must be days
+            since `gdd`'s first date** — a monotonic within-season axis, so
+            `fit.params.s` (green-up) is a direct integer offset into `gdd`.
+            (A day-of-year axis wraps at the Dec→Jan Rabi boundary and makes
+            the double-logistic fit meaningless — T-113.)
         cfg: Composed config; reads `cfg.phenology.emergence_gdd_requirement`
             (default `core.constants.GDD_EMERGENCE_REQUIREMENT_C`).
 
@@ -54,10 +57,10 @@ def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg: DictConfig) -> t
             (`reason_code="fit_quality_gate_failed"`), or `fit.s_stderr`
             isn't finite (`reason_code="uncertainty_not_estimable"`) —
             better to fail than fabricate an uncertainty.
-        MissingDataError: green-up's day-of-year matches no date in `gdd`'s
-            time index (`reason_code="greenup_date_not_in_gdd_index"`), or
-            there isn't enough pre-green-up history in `gdd` to reach the
-            emergence requirement (`reason_code="insufficient_gdd_lead_time"`).
+        MissingDataError: green-up's offset falls outside `gdd`'s range
+            (`reason_code="greenup_index_out_of_gdd_range"`), or there isn't
+            enough pre-green-up history in `gdd` to reach the emergence
+            requirement (`reason_code="insufficient_gdd_lead_time"`).
     """
     if not fit.quality_ok:
         raise PactError(
@@ -72,17 +75,15 @@ def estimate_sowing_date(fit: CurveFit, gdd: xr.DataArray, cfg: DictConfig) -> t
             reason_code="uncertainty_not_estimable",
         )
 
-    greenup_doy = round(fit.params.s)
-    doy = gdd["time"].dt.dayofyear
-    matches = np.flatnonzero(doy.values == greenup_doy)
-    if matches.size == 0:
+    # fit.t is days since gdd's first date, so params.s is a direct offset.
+    greenup_idx = round(fit.params.s)
+    if not 0 <= greenup_idx < gdd.sizes["time"]:
         raise MissingDataError(
-            f"estimate_sowing_date: greenup day-of-year={greenup_doy} matches no date in "
-            f"gdd's time index ({gdd['time'].min().item()}..{gdd['time'].max().item()}).",
+            f"estimate_sowing_date: green-up offset {greenup_idx} d is outside gdd's "
+            f"0..{gdd.sizes['time'] - 1} d range.",
             stage=_STAGE,
-            reason_code="greenup_date_not_in_gdd_index",
+            reason_code="greenup_index_out_of_gdd_range",
         )
-    greenup_idx = int(matches[0])
 
     # gdd values are always >= 0 (daily_gdd's own clip), so the first index
     # where the reversed cumulative sum clears the requirement is the
