@@ -303,6 +303,240 @@ def _anchor_stage(cfg) -> None:
     _LOGGER.info("anchor: fallback-rate report → %s\n%s", rpath.name, json.dumps(report, indent=2))
 
 
+def _obs_parquet(cfg, modality: str, district: str, season: int):
+    return _gee_dir(cfg) / f"{cfg.region.name}_obs_{modality}_{district}_{season}.parquet"
+
+
+def _iter_ds(cfg):
+    for drow in _district_polygons(cfg).itertuples():
+        for season in (int(s) for s in cfg.region.seasons):
+            yield drow.district, season
+
+
+def _thermaltime_stage(cfg) -> None:
+    """Attach `tau_gdd` + `days_since_sowing` to each optical/SAR obs row (ADR-0007)."""
+    import numpy as np
+    import pandas as pd
+    import xarray as xr
+
+    from pact.phenology.thermaltime import reindex_to_tau, thermal_time_axis
+
+    anch = pd.read_parquet(_anchored_path(cfg)).set_index("parcel_id")
+    for district, season in _iter_ds(cfg):
+        gdd = xr.open_dataset(get_paths(cfg).processed / "meteo_daily" / f"{district}_{season}.nc")[
+            "gdd_daily"
+        ]
+        sow = pd.to_datetime(anch["sowing_date_est"])
+        for modality, src in (("opt", _opt_parquet), ("sar", _sar_parquet)):
+            df = pd.read_parquet(src(cfg, district, season))
+            df["tau_gdd"] = np.nan
+            df["days_since_sowing"] = pd.NA
+            for pid, g in df.groupby("parcel_id"):
+                s = sow.get(pid)
+                if pd.isna(s):
+                    continue
+                tau = thermal_time_axis(s.date(), gdd)
+                taued = reindex_to_tau(g, tau)
+                df.loc[g.index, "tau_gdd"] = taued["tau_gdd"].to_numpy()
+                acq = pd.DatetimeIndex(g["acquisition_time"]).tz_localize(None).normalize()
+                df.loc[g.index, "days_since_sowing"] = (acq - pd.Timestamp(s)).days
+            out = _obs_parquet(cfg, modality, district, season)
+            df.to_parquet(out, index=False)
+            n_tau = int(df["tau_gdd"].notna().sum())
+            _LOGGER.info(
+                "thermaltime: %s/%s/%s — %d/%d rows anchored → %s",
+                modality,
+                district,
+                season,
+                n_tau,
+                len(df),
+                out.name,
+            )
+
+
+def _references_stage(cfg) -> None:
+    """Provisional peer/self residuals — single train mask (all pilot parcels = train).
+
+    ponytail: no real P4 folds exist (T-053/T-054); every parcel is 'train'. The
+    leakage guarantee `build_neighbourhoods` enforces still holds by construction
+    — it's just that the fold is the whole pilot. Superseded by the fold-based rerun.
+    """
+    import numpy as np
+    import pandas as pd
+
+    from pact.references.neighbours import build_neighbourhoods
+    from pact.references.peer import peer_reference, peer_residual
+    from pact.references.selfref import fit_early_trajectory, self_residual
+
+    cutoff = float(cfg.references.self_ref_tau_cutoff_gdd)
+    anch = pd.read_parquet(_anchored_path(cfg))
+    resid_cols = {
+        "opt": {"ndvi": "peer_resid_ndvi", "ndre1": "peer_resid_ndre"},
+        "sar": {
+            "gamma0_vv_db": "peer_resid_gamma0_vv_db",
+            "gamma0_vh_db": "peer_resid_gamma0_vh_db",
+        },
+    }
+    for district, season in _iter_ds(cfg):
+        pcl = anch[(anch["district"] == district) & (anch["season"] == season)].copy()
+        sowing = pd.to_datetime(pcl.set_index("parcel_id")["sowing_date_est"])
+        train_mask = np.ones(len(pcl), dtype=bool)
+        neigh = build_neighbourhoods(pcl, sowing, fold_id=0, train_mask=train_mask)
+        for modality in ("opt", "sar"):
+            df = pd.read_parquet(_obs_parquet(cfg, modality, district, season))
+            base = list(resid_cols[modality])
+            obs = df[["parcel_id", "tau_gdd", *base]].copy()
+            ref = peer_reference(obs, neigh)
+            pres = peer_residual(obs, ref, base)
+            for src, dst in resid_cols[modality].items():
+                df[dst] = pres[src].to_numpy()
+            if modality == "opt":
+                df["self_resid_ndvi"] = np.nan
+                for _pid, g in df.groupby("parcel_id"):
+                    gg = g.dropna(subset=["tau_gdd"])
+                    if len(gg) < 2:
+                        continue
+                    try:
+                        fit = fit_early_trajectory(gg[["tau_gdd", "ndvi"]], cutoff)
+                        df.loc[gg.index, "self_resid_ndvi"] = self_residual(
+                            gg[["tau_gdd", "ndvi"]], fit
+                        )["ndvi"].to_numpy()
+                    except Exception:  # <2 early-window rows — leave NaN (permitted)
+                        pass
+            df.to_parquet(_obs_parquet(cfg, modality, district, season), index=False)
+            _LOGGER.info("references: %s/%s/%s — residuals written", modality, district, season)
+
+
+def _optical_indices(df) -> dict:
+    """The 9 non-NDVI C-05 optical indices from band means, via the vetted formulas."""
+    import xarray as xr
+
+    from pact.preprocess_optical import indices as ix
+
+    def da(col: str):
+        return xr.DataArray(df[col].to_numpy())
+
+    return {
+        "evi2": ix.evi2(da("b08"), da("b04")).to_numpy(),
+        "cire": ix.cire(da("b07"), da("b05")).to_numpy(),
+        "ndre1": ix.ndre1(da("b8a"), da("b05")).to_numpy(),
+        "ndre2": ix.ndre2(da("b8a"), da("b06")).to_numpy(),
+        "redsi": ix.redsi(da("b07"), da("b05"), da("b04")).to_numpy(),
+        "psri": ix.psri(da("b04"), da("b02"), da("b06")).to_numpy(),
+        "ari": ix.ari(da("b03"), da("b05")).to_numpy(),
+        "ndwi": ix.ndwi(da("b03"), da("b8a")).to_numpy(),
+        "ndmi": ix.ndmi(da("b8a"), da("b11")).to_numpy(),
+    }
+
+
+def _write_stage(cfg) -> None:
+    """Assemble C-05 rows for all three modalities and write the partitioned store."""
+    import numpy as np
+    import pandas as pd
+    import xarray as xr
+
+    from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
+    from pact.featurestore.writer import write_parcel_obs
+
+    anch = pd.read_parquet(_anchored_path(cfg)).set_index("parcel_id")
+    aq = anch["anchor_quality"].fillna(2).astype(int)
+    all_feats = [*SAR_FEATURES, *OPT_FEATURES, *MET_FEATURES]
+    frames: list[pd.DataFrame] = []
+
+    for district, season in _iter_ds(cfg):
+        state = _STATE[district]
+        # --- optical
+        o = pd.read_parquet(_obs_parquet(cfg, "opt", district, season))
+        o = o.assign(**_optical_indices(o))
+        o["modality"] = "opt"
+        # --- sar
+        s = pd.read_parquet(_obs_parquet(cfg, "sar", district, season))
+        vv_lin, vh_lin = 10 ** (s["gamma0_vv_db"] / 10), 10 ** (s["gamma0_vh_db"] / 10)
+        s["vh_vv_ratio"] = vh_lin / vv_lin
+        s["rvi"] = 4 * vh_lin / (vv_lin + vh_lin)
+        s["dpsvi"] = np.nan  # C-05 NaN-permitted; not derived in the provisional pilot
+        s["layover_shadow_frac"] = 0.0  # flat alluvial plain (ADR-0003 amendment note)
+        s["pass_direction_code"] = s["pass_direction"].map({"asc": 0.0, "desc": 1.0})
+        s["modality"] = "sar"
+        # --- met (district-scale, one synthetic parcel_id — C-05 "values repeat per parcel")
+        md = (
+            xr.open_dataset(get_paths(cfg).processed / "meteo_daily" / f"{district}_{season}.nc")
+            .to_dataframe()
+            .reset_index()
+        )
+        md = md.dropna(subset=MET_FEATURES)  # last day's precip_mm can be absent
+        met = md[["time", *MET_FEATURES]].rename(columns={"time": "acquisition_time"})
+        met["parcel_id"] = f"{district}__district_met"
+        met["modality"] = "met"
+        met["tau_gdd"] = np.nan
+        met["days_since_sowing"] = pd.NA
+
+        for part in (o, s, met):
+            part["state"], part["district"], part["season"] = state, district, season
+            part["acquisition_time"] = pd.to_datetime(part["acquisition_time"], utc=True)
+            part["is_available"] = True
+            qf = part["parcel_id"].map(aq).fillna(2).astype(int).to_numpy()
+            part["quality_flag"] = 0 if part is met else qf
+            for col in all_feats:
+                if col not in part:
+                    part[col] = np.nan
+            # a permitted-NaN feature that's actually NaN needs quality_flag > 0
+            own = {"opt": OPT_FEATURES, "sar": SAR_FEATURES, "met": MET_FEATURES}[
+                part["modality"].iloc[0]
+            ]
+            nan_any = part[own].isna().any(axis=1).to_numpy().astype(int)
+            part["quality_flag"] = np.maximum(part["quality_flag"], nan_any)
+            part["obs_id"] = (
+                part["parcel_id"].astype(str)
+                + "_"
+                + part["modality"]
+                + "_"
+                + part["acquisition_time"].dt.strftime("%Y%m%dT%H%M%S")
+            )
+        frames += [o, s, met]
+
+    keys = [
+        "obs_id",
+        "parcel_id",
+        "state",
+        "district",
+        "season",
+        "modality",
+        "acquisition_time",
+        "tau_gdd",
+        "days_since_sowing",
+        "quality_flag",
+        "is_available",
+    ]
+    full = pd.concat(frames, ignore_index=True)[keys + all_feats]
+    full["days_since_sowing"] = full["days_since_sowing"].astype("Int64")
+    write_parcel_obs(full, get_paths(cfg))
+    _LOGGER.info(
+        "write: %d rows (%s) → feature store",
+        len(full),
+        full["modality"].value_counts().to_dict(),
+    )
+
+
+def _validate_stage(cfg) -> None:
+    """`assert_valid` every partition of the store just written."""
+    from pact.featurestore.reader import read_parcel_obs
+    from pact.featurestore.validate import assert_valid, validate_parcel_obs
+
+    for district, season in _iter_ds(cfg):
+        df = read_parcel_obs(get_paths(cfg), districts=[district], seasons=[season])
+        rep = validate_parcel_obs(df)
+        _LOGGER.info(
+            "validate: %s/%s — %d rows, %s",
+            district,
+            season,
+            len(df),
+            "VALID" if rep.is_valid else [str(v) for v in rep.violations],
+        )
+        assert_valid(df)
+    _LOGGER.info("validate: all partitions pass C-05")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--region", default="pilot_ph")
@@ -325,8 +559,14 @@ def main() -> None:
             _meteo_stage(cfg)
         elif stage == "anchor":
             _anchor_stage(cfg)
-        else:
-            raise SystemExit(f"stage {stage!r} not implemented yet (T-113 in progress)")
+        elif stage == "thermaltime":
+            _thermaltime_stage(cfg)
+        elif stage == "references":
+            _references_stage(cfg)
+        elif stage == "write":
+            _write_stage(cfg)
+        elif stage == "validate":
+            _validate_stage(cfg)
 
 
 if __name__ == "__main__":
