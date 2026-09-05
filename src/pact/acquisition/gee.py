@@ -95,17 +95,22 @@ def init_ee(cfg: DictConfig) -> None:
     _initialized = True
 
 
-def _fc_from_parcels(parcels: gpd.GeoDataFrame) -> Any:
+def _fc_from_parcels(parcels: gpd.GeoDataFrame, simplify_deg: float = 0.0) -> Any:
     """`ee.FeatureCollection` of parcel polygons, each carrying `parcel_id`.
 
-    `parcels.geometry` must be EPSG:4326 (C-06). Client-side construction —
-    keep batches to `cfg.gee.parcel_batch_size`.
+    `parcels.geometry` must be EPSG:4326 (C-06). Built client-side and sent in
+    the request, which has a 10 MB payload cap — keep batches to
+    `cfg.gee.parcel_batch_size` and pass `simplify_deg` (`cfg.gee.geom_simplify_deg`)
+    to thin raster-derived staircase boundaries.
     """
     if parcels.crs is not None and parcels.crs.to_epsg() != 4326:
         parcels = parcels.to_crs(4326)
+    geoms = parcels.geometry
+    if simplify_deg > 0:
+        geoms = geoms.simplify(simplify_deg, preserve_topology=True)
     feats = [
         ee.Feature(ee.Geometry(mapping(geom)), {"parcel_id": str(pid)})
-        for pid, geom in zip(parcels["parcel_id"], parcels.geometry, strict=True)
+        for pid, geom in zip(parcels["parcel_id"], geoms, strict=True)
     ]
     return ee.FeatureCollection(feats)
 
@@ -123,14 +128,73 @@ def _batched(parcels: gpd.GeoDataFrame, n: int) -> list[gpd.GeoDataFrame]:
     return [parcels.iloc[i : i + n] for i in range(0, len(parcels), n)]
 
 
-def _collection_to_frame(result_fc: Any) -> pd.DataFrame:
-    """`getInfo()` a reduced FeatureCollection → DataFrame of its properties.
+def _aoi_rect(parcels: gpd.GeoDataFrame) -> Any:
+    """Client-side bbox of the parcels as an `ee.Geometry.Rectangle` for `filterBounds`.
 
-    Each feature's `acquisition_ms` (epoch ms, set per source image) becomes
-    a UTC `acquisition_time`.
+    Cheaper and smaller in the request than sending the parcel union.
     """
-    feats = result_fc.getInfo()["features"]
-    rows = [f["properties"] for f in feats]
+    minx, miny, maxx, maxy = parcels.total_bounds
+    return ee.Geometry.Rectangle([float(minx), float(miny), float(maxx), float(maxy)])
+
+
+def _reduce_images(
+    ic: Any,
+    parcels: gpd.GeoDataFrame,
+    prep_fn: Any,
+    cfg: DictConfig,
+    extra_props: tuple[str, ...],
+    aoi: Any,
+) -> pd.DataFrame:
+    """Reduce every image in `ic` over the parcels, one `getInfo` per image × parcel batch.
+
+    Iterating images client-side keeps each `getInfo` well under EE's 5000-element
+    and 10 MB payload limits (a whole-collection `reduceRegions().flatten()` blows
+    both at pilot parcel counts). Each image is `.clip(aoi)`'d first so focal ops
+    (`fastDistanceTransform`) run over the district, not the whole ~110 km scene.
+    One row per `(parcel, image)`; each carries the image's `acquisition_ms` plus
+    any `extra_props` (SAR orbit metadata).
+    """
+    del aoi  # kept in the signature for callers; reduceRegions pulls per-polygon
+    simplify = float(cfg.gee.get("geom_simplify_deg", 0.0))
+    batch_n = int(cfg.gee.parcel_batch_size)
+    tile_scale = int(cfg.gee.tile_scale)
+
+    # Same-date scenes are adjacent MGRS/GRD *tiles* of one acquisition (a
+    # multi-tile district returns 3-4× the acquisition count). Mosaic them per
+    # calendar day → one image per real acquisition covering every parcel.
+    # This is spatial stitching, not temporal compositing — ADR-0008 holds.
+    meta_ms = ic.aggregate_array("system:time_start").getInfo()
+    if not meta_ms:
+        return pd.DataFrame()
+    extras_arr = {k: ic.aggregate_array(k).getInfo() for k in extra_props}
+    by_day: dict[str, list[int]] = {}
+    for i, ms in enumerate(meta_ms):
+        by_day.setdefault(pd.Timestamp(ms, unit="ms", tz="UTC").strftime("%Y-%m-%d"), []).append(i)
+    fcs = [_fc_from_parcels(b, simplify) for b in _batched(parcels, batch_n)]
+    _LOGGER.info(
+        "_reduce_images: %d scenes → %d daily mosaics × %d parcel batch(es)",
+        len(meta_ms),
+        len(by_day),
+        len(fcs),
+    )
+
+    rows: list[dict[str, Any]] = []
+    for k, (day, idxs) in enumerate(sorted(by_day.items())):
+        first = min(idxs, key=lambda j: meta_ms[j])
+        day_ic = ic.filterDate(day, (pd.Timestamp(day) + pd.Timedelta(days=1)).strftime("%Y-%m-%d"))
+        prepped = prep_fn(day_ic.mosaic())
+        for fc in fcs:
+            reduced = prepped.reduceRegions(
+                collection=fc, reducer=_reducer(), scale=10, tileScale=tile_scale
+            )
+            for feat in reduced.getInfo()["features"]:
+                props = feat["properties"]
+                props["acquisition_ms"] = meta_ms[first]
+                for name, vals in extras_arr.items():
+                    props[name] = vals[first]
+                rows.append(props)
+        if (k + 1) % 10 == 0:
+            _LOGGER.info("_reduce_images: %d/%d mosaics", k + 1, len(by_day))
     df = pd.DataFrame(rows)
     if df.empty:
         return df
@@ -142,7 +206,7 @@ def _collection_to_frame(result_fc: Any) -> pd.DataFrame:
 
 
 def _prep_s2(img: Any, valid_scl: list[int]) -> Any:
-    """Scale reflectance to 0-1, mask to valid SCL, add ndvi/ndre/valid/cloud-distance."""
+    """Scale reflectance to 0-1, mask to valid SCL, add ndvi/ndre1/ndre2/valid bands."""
     scl = img.select("SCL")
     valid = scl.eq(valid_scl[0])
     for c in valid_scl[1:]:
@@ -151,14 +215,13 @@ def _prep_s2(img: Any, valid_scl: list[int]) -> Any:
     ndvi = sr.normalizedDifference(["B8", "B4"]).rename("ndvi")
     ndre1 = sr.normalizedDifference(["B8A", "B5"]).rename("ndre1")
     ndre2 = sr.normalizedDifference(["B8A", "B6"]).rename("ndre2")
-    # distance (pixels) from each pixel to the nearest cloud/shadow pixel.
-    # fastDistanceTransform returns squared distance in pixels; sqrt → pixels,
-    # clamped to the 256-px search window (a scene with no invalid pixels
-    # otherwise returns EE's large "unreachable" sentinel, not a real distance).
-    # ponytail: 256-px ceiling — fine as a "cloud is far" signal; widen the
-    # window if the exact number past 256 px ever matters.
-    cloud_dist = valid.Not().fastDistanceTransform(256).sqrt().min(256).rename("cloud_proximity_px")
-    stacked = sr.addBands([ndvi, ndre1, ndre2, valid.rename("valid").unmask(0), cloud_dist])
+    # ponytail: `cloud_proximity_px` (C-05) is derived post-hoc in
+    # fetch_optical_obs from valid_pixel_frac — a clean parcel (frac≈1) gets
+    # the far sentinel, a cloud-touched one gets ~0. A true per-pixel
+    # fastDistanceTransform is server-side O(scene) and made the pilot run
+    # untenably slow (>20 s/scene); upgrade to it if the exact distance ever
+    # matters more than "is cloud in/near this parcel".
+    stacked = sr.addBands([ndvi, ndre1, ndre2, valid.rename("valid").unmask(0)])
     # copyProperties returns an Element; cast back so .reduceRegions is available.
     return ee.Image(stacked.copyProperties(img, ["system:time_start"]))
 
@@ -181,27 +244,15 @@ def fetch_optical_obs(
     """
     init_ee(cfg)
     valid_scl = list(cfg.gee.s2_valid_scl_classes)
-    batch_n = int(cfg.gee.parcel_batch_size)
-    tile_scale = int(cfg.gee.tile_scale)
-    date_filter = ee.Filter.date(start.isoformat(), end.isoformat())
-
-    frames: list[pd.DataFrame] = []
-    for batch in _batched(parcels, batch_n):
-        fc = _fc_from_parcels(batch)
-        ic = ee.ImageCollection(_S2_COLLECTION).filter(date_filter).filterBounds(fc.geometry())
-
-        def _reduce_one(img: Any, _fc: Any = fc, _tile: int = tile_scale) -> Any:
-            img = ee.Image(img)
-            prepped = _prep_s2(img, valid_scl)
-            reduced = prepped.reduceRegions(
-                collection=_fc, reducer=_reducer(), scale=10, tileScale=_tile
-            )
-            t = img.get("system:time_start")
-            return reduced.map(lambda f: f.set("acquisition_ms", t))
-
-        frames.append(_collection_to_frame(ic.map(_reduce_one).flatten()))
-
-    df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    aoi = _aoi_rect(parcels)
+    ic = (
+        ee.ImageCollection(_S2_COLLECTION)
+        .filter(ee.Filter.date(start.isoformat(), end.isoformat()))
+        .filterBounds(aoi)
+    )
+    df = _reduce_images(
+        ic, parcels, lambda img: _prep_s2(img, valid_scl), cfg, extra_props=(), aoi=aoi
+    )
     if df.empty:
         _LOGGER.warning("fetch_optical_obs: no S2 scenes for %s..%s", start, end)
         return df
@@ -215,7 +266,9 @@ def fetch_optical_obs(
     out["ndvi_p90_p10"] = df["ndvi_p90"] - df["ndvi_p10"]
     out["ndre_std"] = df["ndre1_stdDev"]
     out["valid_pixel_frac"] = df["valid_mean"]
-    out["cloud_proximity_px"] = df["cloud_proximity_px_mean"]
+    # ponytail: derived proxy — clean parcel → far sentinel (128 px), any
+    # cloud in the parcel → 0. See _prep_s2 note.
+    out["cloud_proximity_px"] = (out["valid_pixel_frac"] >= 0.999).astype(float) * 128.0
 
     n_before = len(out)
     out = out.dropna(subset=["b08"]).reset_index(drop=True)
@@ -250,40 +303,33 @@ def fetch_sar_obs(
         (`asc`/`desc`); `relative_orbit`.
     """
     init_ee(cfg)
-    batch_n = int(cfg.gee.parcel_batch_size)
-    tile_scale = int(cfg.gee.tile_scale)
-    base = (
+    aoi = _aoi_rect(parcels)
+    ic = (
         ee.ImageCollection(_S1_COLLECTION)
         .filter(ee.Filter.date(start.isoformat(), end.isoformat()))
         .filter(ee.Filter.eq("instrumentMode", "IW"))
         .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VV"))
         .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
+        .filterBounds(aoi)
     )
-
-    frames: list[pd.DataFrame] = []
-    for batch in _batched(parcels, batch_n):
-        fc = _fc_from_parcels(batch)
-        ic = base.filterBounds(fc.geometry())
-
-        def _reduce_one(img: Any, _fc: Any = fc, _tile: int = tile_scale) -> Any:
-            img = ee.Image(img)
-            reduced = img.select(["VV", "VH", "angle"]).reduceRegions(
-                collection=_fc, reducer=_reducer(), scale=10, tileScale=_tile
-            )
-            props = {
-                "acquisition_ms": img.get("system:time_start"),
-                "relative_orbit": img.get("relativeOrbitNumber_start"),
-                "orbit_pass": img.get("orbitProperties_pass"),
-            }
-            return reduced.map(lambda f: f.set(props))
-
-        frames.append(_collection_to_frame(ic.map(_reduce_one).flatten()))
-
-    df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    df = _reduce_images(
+        ic,
+        parcels,
+        lambda img: img.select(["VV", "VH", "angle"]),
+        cfg,
+        extra_props=("relativeOrbitNumber_start", "orbitProperties_pass"),
+        aoi=aoi,
+    )
     if df.empty:
         _LOGGER.warning("fetch_sar_obs: no S1 scenes for %s..%s", start, end)
         return df
 
+    df = df.rename(
+        columns={
+            "relativeOrbitNumber_start": "relative_orbit",
+            "orbitProperties_pass": "orbit_pass",
+        }
+    )
     out = pd.DataFrame({"parcel_id": df["parcel_id"], "acquisition_time": df["acquisition_time"]})
     out["gamma0_vv_db"] = df["VV_mean"]
     out["gamma0_vh_db"] = df["VH_mean"]

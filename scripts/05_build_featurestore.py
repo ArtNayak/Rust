@@ -1,0 +1,318 @@
+"""M06 + M08–M10 feature-store runner (thin CLI — 01-ARCHITECTURE.md §6).
+
+**PROVISIONAL — Gate G3 pilot only** (T-113, ADR-0003 amendment). Builds the
+C-05 `ParcelObservation` store for the Ambala/Sirsa × Rabi 2023-24 / 2024-25
+subset so Gate G3 can be re-evaluated on real numbers. Every artifact is
+provisional and is superseded by the full fold-based CDSE/SNAP + P4-split
+rerun (T-053/T-054).
+
+Optical + SAR come from GEE (`acquisition.gee`, one row per real acquisition —
+no compositing). Meteo comes from the existing CDS ERA5-Land path
+(`meteo.ingest`, unchanged). Anchoring, thermal time and references are the
+existing M09/M10 functions; references run against a **provisional single
+train mask** (all pilot parcels = train) because real P4 folds do not exist
+yet — recorded, not hidden.
+
+Stages (run one at a time or `--stage all`):
+  optical     GEE S2 → data/interim/gee/<region>_opt_<district>_<season>.parquet
+  sar         GEE S1 → data/interim/gee/<region>_sar_<district>_<season>.parquet
+  meteo       CDS ERA5-Land → data/processed/meteo_daily/<district>_<season>.nc
+  anchor      per-parcel fallback ladder → C-06 anchoring cols + fallback-rate report
+  thermaltime tau_gdd on the opt/sar rows
+  references  provisional peer/self residuals (single train mask)
+  write       assemble C-05 rows (all 3 modalities) → write_parcel_obs
+  validate    assert_valid on every partition
+
+Usage:
+    uv run python scripts/05_build_featurestore.py --region pilot_ph --stage optical
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from datetime import date
+
+import geopandas as gpd
+
+from pact.acquisition.gee import fetch_optical_obs, fetch_sar_obs
+from pact.core.config import load_config
+from pact.core.logging import get_logger
+from pact.core.paths import get_paths
+
+_LOGGER = get_logger(__name__)
+_STAGES = ("optical", "sar", "meteo", "anchor", "thermaltime", "references", "write", "validate")
+
+
+# ponytail: _district_polygons / _season_window duplicated from
+# scripts/03_preprocess.py (6 lines each). Lift to a shared module only if a
+# third script needs them — a cross-script import is worse than this.
+def _district_polygons(cfg) -> gpd.GeoDataFrame:
+    """The region config's districts, as EPSG:4326 polygons from geoBoundaries."""
+    path = get_paths(cfg).raw / "groundtruth" / "boundaries" / "district.geojson"
+    gdf = gpd.read_file(path).to_crs("EPSG:4326")
+    wanted = list(cfg.region.districts)
+    hit = gdf[gdf["shapeName"].isin(wanted)][["shapeName", "geometry"]]
+    missing = sorted(set(wanted) - set(hit["shapeName"]))
+    if missing:
+        raise SystemExit(f"district.geojson has no polygon for {missing}")
+    return hit.rename(columns={"shapeName": "district"}).reset_index(drop=True)
+
+
+def _season_window(cfg, season: int) -> tuple[date, date]:
+    """Rabi `season` acquisition window from the region config's explicit month-days."""
+    sm, sd = (int(x) for x in str(cfg.region.season_window.start_month_day).split("-"))
+    em, ed = (int(x) for x in str(cfg.region.season_window.end_month_day).split("-"))
+    return date(season, sm, sd), date(season + 1, em, ed)
+
+
+def _parcels(cfg) -> gpd.GeoDataFrame:
+    """The pilot parcel set (C-06-subset from T-107), EPSG:4326."""
+    path = get_paths(cfg).processed / "parcels" / "pilot_ph_parcels.parquet"
+    g = gpd.read_parquet(path)
+    return g.to_crs(4326) if g.crs is not None and g.crs.to_epsg() != 4326 else g
+
+
+def _gee_dir(cfg):
+    d = get_paths(cfg).interim / "gee"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _fetch_stage(cfg, modality: str) -> None:
+    """`optical` / `sar` — GEE fetch per district-season, one parquet each."""
+    fetch = fetch_optical_obs if modality == "optical" else fetch_sar_obs
+    tag = "opt" if modality == "optical" else "sar"
+    parcels = _parcels(cfg)
+    for _, drow in _district_polygons(cfg).iterrows():
+        district = drow["district"]
+        for season in (int(s) for s in cfg.region.seasons):
+            out = _gee_dir(cfg) / f"{cfg.region.name}_{tag}_{district}_{season}.parquet"
+            if out.exists():
+                _LOGGER.info("%s: %s exists, skipping", modality, out.name)
+                continue
+            sub = parcels[(parcels["district"] == district) & (parcels["season"] == season)]
+            if sub.empty:
+                _LOGGER.warning("%s: no parcels for %s/%s", modality, district, season)
+                continue
+            start, end = _season_window(cfg, season)
+            _LOGGER.info(
+                "%s: %s/%s — %d parcels, %s..%s", modality, district, season, len(sub), start, end
+            )
+            df = fetch(sub, start, end, cfg)
+            df.insert(0, "district", district)
+            df.insert(1, "season", season)
+            df.to_parquet(out, index=False)
+            _LOGGER.info(
+                "%s: wrote %d rows (%d parcels, %d dates) → %s",
+                modality,
+                len(df),
+                df["parcel_id"].nunique() if len(df) else 0,
+                df["acquisition_time"].dt.date.nunique() if len(df) else 0,
+                out.name,
+            )
+
+
+def _meteo_stage(cfg) -> None:
+    """CDS ERA5-Land → daily district-scale meteo (C-05 met columns + gdd_daily).
+
+    One `fetch_era5` per season over the combined district bbox (ERA5-Land is
+    ~9 km — a district is a handful of grid cells), then spatial-mean per
+    district. `conducive_hours_cum` is a plain cumsum from the window start.
+    ponytail: cumsum from window start, not per-parcel sowing — a P4 concern
+    once real folds/anchors exist.
+    """
+    import xarray as xr
+
+    from pact.meteo.conducive import conducive_hours
+    from pact.meteo.gdd import daily_gdd
+    from pact.meteo.ingest import dewpoint_to_rh, fetch_era5, to_daily
+
+    dpolys = _district_polygons(cfg)
+    combined = dpolys.geometry.unary_union
+    out_dir = get_paths(cfg).processed / "meteo_daily"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for season in (int(s) for s in cfg.region.seasons):
+        targets = {d: out_dir / f"{d}_{season}.nc" for d in dpolys["district"]}
+        if all(p.exists() for p in targets.values()):
+            _LOGGER.info("meteo: season %s all districts done, skipping", season)
+            continue
+        start, end = _season_window(cfg, season)
+        _LOGGER.info("meteo: fetching ERA5-Land %s..%s (combined bbox)", start, end)
+        nc = fetch_era5(combined, start, end, cfg)
+        with xr.open_dataset(nc) as hourly:
+            for drow in dpolys.itertuples():
+                out = targets[drow.district]
+                if out.exists():
+                    continue
+                minx, miny, maxx, maxy = drow.geometry.bounds
+                sub = hourly.sel(latitude=slice(maxy, miny), longitude=slice(minx, maxx)).mean(
+                    dim=[d for d in ("latitude", "longitude") if d in hourly.dims]
+                )
+                daily = to_daily(sub)
+                daily["gdd_daily"] = daily_gdd(daily["t_mean_c"])
+                t_c = sub["t2m"] - 273.15
+                rh = dewpoint_to_rh(t_c, sub["d2m"] - 273.15)
+                ch = conducive_hours(t_c, rh)
+                daily["conducive_hours"] = ch
+                daily["conducive_hours_cum"] = ch.cumsum(dim="time")
+                daily.to_netcdf(out)
+                _LOGGER.info(
+                    "meteo: %s/%s — %d days, gdd_daily %.1f..%.1f → %s",
+                    drow.district,
+                    season,
+                    daily.sizes["time"],
+                    float(daily["gdd_daily"].min()),
+                    float(daily["gdd_daily"].max()),
+                    out.name,
+                )
+
+
+_STATE = {"Ambala": "Haryana", "Sirsa": "Haryana"}
+_PASS_CODE = {"asc": 0.0, "desc": 1.0}
+
+
+def _opt_parquet(cfg, district: str, season: int):
+    return _gee_dir(cfg) / f"{cfg.region.name}_opt_{district}_{season}.parquet"
+
+
+def _sar_parquet(cfg, district: str, season: int):
+    return _gee_dir(cfg) / f"{cfg.region.name}_sar_{district}_{season}.parquet"
+
+
+def _anchored_path(cfg):
+    return get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_parcels_anchored.parquet"
+
+
+def _anchor_stage(cfg) -> None:
+    """Per-parcel fallback ladder (ADR-0025) → C-06 anchoring cols + fallback-rate report.
+
+    The district-modal rung is computed here from this run's own CLEAN/PARTIAL
+    anchors (no prior `parcels.parquet` exists for the pilot), so a
+    district-season with zero optical/SAR success can't be modal-anchored and
+    is flagged for exclusion (>40% rule, `03-PHASES.md`).
+    """
+    import json
+
+    import numpy as np
+    import pandas as pd
+    import xarray as xr
+
+    from pact.core.types import QualityFlag
+    from pact.phenology.fallback import anchor_with_fallback
+
+    parcels = _parcels(cfg)
+    parcels["centroid_lon"] = parcels.geometry.centroid.x
+    parcels["centroid_lat"] = parcels.geometry.centroid.y
+    min_valid = float(cfg.gee.get("min_valid_pixel_frac", 0.2))
+    recs: list[dict] = []
+    for drow in _district_polygons(cfg).itertuples():
+        for season in (int(s) for s in cfg.region.seasons):
+            district = drow.district
+            sub = parcels[(parcels["district"] == district) & (parcels["season"] == season)]
+            if sub.empty:
+                continue
+            opt = pd.read_parquet(_opt_parquet(cfg, district, season))
+            opt = opt[opt["valid_pixel_frac"] >= min_valid]
+            sar = pd.read_parquet(_sar_parquet(cfg, district, season))
+            gdd = xr.open_dataset(
+                get_paths(cfg).processed / "meteo_daily" / f"{district}_{season}.nc"
+            )["gdd_daily"]
+            opt_by = {pid: g for pid, g in opt.groupby("parcel_id")}
+            sar_by = {pid: g for pid, g in sar.groupby("parcel_id")}
+            _LOGGER.info("anchor: %s/%s — %d parcels", district, season, len(sub))
+            for pid in sub["parcel_id"]:
+                o = opt_by.get(pid, opt.iloc[:0]).sort_values("acquisition_time")
+                s = sar_by.get(pid, sar.iloc[:0]).sort_values("acquisition_time")
+                t_ndvi = (
+                    pd.DatetimeIndex(o["acquisition_time"]).dayofyear.to_numpy(dtype=float)
+                    if len(o)
+                    else np.empty(0)
+                )
+                vh = s[["acquisition_time", "gamma0_vh_db"]].copy()
+                try:
+                    sow, unc, qf = anchor_with_fallback(
+                        t_ndvi, o["ndvi"].to_numpy(), gdd, vh, district, season, cfg
+                    )
+                    method = {0: "optical_fit", 1: "sar_fit", 2: "district_modal"}[int(qf)]
+                except Exception as exc:  # MissingDataError from the modal rung — no file yet
+                    sow, unc, qf, method = None, float("nan"), None, "pending_modal"
+                    _ = exc
+                recs.append(
+                    {
+                        "parcel_id": pid,
+                        "district": district,
+                        "season": season,
+                        "n_obs_opt": int(len(o)),
+                        "n_obs_sar": int(len(s)),
+                        "sowing_date_est": sow,
+                        "sowing_uncertainty_days": unc,
+                        "anchor_method": method,
+                        "anchor_quality": None if qf is None else int(qf),
+                    }
+                )
+
+    adf = pd.DataFrame(recs)
+    report: dict[str, dict] = {}
+    for (district, season), g in adf.groupby(["district", "season"]):
+        idx = g.index
+        anchored = g[g["anchor_method"].isin(["optical_fit", "sar_fit"])]["sowing_date_est"]
+        modal = pd.to_datetime(anchored).dt.normalize().mode()
+        pending = g.index[g["anchor_method"] == "pending_modal"]
+        if len(modal) and len(pending):
+            adf.loc[pending, "sowing_date_est"] = modal.iloc[0]
+            adf.loc[pending, "anchor_method"] = "district_modal"
+            adf.loc[pending, "anchor_quality"] = int(QualityFlag.FALLBACK)
+        q = adf.loc[idx, "anchor_quality"]
+        n_total = len(idx)
+        n_fb = int((q == 2).sum())
+        n_unanchored = int(adf.loc[idx, "sowing_date_est"].isna().sum())
+        fb_rate = (n_fb + n_unanchored) / n_total if n_total else 1.0
+        report[f"{district}_{season}"] = {
+            "n_total": n_total,
+            "n_clean": int((q == 0).sum()),
+            "n_partial": int((q == 1).sum()),
+            "n_fallback": n_fb,
+            "n_unanchored": n_unanchored,
+            "fallback_rate": round(fb_rate, 3),
+            "exceeds_40pct_exclude": fb_rate > 0.40,
+            "sirsa_2023_corrupt_tiles": district == "Sirsa" and season == 2023,
+        }
+
+    out = _parcels(cfg).merge(adf.drop(columns=["district", "season"]), on="parcel_id", how="left")
+    out["state"] = out["district"].map(_STATE)
+    out.to_parquet(_anchored_path(cfg))
+    rpath = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_fallback_rate.json"
+    rpath.write_text(json.dumps(report, indent=2, default=str))
+    _LOGGER.info("anchor: fallback-rate report → %s\n%s", rpath.name, json.dumps(report, indent=2))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--region", default="pilot_ph")
+    ap.add_argument("--stage", choices=(*_STAGES, "all"), default="all")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+    cfg = load_config(overrides=[f"region={args.region}"])
+    if not cfg.region.get("provisional"):
+        raise SystemExit(f"{args.region} is not a provisional pilot config — refusing to run.")
+
+    stages = _STAGES if args.stage == "all" else (args.stage,)
+    for stage in stages:
+        _LOGGER.info("=== stage: %s ===", stage)
+        if stage == "optical":
+            _fetch_stage(cfg, "optical")
+        elif stage == "sar":
+            _fetch_stage(cfg, "sar")
+        elif stage == "meteo":
+            _meteo_stage(cfg)
+        elif stage == "anchor":
+            _anchor_stage(cfg)
+        else:
+            raise SystemExit(f"stage {stage!r} not implemented yet (T-113 in progress)")
+
+
+if __name__ == "__main__":
+    main()

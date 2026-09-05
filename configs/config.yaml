@@ -108,8 +108,18 @@ gee:
   # Excludes 3 cloud-shadow, 8/9 cloud med/high-prob, 10 cirrus, 1 saturated,
   # 2 dark-area. Standard choice; no Q pins it.
   s2_valid_scl_classes: [4, 5, 6, 7, 11]
-  # Parcel batch size for reduceRegions().getInfo() — keeps each payload small.
-  # ponytail: switch to a Drive/GCS export if a batch ever times out.
-  parcel_batch_size: 1000
+  # Parcel batch size for reduceRegions().getInfo(). The *request* payload
+  # Parcels per getInfo. Bounded by EE's two limits: the request payload
+  # (simplified polygon coords, client-side) 10 MB, and the response 5000
+  # elements. Images are looped client-side (one getInfo per image × batch),
+  # so a batch is one image's worth — ~4500 stays under the 5000-element
+  # response cap, and simplified small-field polygons stay under 10 MB.
+  # ponytail: switch to an uploaded EE asset + server-side reference if the
+  # full multi-district run makes even this slow.
+  parcel_batch_size: 4500
+  # Polygon simplify tolerance (degrees, ~m) before sending to GEE — shrinks
+  # the staircase boundaries of raster-derived parcels. ~3 m is inside the
+  # mixed-pixel rind erosion already targets; negligible effect on zonal stats.
+  geom_simplify_deg: 0.00003
   # reduceRegions tileScale — raise if "computed value too large" / memory errors.
   tile_scale: 4

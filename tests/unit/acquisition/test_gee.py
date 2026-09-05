@@ -66,11 +66,12 @@ class _Stub:
 
 
 def _patch_gee(monkeypatch: pytest.MonkeyPatch, reduced: pd.DataFrame) -> None:
+    """Stub `ee` and `_reduce_images` — the GEE-property → C-05-column remap is
+    what's under test, not the (network) reduce itself."""
     stub = _Stub()
     monkeypatch.setattr(gee, "ee", stub)
     monkeypatch.setattr(gee, "init_ee", lambda cfg: None)
-    monkeypatch.setattr(gee, "_fc_from_parcels", lambda parcels: stub)
-    monkeypatch.setattr(gee, "_collection_to_frame", lambda fc: reduced.copy())
+    monkeypatch.setattr(gee, "_reduce_images", lambda *a, **k: reduced.copy())
 
 
 def test_fetch_optical_obs_maps_columns_scales_and_drops_no_coverage(

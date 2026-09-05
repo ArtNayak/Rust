@@ -197,6 +197,30 @@ def test_anchor_with_fallback_falls_to_district_modal_when_both_bad(tmp_path) ->
     assert np.isnan(uncertainty)
 
 
+def test_anchor_with_fallback_min_obs_guard_skips_optical(tmp_path) -> None:
+    # A short but S-shaped NDVI series could pass the fit-quality gate on an
+    # underdetermined fit; the min_optical_obs_for_fit floor must route it to
+    # SAR instead (T-113 — Sirsa/2023 corrupt-tile parcels).
+    cfg = OmegaConf.create(
+        {
+            "phenology": {
+                "min_r2": 0.7,
+                "emergence_gdd_requirement": 130.0,
+                "min_optical_obs_for_fit": 5,
+            },
+            "paths": {"root": str(tmp_path)},
+        }
+    )
+    t_few = np.linspace(1, 300, 4)  # 4 < 5 → optical rung skipped
+    ndvi_few = _good_curve(t_few)
+    t_full = np.linspace(1, 300, 60)
+    gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)
+    _, _, flag = anchor_with_fallback(
+        t_few, ndvi_few, gdd, _vh_series(t_full, _good_curve(t_full)), "Ambala", 2021, cfg
+    )
+    assert flag == QualityFlag.PARTIAL  # SAR, not a spurious CLEAN from 4 points
+
+
 def test_quality_flag_values_match_contract_encoding() -> None:
     # C-05 quality_flag / C-06 anchor_quality: 0 clean, 1 partial, 2 fallback.
     assert int(QualityFlag.CLEAN) == 0

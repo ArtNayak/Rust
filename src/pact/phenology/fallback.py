@@ -131,13 +131,20 @@ def anchor_with_fallback(
         encoding (`core.types.QualityFlag`) — this is the DoD's "fed to the
         model as an input feature" value.
     """
-    try:
-        optical_fit = fit_double_logistic(t_ndvi, ndvi, cfg)
-        if optical_fit.quality_ok:
-            sowing_date, uncertainty = estimate_sowing_date(optical_fit, gdd, cfg)
-            return sowing_date, uncertainty, QualityFlag.CLEAN
-    except PactError:
-        pass
+    # A double-logistic has 6 free parameters; below a floor of real
+    # acquisitions a "fit" is underdetermined and can pass the quality gate on
+    # noise (e.g. a parcel whose optical series is gutted by cloud or a corrupt
+    # tile). Skip straight to the SAR rung rather than trust it — never a
+    # silent spurious CLEAN, never a silent drop (R7).
+    min_obs = int(cfg.phenology.get("min_optical_obs_for_fit", 0))
+    if np.asarray(ndvi).shape[0] >= min_obs:
+        try:
+            optical_fit = fit_double_logistic(t_ndvi, ndvi, cfg)
+            if optical_fit.quality_ok:
+                sowing_date, uncertainty = estimate_sowing_date(optical_fit, gdd, cfg)
+                return sowing_date, uncertainty, QualityFlag.CLEAN
+        except PactError:
+            pass
 
     sar_fit = sar_phenology(vh_series, cfg)
     if sar_fit is not None:
