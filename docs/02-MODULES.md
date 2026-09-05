@@ -163,9 +163,24 @@ def download_scenes(inv: pd.DataFrame, dest: Path, cfg) -> pd.DataFrame: ...  # 
 def revisit_statistics(inv: pd.DataFrame, by: list[str]) -> pd.DataFrame: ...
 def constellation_regime(d: date) -> str: ...   # "2sat_6day" | "1sat_12day" | "3sat_transition"
 def revisit_report(inv: pd.DataFrame) -> dict: ...   # Gate G2 input; feeds decimation experiment
+
+# gee.py — amendment 2026-09-05 (T-112). PROVISIONAL, Gate G3 pilot only
+# (ADR-0003 amendment). Sunsets at G3 re-evaluation; not reachable from
+# scripts/03_preprocess.py. Each ee.Image is one real acquisition — no
+# server-side compositing/gap-fill (ADR-0008). S1_GRD is GEE's σ⁰≈γ⁰
+# (recorded provisional deviation from ADR-0004).
+def init_ee(cfg) -> None: ...   # ee.Initialize(project=cfg.gee.project); raises if unset
+def fetch_optical_obs(parcels: gpd.GeoDataFrame, start: date, end: date, cfg) -> pd.DataFrame: ...
+    # one row per (parcel_id, acquisition_time): 10 bands b02..b12 (mean 0-1) +
+    # <band>_std, ndvi/ndvi_std/ndvi_p90_p10/ndre_std (within-parcel
+    # heterogeneity of server-side indices), valid_pixel_frac, cloud_proximity_px.
+    # No-coverage rows dropped + count logged (C-05 "absence of a row").
+def fetch_sar_obs(parcels: gpd.GeoDataFrame, start: date, end: date, cfg) -> pd.DataFrame: ...
+    # one row per (parcel_id, acquisition_time): gamma0_v{v,h}_db (mean) +
+    # _std_db + _p90_p10_db, local_incidence_angle_deg, pass_direction, relative_orbit.
 ```
 
-**Key decisions.** ADR-0003 (CDSE STAC over GEE), ADR-0026 (resumable caching).
+**Key decisions.** ADR-0003 (CDSE STAC over GEE; amended 2026-09-05 for a one-time GEE pilot exception), ADR-0026 (resumable caching).
 
 **Failure modes.** CDSE rate limits and token expiry → exponential backoff, token refresh, resumable partial downloads with checksum verification. Scene present in catalogue but retrieval fails → quarantine with reason, continue. Mixing relative orbits within a district silently → orbit is a first-class inventory field and a stratification key (ADR-0012).
 

@@ -63,6 +63,13 @@ phenology:
   # No literature source for this number; a working default, revisit against
   # real district composites before Gate G3.
   min_r2: 0.7
+  # Minimum real optical acquisitions in the window before a double-logistic
+  # fit is even attempted (T-113). Below this the anchor stage skips straight
+  # to the SAR rung with QualityFlag.PARTIAL -- a thin/gappy series (e.g.
+  # Sirsa/2023's corrupt-tile parcels) must never produce a spurious "good"
+  # fit or be silently dropped (R7). No ADR/Q value; a double-logistic has
+  # 6 free params, 5 is the floor. Revisit against real fit diagnostics.
+  min_optical_obs_for_fit: 5
   # Emergence GDD requirement for sowing back-projection (Q16 default,
   # core.constants.GDD_EMERGENCE_REQUIREMENT_C -- source cited there).
   # No real per-parcel sowing records exist yet to adjust this against.
@@ -80,3 +87,27 @@ references:
   # core.constants.SELF_REF_TAU_CUTOFF_GDD (source cited there). No real
   # anchored self-reference data exists yet to validate against.
   self_ref_tau_cutoff_gdd: 150.0
+
+# M03 GEE fetch (T-112). PROVISIONAL — Gate G3 pilot only, ADR-0003 amendment
+# 2026-09-05. Sunsets at G3 re-evaluation; production acquisition stays CDSE.
+# ponytail: graduate to configs/gee/default.yaml only if this outlives the pilot
+# (it should not).
+gee:
+  # Earth Engine Cloud project id. `ee.Initialize(project=...)` requires it;
+  # stored ~/.config/earthengine/credentials carry no project. Set per machine,
+  # not committed with a real value if it is sensitive — override on the CLI or
+  # in a local config. `null` -> init raises with an actionable message.
+  project: null
+  # Optional path to a service-account JSON key; null -> use the stored
+  # user credentials from `earthengine authenticate`.
+  service_account_key: null
+  # S2 SCL classes treated as valid (Sen2Cor scene classification):
+  # 4 vegetation, 5 bare soil, 6 water, 7 unclassified, 11 snow/ice.
+  # Excludes 3 cloud-shadow, 8/9 cloud med/high-prob, 10 cirrus, 1 saturated,
+  # 2 dark-area. Standard choice; no Q pins it.
+  s2_valid_scl_classes: [4, 5, 6, 7, 11]
+  # Parcel batch size for reduceRegions().getInfo() — keeps each payload small.
+  # ponytail: switch to a Drive/GCS export if a batch ever times out.
+  parcel_batch_size: 1000
+  # reduceRegions tileScale — raise if "computed value too large" / memory errors.
+  tile_scale: 4

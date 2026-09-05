@@ -173,7 +173,8 @@ pact/
 │   │   ├── stac.py
 │   │   ├── inventory.py
 │   │   ├── download.py
-│   │   └── revisit.py
+│   │   ├── revisit.py
+│   │   └── gee.py                 # amendment 2026-09-05 (T-112): PROVISIONAL GEE S1/S2 fetch, Gate G3 pilot only (ADR-0003 amendment); sunsets at G3 re-eval
 │   ├── preprocess_sar/            # M04
 │   │   ├── __init__.py
 │   │   ├── chain.py

@@ -1,0 +1,139 @@
+"""Unit tests for `pact.acquisition.gee` — the pure-Python parts only.
+
+Every GEE call needs the network and a Cloud project (ADR-0024 forbids
+network in tests), so `fetch_optical_obs` / `fetch_sar_obs` are exercised
+with `init_ee`, `_fc_from_parcels` and `_collection_to_frame` monkeypatched:
+what's under test is the GEE-property → C-05-column remapping, the
+reflectance scaling passthrough, the p90−p10 derivation, and the
+no-coverage-row drop. The live end-to-end call is the T-113 pilot run.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import pytest
+from omegaconf import DictConfig
+from shapely.geometry import box
+
+from pact.acquisition import gee
+from pact.core.exceptions import PactError
+
+_CFG = DictConfig(
+    {
+        "gee": {
+            "project": "ee-test",
+            "service_account_key": None,
+            "s2_valid_scl_classes": [4, 5, 6, 7, 11],
+            "parcel_batch_size": 2,
+            "tile_scale": 4,
+        }
+    }
+)
+
+
+def _parcels(n: int) -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame(
+        {"parcel_id": [f"p{i}" for i in range(n)]},
+        geometry=[box(75.0 + i * 0.01, 30.0, 75.0 + i * 0.01 + 0.005, 30.005) for i in range(n)],
+        crs="EPSG:4326",
+    )
+
+
+def test_init_ee_raises_without_project() -> None:
+    cfg = DictConfig({"gee": {"project": None}})
+    with pytest.raises(PactError) as exc:
+        gee.init_ee(cfg)
+    assert exc.value.reason_code == "missing_gee_project"
+
+
+def test_batched_chunks_cover_all_rows_without_overlap() -> None:
+    parcels = _parcels(5)
+    batches = gee._batched(parcels, 2)
+    assert [len(b) for b in batches] == [2, 2, 1]
+    assert pd.concat(batches)["parcel_id"].tolist() == parcels["parcel_id"].tolist()
+
+
+class _Stub:
+    def __getattr__(self, _name: str) -> _Stub:
+        return self
+
+    def __call__(self, *a: object, **k: object) -> _Stub:
+        return self
+
+
+def _patch_gee(monkeypatch: pytest.MonkeyPatch, reduced: pd.DataFrame) -> None:
+    stub = _Stub()
+    monkeypatch.setattr(gee, "ee", stub)
+    monkeypatch.setattr(gee, "init_ee", lambda cfg: None)
+    monkeypatch.setattr(gee, "_fc_from_parcels", lambda parcels: stub)
+    monkeypatch.setattr(gee, "_collection_to_frame", lambda fc: reduced.copy())
+
+
+def test_fetch_optical_obs_maps_columns_scales_and_drops_no_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = pd.Timestamp("2024-01-10T05:31:00Z")
+    reduced = pd.DataFrame(
+        {
+            "parcel_id": ["p0", "p1"],
+            "acquisition_time": [t, t],
+            **{f"{g}_mean": [0.12, np.nan] for g in gee._S2_BANDS},
+            **{f"{g}_stdDev": [0.01, 0.02] for g in gee._S2_BANDS},
+            "ndvi_mean": [0.7, np.nan],
+            "ndvi_stdDev": [0.05, np.nan],
+            "ndvi_p10": [0.6, np.nan],
+            "ndvi_p90": [0.8, np.nan],
+            "ndre1_stdDev": [0.03, np.nan],
+            "valid_mean": [0.95, 0.0],
+            "cloud_proximity_px_mean": [40.0, 0.0],
+        }
+    )
+    _patch_gee(monkeypatch, reduced)
+
+    out = gee.fetch_optical_obs(_parcels(1), date(2024, 1, 1), date(2024, 2, 1), _CFG)
+
+    assert list(out["parcel_id"]) == ["p0"]  # p1 (all bands masked) dropped
+    assert out.loc[0, "b02"] == pytest.approx(0.12)  # scaling is server-side, passthrough
+    assert out.loc[0, "ndvi_p90_p10"] == pytest.approx(0.2)
+    assert out.loc[0, "ndre_std"] == pytest.approx(0.03)
+    assert out.loc[0, "valid_pixel_frac"] == pytest.approx(0.95)
+    assert {"b02", "b12", "ndvi", "ndvi_std", "cloud_proximity_px"} <= set(out.columns)
+
+
+def test_fetch_sar_obs_maps_pass_direction_and_ipr(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = pd.Timestamp("2024-01-11T00:12:00Z")
+    reduced = pd.DataFrame(
+        {
+            "parcel_id": ["p0", "p1"],
+            "acquisition_time": [t, t],
+            "VV_mean": [-9.0, -8.5],
+            "VH_mean": [-15.0, -14.2],
+            "VV_stdDev": [0.5, 0.6],
+            "VH_stdDev": [0.7, 0.8],
+            "VV_p10": [-10.0, -9.0],
+            "VV_p90": [-8.0, -8.0],
+            "VH_p10": [-16.0, -15.0],
+            "VH_p90": [-14.0, -13.0],
+            "angle_mean": [38.1, 38.2],
+            "orbit_pass": ["ASCENDING", "DESCENDING"],
+            "relative_orbit": [56, 56],
+        }
+    )
+    _patch_gee(monkeypatch, reduced)
+
+    out = gee.fetch_sar_obs(_parcels(1), date(2024, 1, 1), date(2024, 2, 1), _CFG)
+
+    assert list(out["pass_direction"]) == ["asc", "desc"]
+    assert out.loc[0, "gamma0_vv_p90_p10_db"] == pytest.approx(2.0)
+    assert out.loc[0, "local_incidence_angle_deg"] == pytest.approx(38.1)
+    assert list(out["relative_orbit"]) == [56, 56]
+
+
+def test_fetch_optical_obs_empty_collection_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_gee(monkeypatch, pd.DataFrame())
+    out = gee.fetch_optical_obs(_parcels(1), date(2024, 1, 1), date(2024, 2, 1), _CFG)
+    assert out.empty

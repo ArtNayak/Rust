@@ -501,7 +501,15 @@ Per `WORKFLOW.md` "Phase transitions": full suite run, every criterion given an 
 - Risks: GEE quota/auth; ERA5-Land CDS queue; Ambala's ~monthly S2 revisit may still give a high fallback rate even via GEE (more scenes than the 6 inventoried, but winter cloud in the IGP is heavy) — if Ambala > 40%, apply ADR-0025 exclusion / district-modal widening and record it (an expected outcome, not a run failure).
 - Defaults assumed: `phenology.min_optical_obs_for_fit = 5` (no ADR/Q value; a double-logistic needs > 6 params' worth of points for a meaningful gate — 5 as a floor below which the SAR rung is forced; logged, revisit against real fit diagnostics).
 
-**T-112 status:** IN_PROGRESS (started 2026-09-05). **T-113:** blocked on T-112.
+**T-112 status:** IN_PROGRESS — code complete, **blocked on the GEE Cloud project id for live verification** (started 2026-09-05). **T-113:** blocked on T-112.
+
+**T-112 Actual (2026-09-05, code checkpoint)**
+- Built: `src/pact/acquisition/gee.py` — `init_ee` (raises `PactError`/`missing_gee_project` if `cfg.gee.project` unset), `fetch_optical_obs`, `fetch_sar_obs`. Each `ee.Image` reduced per parcel polygon (`reduceRegions`, mean+stdDev+p10+p90) with its own `acquisition_time` — no compositing. S2 reflectance scaled 0-1 server-side, SCL-masked to `cfg.gee.s2_valid_scl_classes`; `ndvi`/`ndre1`/`ndre2` + `valid` + a `fastDistanceTransform` cloud-distance band computed server-side so within-parcel heterogeneity (`ndvi_std`, `ndre_std`, `ndvi_p90_p10`) and `valid_pixel_frac`/`cloud_proximity_px` are real. Parcels batched (`cfg.gee.parcel_batch_size`) for `getInfo`. No-coverage rows dropped + count logged (C-05 "absence of a row", R7).
+- `configs/config.yaml`: `gee:` block (`project: null`, `service_account_key`, `s2_valid_scl_classes`, `parcel_batch_size`, `tile_scale`) + `phenology.min_optical_obs_for_fit: 5`.
+- `pyproject.toml`: `ee.*` mypy override. `01-ARCHITECTURE.md` M03 file list + `02-MODULES.md` M03 API/notes amended.
+- Tests: `tests/unit/acquisition/test_gee.py` — 5, GEE mocked per ADR-0024 (missing-project raise; batch coverage; optical column-map + scaling + p90-p10 + no-coverage drop; SAR pass-direction/IPR map; empty collection → empty frame). 598 pass, ruff/mypy clean.
+- **Not done:** the one real end-to-end GEE call (T-112 DoD) — needs `cfg.gee.project`. Operator to supply; then verify a real S2/S1 fetch on a handful of pilot parcels and mark DONE.
+- Defaults assumed: `s2_valid_scl_classes = [4,5,6,7,11]` (standard Sen2Cor valid classes; no Q pins it), `min_optical_obs_for_fit = 5` (double-logistic has 6 free params; floor, logged).
 
 ## Task status
 
