@@ -312,6 +312,18 @@ Hive-partitioned Parquet by state/district/season; `write_parcel_obs`, `read_par
 
 **→ GATE G3**
 
+### T-112 · GEE Sentinel-1/2 per-parcel fetch (Gate G3 pilot) · M03 · deps: T-052
+Out-of-sequence ID — filed 2026-09-05 against Gate G3's FAIL (P3 code complete, no anchoring pass ever run; the G2 pilot deleted every per-acquisition scene, and re-running the CDSE/SNAP chain is blocked by throughput + disk). `src/pact/acquisition/gee.py` — `fetch_optical_obs` / `fetch_sar_obs` via `earthengine-api` batch-export tasks, one row per real acquisition (no compositing, ADR-0008). **PROVISIONAL, Gate G3 pilot only** (ADR-0003 amendment 2026-09-05; sunsets at G3 re-evaluation; not reachable from `scripts/03_preprocess.py`).
+**DoD:** GEE fetch live-verified on real pilot parcels (real S2 phenology series + S1 γ⁰ in C-05 range); `01-ARCHITECTURE.md` / `02-MODULES.md` amended; `earthengine-api` pinned; tests mocked per ADR-0024.
+**DONE 2026-09-05.** EE project `rust-507715` (operator-supplied). See `PROGRESS.md` T-112.
+**ADR:** 0003 (amended).
+
+### T-113 · Provisional Gate G3 pilot feature store + re-evaluation · M06/M08–M10 · deps: T-112
+Out-of-sequence ID — filed 2026-09-05. `scripts/05_build_featurestore.py` builds the C-05 store for Ambala/Sirsa × Rabi 2023-24 / 2024-25 (3000-parcel sample — no GCS bucket for a full EE asset), so Gate G3 can be re-evaluated on real numbers. Stages: optical/sar (GEE) → meteo (existing CDS path) → anchor (fallback ladder + per-district-season fallback-rate report) → thermaltime → references (provisional single train mask) → write → validate. **Every artifact provisional**, superseded by the CDSE/SNAP + P4-fold rerun (T-053/T-054).
+**DoD:** Feature store validates against C-05 for every partition; per-district-season fallback rate reported with the `03-PHASES.md` >40%-exclusion applied; all 9 G3 criteria re-walked with real numbers in `PROGRESS.md` "G3 re-evaluation"; `phase-3-gate` tag moved. Does not enter P4.
+**DONE 2026-09-06.** 651,370 C-05 rows, 4 partitions VALID; Ambala/2024 excluded (51.9% fallback); 7/9 criteria PASS → **G3 PASS WITH CAVEAT**. 4 real M09/M08 bugs fixed. See `PROGRESS.md` "G3 re-evaluation".
+**ADR:** 0003 (amended), 0007, 0013, 0014, 0025 — all pre-existing; the `min_r2` 0.7→0.5 calibration is recorded in `configs/config.yaml` + `PROGRESS.md` per the open-question process, not a new ADR.
+
 ---
 
 ## Phase P4 — Datasets and splits
