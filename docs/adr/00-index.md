@@ -16,7 +16,7 @@ ADRs are grouped into four files. Each ADR has a stable anchor; grep by ID.
 | ADR-0024 | Testing strategy: synthetic fixtures, no network in tests | `01-engineering.md` |
 | ADR-0026 | Manifest-based stage caching instead of a workflow orchestrator | `01-engineering.md` |
 | ADR-0028 | Fail loud, quarantine records, never impute silently | `01-engineering.md` |
-| ADR-0003 | Copernicus Data Space STAC as the primary data source, not GEE | `02-data.md` |
+| ADR-0003 | Copernicus Data Space STAC as the primary data source, not GEE (amended 2026-09-05, T-112: one-time GEE exception for the Gate G3 provisional pilot) | `02-data.md` |
 | ADR-0004 | SAR chain with terrain flattening and no pixel-level speckle filter | `02-data.md` |
 | ADR-0005 | Parcel-season as the analysis unit; 0.2 ha minimum | `02-data.md` |
 | ADR-0006 | Per-fold supervised wheat masking from Sentinel-2 phenology | `02-data.md` |

@@ -43,6 +43,9 @@ geo = [
                               # engine only reads classic NetCDF3 (live-verified T-035)
     "h5py>=3.11,<4",          # h5netcdf's own backend -- not pulled in transitively
                               # (live-verified T-035: ImportError without it)
+    "earthengine-api>=1.1,<2",  # PROVISIONAL, Gate G3 pilot only — M03 gee.py (T-112,
+                                # ADR-0003 amendment 2026-09-05). Sunsets at G3
+                                # re-evaluation; production preprocessing stays CDSE/SNAP.
 ]
 # Model training / baselines (M13-M14). Heavy binary deps (torch) isolated from base.
 ml = [

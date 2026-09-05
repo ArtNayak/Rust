@@ -18,6 +18,18 @@
 
 **Verification.** A live STAC query in Phase 0; scene inventory contract satisfied.
 
+**Amendment (2026-09-05, T-112 — Gate G3 provisional pilot).** Gate G3 was evaluated FAIL: the P3 code (feature store, phenology, references) is complete and tested but had never run on data. The G2 pilot deleted every per-acquisition scene after compositing (interim teardown), and re-running the CDSE/SNAP acquisition + optical chain for the four pilot district-seasons is blocked by throughput and disk (8.6 GB free at evaluation time; the SNAP SAR chain is the standing throughput bottleneck, OBS-029). Phenology anchoring (ADR-0007) needs a real Sentinel-2 NDVI **series** per parcel, not the surviving composites.
+
+The narrow exception above is **extended, once, for this one purpose:**
+
+- **Scope:** the Gate G3 provisional pilot re-evaluation only — Ambala + Sirsa × Rabi 2023-24 / 2024-25.
+- **Source:** `COPERNICUS/S2_SR_HARMONIZED` (optical) and `COPERNICUS/S1_GRD` (SAR) via `earthengine-api`, each image a real acquisition (no server-side compositing or gap-fill — ADR-0008 holds), reduced to parcel polygons server-side into per-parcel per-acquisition rows.
+- **New dependency:** `earthengine-api` (+ Google auth), pinned in the lockfile. It exists solely for this exception.
+- **Provisional marking:** every artifact and number derived from it carries the standard provisional marking and is superseded by the full fold-based CDSE/SNAP reruns once real P4 splits exist (T-053/T-054). GEE's S1 σ⁰≈γ⁰ approximation, its cloud masking, and its lack of a DEM-based layover/shadow mask are all recorded as provisional deviations from ADR-0004.
+- **Sunset:** this exception ends the moment Gate G3 is re-evaluated. It does **not** authorize GEE for any future production P2/P3 run and does **not** make GEE a general optical source. Production optical and SAR preprocessing continue on the CDSE/SNAP chain per the original decision above.
+
+**Verification (amendment).** `05_build_featurestore.py` writes a C-05-valid store from the GEE path; the G3 re-evaluation section in `PROGRESS.md` records every artifact as provisional; no GEE call path is reachable from `scripts/03_preprocess.py` (the production preprocessing entry point).
+
 ---
 
 ## ADR-0004 — SAR chain with terrain flattening and no pixel-level speckle filter

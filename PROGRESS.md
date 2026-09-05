@@ -461,6 +461,48 @@ Per `WORKFLOW.md` "Phase transitions": full suite run, every criterion given an 
 
 **Do not enter P4.** Per the instruction and `03-PHASES.md` (P4 entry = "G1 and G3 passed"), P4 does not start until the operator confirms the path forward (pilot-subset anchoring run vs. deferring G3 data artifacts behind P4 and revisiting). Reporting and stopping here.
 
+## G3 fallback execution — provisional pilot anchoring run (2026-09-05, T-112/T-113)
+
+**Operator authorization (2026-09-05):** proceed with the fitting resolution. Run feature store + phenology + anchoring on Ambala/Sirsa × Rabi 2023-24 / 2024-25, reusing the T-110 wheat mask. Produce the five missing artifacts. Mark everything provisional. Flag the Sirsa/2023 S2-tile corruption's interaction with phenology explicitly. Re-evaluate G3 with real numbers before P4 entry.
+
+**GEE optical exception (operator-authorized, ADR-0003 amended 2026-09-05):** `COPERNICUS/S2_SR_HARMONIZED` permitted for this pilot only; sunsets at G3 re-evaluation; does not touch production P2/P3 (CDSE/SNAP). New dependency `earthengine-api`. GEE `COPERNICUS/S1_GRD` used for SAR under the pre-existing ADR-0003 "SAR throughput blocker" clause (OBS-029). Meteo stays on the existing CDS/ERA5-Land path (`meteo/ingest.py`, already live-verified — R2).
+
+**Why the composites and the existing inventory don't shortcut it (checked):**
+- Co-worker `macos-environment` branch = seasons 2020/2022, label-only, no SAR, separate machine → not usable.
+- 3 phenophase-composite windows = 3 time points; double-logistic has 6 free params + ADR-0025's R²/plausibility gate → underdetermined, 100% fallback. Does not satisfy ADR-0007's "fit to the NDVI **series**".
+- Existing `pilot_ph_inventory.parquet`: only 6 optical scenes/season for Ambala (12 for Sirsa) — built for compositing, not time-series fitting. GEE gives every real S2 acquisition in the window, cloud-masked server-side.
+
+**Disk:** data store relocated `C:\pact-local-data` → `E:\pact-local-data` (E: 275 GB free); the two repo symlinks (`data`, `scratch`) repointed. GEE path lands only small parquet locally, so disk is no longer the constraint.
+
+### Plan
+
+**T-112 — GEE Sentinel-1/2 per-parcel per-acquisition fetch (M03 amendment)**
+- Files created: `src/pact/acquisition/gee.py`, `tests/unit/acquisition/test_gee.py`.
+- Files modified: `docs/01-ARCHITECTURE.md` (M03 file list — add `gee.py` with amendment note), `docs/02-MODULES.md` (M03 API + "GEE provisional pilot exception" note), `pyproject.toml` + `uv.lock` (`earthengine-api`), `configs/region/pilot_ph.yaml` (GEE asset ids, S2 cloud-prob threshold, SCL valid classes).
+- Public API:
+  - `fetch_optical_obs(parcels: gpd.GeoDataFrame, start: date, end: date, cfg) -> pd.DataFrame` — one row per (parcel_id, acquisition_time); columns = the 10 bands + `ndvi`,`ndre1`,`ndre2` (server-side, for heterogeneity) as `<name>`/`<name>_std`/`<name>_p10`/`<name>_p90`, plus `valid_pixel_frac`, `cloud_proximity_px`, `acquisition_time` (UTC). No compositing — `ee.ImageCollection` iterated image-by-image. Reflectance `/10000` → 0–1.
+  - `fetch_sar_obs(parcels, start, end, cfg) -> pd.DataFrame` — one row per (parcel_id, acquisition_time); `gamma0_vv_db`,`gamma0_vh_db` (GEE `S1_GRD` VV/VH dB — σ⁰≈γ⁰, provisional per the amendment) + `_std_db`/`_p90_p10_db`, `local_incidence_angle_deg` (angle band), `pass_direction`, `relative_orbit` (metadata).
+- Contracts touched: none written here — output feeds `05_build_featurestore.py`, which assembles C-05 rows. Same "supplies the function, not the artifact" precedent as T-043–T-052.
+- Determinism: GEE reducers are deterministic; `ee.Initialize` auth via a service-account key path or stored credentials in config, not interactive.
+- Tests: GEE calls are mocked (no network in tests, ADR-0024) — assert row shape, the no-compositing image-by-image contract (N images in → N distinct `acquisition_time` per parcel), reflectance scaling, `valid_pixel_frac ∈ [0,1]`, empty-collection → empty frame (not a fabricated row). One real end-to-end call lives in the T-113 run, not the test suite.
+- Risks: GEE auth in a headless session; `reduceRegions` payload limits on 30k+ parcels (mitigate: batch by district-season, `tileScale`); `S1_GRD` is σ⁰ not γ⁰ (accepted, flagged); indices still computed in Python via the existing `preprocess_optical/indices.py` (R2) except the 3 needed server-side for within-parcel heterogeneity.
+- Defaults assumed: S2 cloud mask = SCL classes {4,5,6,7,11} valid (Q-unpinned; standard SCL vegetation/soil/water/unclassified/snow), logged.
+
+**T-113 — `scripts/05_build_featurestore.py` + provisional pilot run + G3 re-evaluation**
+- Files created: `scripts/05_build_featurestore.py` (declared `01-ARCHITECTURE.md` §4; thin — glue over `acquisition.gee`, `meteo.*`, `featurestore.*`, `phenology.*`, `references.*`).
+- Files modified: `configs/region/pilot_ph.yaml` (analysis window, meteo years), `PROGRESS.md` (this section + G3 re-evaluation), `docs/03-PHASES.md` only if a criterion needs an amendment (not expected).
+- Stages (`--region pilot_ph --stage ...`): `optical` (GEE → parquet in scratch), `sar` (GEE → parquet), `meteo` (existing CDS ERA5-Land → `meteo_daily` → daily GDD/conducive), `anchor` (per parcel: `anchor_with_fallback` on the NDVI series + SAR VH series + district GDD → `sowing_date_est`, `sowing_uncertainty_days`, `anchor_method`, `anchor_quality`; write back to C-06 `parcels.parquet`; per-district-season **fallback-rate report** JSON), `thermaltime` (`thermal_time_axis` + `reindex_to_tau` → populate `tau_gdd` on the opt/sar rows), `references` (**provisional single train mask = all pilot parcels**, documented like T-107's provisional LODO; `build_neighbourhoods` + `peer_reference`/`peer_residual` + `self_residual` → 5 residual columns), `write` (assemble C-05 rows for all 3 modalities → `write_parcel_obs` → Hive-partitioned store), `validate` (`assert_valid` on every partition).
+- Sirsa/2023 corruption handling (operator-flagged): the 2 lost MGRS tiles mean parcels in the affected area have a short/gappy NDVI series. `anchor_with_fallback` already routes a failed optical fit → SAR → district-modal with an explicit `QualityFlag`; the run **must not** let a thin series produce a spurious "good" optical fit. Add an explicit minimum-real-acquisitions guard (config `phenology.min_optical_obs_for_fit`, default 5) checked before `fit_double_logistic` in the anchor stage's caller — below it, skip straight to the SAR rung with `QualityFlag.PARTIAL` and a recorded reason, never a silent pass and never a silent drop (R7). Report Sirsa/2023's fallback rate separately and state whether it clears the 40% exclusion bar.
+- Contracts: writes C-05 (`parcel_obs` store) and updates C-06 (`parcels.parquet` anchoring columns). Both validated.
+- Leakage (P3 mandatory checklist): references use the provisional all-train mask (documented deviation, superseded by T-053/54); phenology fits are per-parcel (`fit_double_logistic` on one parcel's own series) — no cross-parcel statistic; `district_modal_sowing` reads C-06 within the pilot only. No real folds exist yet, so "per-fold" is provisional-single-fold throughout — recorded, not hidden.
+- Provisional marking: store path stays `data/featurestore/parcel_obs/...` but every artifact and the G3 re-eval numbers are stamped provisional; superseded by the full CDSE/SNAP + P4-fold rerun.
+- Tests: `05_build_featurestore.py` is glue — the logic it calls is already unit-tested (T-042–T-052). Add one `tests/unit/` check only if a stage grows real logic (e.g. the min-obs guard → a small assert test on the anchor-stage helper if that helper lands in `phenology/`, not the script).
+- G3 re-evaluation: after the run, re-walk all 9 criteria with real numbers, write a "G3 re-evaluation" section, update the Gate status row, tag `phase-3-gate` (move the tag). Do not enter P4.
+- Risks: GEE quota/auth; ERA5-Land CDS queue; Ambala's ~monthly S2 revisit may still give a high fallback rate even via GEE (more scenes than the 6 inventoried, but winter cloud in the IGP is heavy) — if Ambala > 40%, apply ADR-0025 exclusion / district-modal widening and record it (an expected outcome, not a run failure).
+- Defaults assumed: `phenology.min_optical_obs_for_fit = 5` (no ADR/Q value; a double-logistic needs > 6 params' worth of points for a meaningful gate — 5 as a floor below which the SAR rung is forced; logged, revisit against real fit diagnostics).
+
+**T-112 status:** IN_PROGRESS (started 2026-09-05). **T-113:** blocked on T-112.
+
 ## Task status
 
 Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
