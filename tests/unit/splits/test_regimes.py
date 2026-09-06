@@ -176,3 +176,30 @@ def test_write_and_load_folds_round_trip(tmp_path) -> None:
     # a later, shorter run must not leave orphan fold files behind
     write_folds(folds[:1], paths)
     assert len(load_folds(SplitRegime.R4, paths)) == 1
+
+
+# --- T-054: overlapping windows consolidated before splitting ---------
+
+
+def test_cross_record_overlapping_windows_never_split_across_folds() -> None:
+    """Two bags, different record_id/group_id, overlapping window on a shared
+    parcel-season -> make_splits must keep them in one group in every regime,
+    never across a train/val/test boundary (ADR-0018 control 2)."""
+    bags = _bags()
+    # forge an overlap: bag d0_2020_2 now shares a parcel + window with
+    # d0_2020_0 (season 2020, tau 100-300) but keeps its own group_id
+    bags.loc[bags["bag_id"] == "d0_2020_2", "parcel_ids"] = pd.Series(
+        [["d0_2020_0_p0"]], index=bags.index[bags["bag_id"] == "d0_2020_2"]
+    )
+    for regime in SplitRegime:
+        for f in make_splits(bags, regime, _cfg()):
+            g = f.group_assignment
+            if "d0_2020_0" in g and "d0_2020_2" in g:
+                assert g["d0_2020_0"] == g["d0_2020_2"], (regime, f.fold_id)
+            for a, b in (
+                (f.train_bag_ids, f.test_bag_ids),
+                (f.train_bag_ids, f.val_bag_ids),
+                (f.val_bag_ids, f.test_bag_ids),
+            ):
+                assert not ({"d0_2020_0"} & set(a) and {"d0_2020_2"} & set(b))
+                assert not ({"d0_2020_2"} & set(a) and {"d0_2020_0"} & set(b))

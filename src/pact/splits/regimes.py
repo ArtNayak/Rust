@@ -34,6 +34,7 @@ from pact.core.config import config_hash
 from pact.core.exceptions import PactError
 from pact.core.logging import get_logger
 from pact.core.types import SplitRegime
+from pact.splits.blocks import group_overlapping_windows
 
 if TYPE_CHECKING:
     from pact.core.paths import Paths
@@ -397,6 +398,11 @@ def make_splits(bags: pd.DataFrame, regime: SplitRegime, cfg: DictConfig) -> lis
         )
 
     data_hash = _frame_hash(bags)
+    # ADR-0018 control 2: consolidate `group_id` so overlapping windows of
+    # one parcel-season share a group even across records (T-054). No-op
+    # when nothing overlaps. Done after `data_hash` so the hash still keys
+    # the raw bag content, not the derived grouping.
+    bags["group_id"] = group_overlapping_windows(bags).reindex(bags["bag_id"]).to_numpy()
     group_of: dict[str, str] = {
         str(b): str(g) for b, g in zip(bags["bag_id"], bags["group_id"], strict=True)
     }

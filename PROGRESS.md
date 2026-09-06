@@ -3,7 +3,7 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
+**Current task:** **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
 
 <details><summary>Prior current-task note (T-114 / Gate G3 close-out)</summary>
 
@@ -767,6 +767,86 @@ bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are u
 
 ---
 
+### T-054 — Blocking and grouping (`spatial_blocks`, `group_overlapping_windows`) · M12 · deps T-053 (DONE)
+**Status:** DONE
+**Started:** 2026-09-06   **Completed:** 2026-09-06
+
+**READ:** `docs/04-TASKS.md` T-054 (DoD: overlapping windows from one parcel-season always share a
+group, never split across folds — tested on a constructed overlap case); `docs/02-MODULES.md` M12
+(`blocks.py` API); ADR-0018 (control 2 = the group rule; control-per-`assert_*` is T-055, not here);
+`docs/05-DATA-CONTRACTS.md` C-02 (`group_id`), C-07 (`group_assignment`), C-12 (`block_id` — required
+by the ADR-0021 block-level paired bootstrap, no bag-level fallback); `docs/01-ARCHITECTURE.md` §6
+(M02 groundtruth must NOT import `splits` — so `build_bags` cannot call these; they run at
+fold-construction time inside M12).
+
+**Scope boundary.** T-054 = `src/pact/splits/blocks.py` with the two functions + `make_splits`
+wiring `group_overlapping_windows` in before it partitions + fixture/tests. **Not** in T-054: the
+`assert_*` guards / `leakage_audit` (T-055), `tests/test_leakage.py` (T-056), the fold-normalization
+gap (still awaiting the pre-T-057 operator decision).
+
+**Plan**
+- Files created:
+  - `src/pact/splits/blocks.py` —
+    - `spatial_blocks(bags: pd.DataFrame, level: str = "district") -> pd.Series` — Series indexed by
+      `bag_id`, value = block label (`"{state}:{district}"` for `district`, `"{state}"` for
+      `state`; raises `PactError` on any other level). Feeds C-12 `block_id`.
+    - `group_overlapping_windows(bags: pd.DataFrame) -> pd.Series` — Series indexed by `bag_id`,
+      value = consolidated group label. Union-find (`scipy.cluster.hierarchy.DisjointSet`, scipy
+      already a dep) seeded with the existing `group_id` partition, then unions any two bags that
+      **share ≥1 `parcel_id` AND same `season` AND overlapping `[tau_start, tau_end]`**. Component
+      label = lexicographically-smallest member `group_id` (stable — unchanged when nothing merges).
+      Parcel-indexed scan (build `parcel_id -> [bag rows]`, compare only co-parcel bags), not full
+      O(n²).
+- Files modified:
+  - `src/pact/splits/regimes.py` — `make_splits`: after the canonical sort, set
+    `bags["group_id"] = group_overlapping_windows(bags).reindex(bags["bag_id"]).to_numpy()` before
+    the `group_of` dict is built, so the "never split across folds" guarantee covers overlapping
+    windows that carry different `record_id`s. `import` from `pact.splits.blocks`.
+  - `tests/unit/splits/test_blocks.py` (created) —
+    - `group_overlapping_windows` merges the constructed cross-record overlap into one group.
+    - No merge when parcels differ / seasons differ / tau windows disjoint (three cases).
+    - Order-independent (shuffled rows → same grouping).
+    - Falsifiability: with the overlap predicate neutered the merge test fails.
+    - `spatial_blocks` district vs state labels; bad level raises.
+  - `tests/unit/splits/test_regimes.py` — one case: two bags, different `record_id`, overlapping
+    window on a shared parcel-season → `make_splits` puts them in the same group for every regime,
+    never across a train/val/test boundary.
+- Public API added: `spatial_blocks`, `group_overlapping_windows` (both new, M12-declared).
+- Contracts touched: C-02 (`group_id` — read + consolidated in-memory, parquet not rewritten),
+  C-07 (`group_assignment` reflects consolidated groups), C-12 (`block_id` producer — consumed in P5).
+- Risks / what could break: `make_splits` group labels change **only** when a real overlap merge
+  happens; the existing `_bags` fixture has per-bag-unique parcels so no merge → existing snapshot
+  tests unaffected (verify). `generate.py` change regenerates `sample_bags.parquet` — check no other
+  test pins its exact contents.
+- Defaults assumed: `spatial_blocks` default `level="district"` (matches the spec signature);
+  block label carries `state` prefix to avoid cross-state district-name collisions (no ADR pins the
+  label format — recorded here per the open-question process).
+
+**Actual**
+- What was built: `src/pact/splits/blocks.py` — `spatial_blocks` (C-12 `block_id` producer,
+  district/state levels, bad level → `PactError`) and `group_overlapping_windows` (scipy
+  `DisjointSet` seeded with the `group_id` partition, unioned across parcel-indexed
+  same-season/overlapping-window pairs, component label = lexicographically-smallest member
+  `group_id`). `make_splits` now consolidates `group_id` via `group_overlapping_windows` right
+  after the canonical sort / `data_hash`, so overlapping windows carrying different `record_id`s
+  can't be split across a fold boundary.
+- Deviations from plan: **dropped the `tests/fixtures/generate.py` change.** The existing
+  `generate_bags` fixture already produces bags with overlapping windows on shared parcels
+  (`rng.choice` collisions), so the committed fixture already exercises a merge; adding a forged
+  overlap row was redundant. The T-054 merge is instead covered by explicit small frames in
+  `test_blocks.py` and one forged-overlap case in `test_regimes.py`.
+- Decisions taken: block label format `"{state}:{district}"` (state-prefixed) — recorded above.
+  `group_overlapping_windows` is order-independent by internal sort on `bag_id`.
+- Defaults assumed: as above; no BLOCKING open question touched.
+- New ADRs proposed: none.
+- Follow-ups filed: none.
+- Verification: universal checklist + P4 leakage checklist. The grouping is fold-agnostic
+  structure (no statistic from outside any fold — same class as build_bags' `group_id`), so no
+  leakage control is weakened. Full suite **627 pass** (was 616; +11: 10 `test_blocks.py`, 1
+  `test_regimes.py`). `ruff check` / `ruff format` clean; `mypy src/pact/splits/{blocks,regimes}.py`
+  clean; import-rule tests pass (14). Falsifiability: `test_falsifiability_merge_test_fails_without_
+  the_overlap_predicate` — neuter `_windows_overlap` → the merge assertion fails.
+
 ### T-053 — Split regimes (`make_splits`, R1–R5) · M12 · deps T-020, T-045 (both DONE)
 **Status:** DONE
 **Started:** 2026-09-06   **Completed:** 2026-09-06
@@ -967,7 +1047,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | Task | Status | Notes |
 |---|---|---|
 | T-053 Split regimes | DONE | `splits/regimes.py`: `Fold`, `make_splits`, R1–R5, `write_folds`/`load_folds` (C-07). Ambala/2024 exclusion built in. 616 pass. Code + synthetic-fixture tested (no real bags.parquet). G4-crit-8 normalization gap confirmed real → amendment proposed for pre-T-057 decision. |
-| T-054 Blocking and grouping | TODO | |
+| T-054 Blocking and grouping | DONE | `splits/blocks.py`: `spatial_blocks` (C-12 `block_id`), `group_overlapping_windows` (scipy `DisjointSet`). `make_splits` consolidates `group_id` before splitting so cross-record overlapping windows never split across folds. 627 pass. See Task log. |
 | T-055 Leakage guards | TODO | Must fail on violating fixtures |
 | T-056 Leakage test suite | TODO | |
 | T-057 Tokenization | TODO | Lever L1 — no interpolation |
