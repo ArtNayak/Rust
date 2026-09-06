@@ -2351,6 +2351,62 @@
       "_origin": "ast"
     },
     {
+      "id": "src_pact_datasets_collate",
+      "label": "collate.py",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_collate_bagbatch",
+      "label": "BagBatch",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L31",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_collate_bagbatch_len",
+      "label": ".__len__()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L44",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_collate_collate_bags",
+      "label": "collate_bags()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L48",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_collate_rationale_1",
+      "label": "Ragged-bag collation — M11, T-060.  `collate_bags` stacks a list of `BagSample",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_collate_rationale_32",
+      "label": "A collated batch of bags — contract C-10. Not persisted.",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L32",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_collate_rationale_49",
+      "label": "Stack ragged `BagSample`s into a padded, masked `BagBatch` (C-10).      Raises",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L49",
+      "_origin": "ast"
+    },
+    {
       "id": "src_pact_datasets_tokenize",
       "label": "tokenize.py",
       "file_type": "code",
@@ -10548,6 +10604,110 @@
       "file_type": "rationale",
       "source_file": "tests/unit/datasets/test_bagset.py",
       "source_location": "L80",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate",
+      "label": "test_collate.py",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_seq",
+      "label": "_seq()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L15",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_sample",
+      "label": "_sample()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L29",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_batch",
+      "label": "_batch()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L39",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_shapes_ragged",
+      "label": "test_shapes_ragged()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L47",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_masked_reductions_equal_unpadded",
+      "label": "test_masked_reductions_equal_unpadded()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L55",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_padding_is_zero_and_masked",
+      "label": "test_padding_is_zero_and_masked()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L83",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_modality_tau_quality_carried",
+      "label": "test_modality_tau_quality_carried()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L94",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_ids_carried",
+      "label": "test_ids_carried()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L104",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_single_bag_single_instance",
+      "label": "test_single_bag_single_instance()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L110",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_empty_batch_raises",
+      "label": "test_empty_batch_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L117",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_test_empty_bag_raises",
+      "label": "test_empty_bag_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L122",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_collate_rationale_1",
+      "label": "Unit tests for `pact.datasets.collate` — T-060 (M11, contract C-10).",
+      "file_type": "rationale",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L1",
       "_origin": "ast"
     },
     {
@@ -26945,6 +27105,154 @@
       "confidence": "EXTRACTED",
       "source_file": "src/pact/datasets/bagset.py",
       "source_location": "L84",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "dataclasses",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L17",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "typing",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L18",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "torch",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L20",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "pact_core_exceptions",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L22",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "pact_datasets_bagset",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L25",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "src_pact_datasets_collate_bagbatch",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L31",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_bagbatch",
+      "target": "src_pact_datasets_collate_bagbatch_len",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L44",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L48",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_collate_bags",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "references",
+      "context": "generic_arg",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L48",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_collate_bags",
+      "target": "src_pact_datasets_collate_bagbatch",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L48",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_collate_bags",
+      "target": "src_pact_datasets_collate_bagbatch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L87",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_rationale_1",
+      "target": "src_pact_datasets_collate",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_rationale_32",
+      "target": "src_pact_datasets_collate_bagbatch",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L32",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_rationale_49",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L49",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -50276,6 +50584,357 @@
       "confidence": "EXTRACTED",
       "source_file": "tests/unit/datasets/test_bagset.py",
       "source_location": "L80",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "pytest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L5",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "torch",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L6",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "pact_datasets_bagset",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L8",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "pact_datasets_collate",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L9",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "pact_datasets_tokenize",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L10",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_seq",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L15",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_seq",
+      "target": "src_pact_datasets_tokenize_tokensequence",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L15",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_sample",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L29",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_sample",
+      "target": "src_pact_datasets_tokenize_tokensequence",
+      "relation": "references",
+      "context": "generic_arg",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L29",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_sample",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L29",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_batch",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_batch",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "references",
+      "context": "generic_arg",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_shapes_ragged",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L47",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_masked_reductions_equal_unpadded",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L55",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_padding_is_zero_and_masked",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L83",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_modality_tau_quality_carried",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L94",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_ids_carried",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L104",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_single_bag_single_instance",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L110",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_empty_batch_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L117",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate",
+      "target": "tests_unit_datasets_test_collate_test_empty_bag_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L122",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_seq",
+      "target": "src_pact_datasets_tokenize_tokensequence",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L19",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_sample",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L30",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_batch",
+      "target": "tests_unit_datasets_test_collate_sample",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L41",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_batch",
+      "target": "tests_unit_datasets_test_collate_seq",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L41",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_shapes_ragged",
+      "target": "tests_unit_datasets_test_collate_batch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L48",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_masked_reductions_equal_unpadded",
+      "target": "tests_unit_datasets_test_collate_batch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L56",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_padding_is_zero_and_masked",
+      "target": "tests_unit_datasets_test_collate_batch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L84",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_modality_tau_quality_carried",
+      "target": "tests_unit_datasets_test_collate_batch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L95",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_ids_carried",
+      "target": "tests_unit_datasets_test_collate_batch",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L105",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_single_bag_single_instance",
+      "target": "tests_unit_datasets_test_collate_sample",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L111",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_single_bag_single_instance",
+      "target": "tests_unit_datasets_test_collate_seq",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L111",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_empty_bag_raises",
+      "target": "tests_unit_datasets_test_collate_sample",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L124",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_rationale_1",
+      "target": "tests_unit_datasets_test_collate",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L1",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -75448,6 +76107,26 @@
       "_origin": "ast"
     },
     {
+      "source": "src_pact_datasets_collate_bagbatch",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L22",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_bagbatch",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L25",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
       "source": "src_pact_datasets_tokenize_tokensequence",
       "target": "src_pact_core_exceptions_missingdataerror",
       "relation": "uses",
@@ -77314,6 +77993,18 @@
       "confidence_score": 0.8,
       "source_file": "src/pact/datasets/bagset.py",
       "source_location": "L169",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_collate_collate_bags",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/datasets/collate.py",
+      "source_location": "L56",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -80770,6 +81461,102 @@
       "confidence_score": 0.8,
       "source_file": "tests/unit/datasets/test_bagset.py",
       "source_location": "L236",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_shapes_ragged",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L48",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_masked_reductions_equal_unpadded",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L57",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_padding_is_zero_and_masked",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L84",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_modality_tau_quality_carried",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L96",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_ids_carried",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L105",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_single_bag_single_instance",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L111",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_empty_batch_raises",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L119",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_collate_test_empty_bag_raises",
+      "target": "src_pact_datasets_collate_collate_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_collate.py",
+      "source_location": "L124",
       "weight": 1.0,
       "_origin": "ast"
     },
