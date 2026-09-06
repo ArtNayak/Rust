@@ -7159,6 +7159,142 @@
       "_origin": "ast"
     },
     {
+      "id": "src_pact_splits_normalize",
+      "label": "normalize.py",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_normalizer",
+      "label": "Normalizer",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L85",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_normalizer_to_dict",
+      "label": ".to_dict()",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L102",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_normalizer_from_dict",
+      "label": ".from_dict()",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L106",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_fit_normalizer",
+      "label": "fit_normalizer()",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L121",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_py_dataframe",
+      "label": "DataFrame",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_py_dictconfig",
+      "label": "DictConfig",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_apply_normalizer",
+      "label": "apply_normalizer()",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L198",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_write_normalizer",
+      "label": "write_normalizer()",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L215",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_py_path",
+      "label": "Path",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_load_normalizer",
+      "label": "load_normalizer()",
+      "file_type": "code",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L229",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_rationale_1",
+      "label": "Per-fold feature-normalization statistics — M12, T-115, ADR-0018 control 6.  ADR",
+      "file_type": "rationale",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_rationale_86",
+      "label": "Per-(regime, fold) feature-normalization statistics — contract C-16.      `cente",
+      "file_type": "rationale",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L86",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_rationale_122",
+      "label": "Fit the fold's feature normalizer on **train-fold parcels only**.      Args:",
+      "file_type": "rationale",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L122",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_rationale_199",
+      "label": "Return a copy of `obs` with every covered column centred and scaled.      ``(obs",
+      "file_type": "rationale",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L199",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_rationale_216",
+      "label": "Write `normalizer.json` to `splits/{regime}/fold_{k}/` (C-16).      Returns the",
+      "file_type": "rationale",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L216",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_splits_normalize_rationale_230",
+      "label": "Load `normalizer.json` for one (regime, fold).",
+      "file_type": "rationale",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L230",
+      "_origin": "ast"
+    },
+    {
       "id": "src_pact_splits_regimes",
       "label": "regimes.py",
       "file_type": "code",
@@ -7211,7 +7347,7 @@
       "label": "_drop_excluded()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L100",
+      "source_location": "L101",
       "_origin": "ast"
     },
     {
@@ -7227,7 +7363,7 @@
       "label": "_carve_val()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L124",
+      "source_location": "L125",
       "_origin": "ast"
     },
     {
@@ -7235,7 +7371,7 @@
       "label": "_r1_random()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L150",
+      "source_location": "L151",
       "_origin": "ast"
     },
     {
@@ -7243,7 +7379,7 @@
       "label": "_r2_spatial()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L160",
+      "source_location": "L161",
       "_origin": "ast"
     },
     {
@@ -7251,7 +7387,7 @@
       "label": "_r3_temporal()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L177",
+      "source_location": "L178",
       "_origin": "ast"
     },
     {
@@ -7259,7 +7395,7 @@
       "label": "_bin_round_robin()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L194",
+      "source_location": "L195",
       "_origin": "ast"
     },
     {
@@ -7267,7 +7403,7 @@
       "label": "_r4_spatiotemporal()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L204",
+      "source_location": "L205",
       "_origin": "ast"
     },
     {
@@ -7275,7 +7411,7 @@
       "label": "_r5_hardtransfer()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L243",
+      "source_location": "L244",
       "_origin": "ast"
     },
     {
@@ -7283,7 +7419,7 @@
       "label": "_build_fold()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L274",
+      "source_location": "L275",
       "_origin": "ast"
     },
     {
@@ -7291,7 +7427,7 @@
       "label": "make_splits()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L360",
+      "source_location": "L361",
       "_origin": "ast"
     },
     {
@@ -7299,7 +7435,7 @@
       "label": "write_folds()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L448",
+      "source_location": "L449",
       "_origin": "ast"
     },
     {
@@ -7307,7 +7443,7 @@
       "label": "load_folds()",
       "file_type": "code",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L469",
+      "source_location": "L470",
       "_origin": "ast"
     },
     {
@@ -7328,106 +7464,106 @@
     },
     {
       "id": "src_pact_splits_regimes_rationale_86",
-      "label": "12-char content hash of the bag frame, independent of row order.      Sorted by",
+      "label": "12-char content hash of a frame, independent of row order.      Sorted by `key`",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
       "source_location": "L86",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_101",
+      "id": "src_pact_splits_regimes_rationale_102",
       "label": "Remove `cfg.splits.exclude_district_seasons` rows before any split.      A distr",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L101",
+      "source_location": "L102",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_127",
+      "id": "src_pact_splits_regimes_rationale_128",
       "label": "Split `train_ids` into (train, val), holding out whole groups.      Groups are s",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L127",
+      "source_location": "L128",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_151",
+      "id": "src_pact_splits_regimes_rationale_152",
       "label": "Stratified (on `is_positive`) grouped K-fold — leakage demo only.",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L151",
+      "source_location": "L152",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_161",
+      "id": "src_pact_splits_regimes_rationale_162",
       "label": "Group K-fold by district — spatial generalization.",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L161",
+      "source_location": "L162",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_178",
+      "id": "src_pact_splits_regimes_rationale_179",
       "label": "Leave-one-season-out — temporal generalization (one fold per season).",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L178",
+      "source_location": "L179",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_195",
+      "id": "src_pact_splits_regimes_rationale_196",
       "label": "Shuffle `values` with `rng`, deal them round-robin into `k` bins.",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L195",
+      "source_location": "L196",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_207",
+      "id": "src_pact_splits_regimes_rationale_208",
       "label": "Unseen district x unseen season — the headline regime.      Districts and season",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L207",
+      "source_location": "L208",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_244",
+      "id": "src_pact_splits_regimes_rationale_245",
       "label": "Train on plains, test on hills / brown-rust belt (fixed region split).      `cfg",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L244",
+      "source_location": "L245",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_285",
+      "id": "src_pact_splits_regimes_rationale_286",
       "label": "Assemble a `Fold`, asserting the ADR-0018 within-regime invariants.",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L285",
+      "source_location": "L286",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_361",
+      "id": "src_pact_splits_regimes_rationale_362",
       "label": "Build the folds for one split regime (ADR-0018).      Args:         bags: C-02 `",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L361",
+      "source_location": "L362",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_449",
+      "id": "src_pact_splits_regimes_rationale_450",
       "label": "Write each fold to `data/processed/splits/{regime}/fold_{k}.json` (C-07).      R",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L449",
+      "source_location": "L450",
       "_origin": "ast"
     },
     {
-      "id": "src_pact_splits_regimes_rationale_470",
+      "id": "src_pact_splits_regimes_rationale_471",
       "label": "Load every `fold_*.json` for a regime, ordered by `fold_id`.",
       "file_type": "rationale",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L470",
+      "source_location": "L471",
       "_origin": "ast"
     },
     {
@@ -15847,6 +15983,150 @@
       "_origin": "ast"
     },
     {
+      "id": "tests_unit_splits_test_normalize",
+      "label": "test_normalize.py",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_cfg",
+      "label": "_cfg()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L39",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_fold",
+      "label": "_fold()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L43",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_obs",
+      "label": "_obs()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L65",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_py_dataframe",
+      "label": "DataFrame",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_features_partition_schema",
+      "label": "test_features_partition_schema()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L90",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_fit_normalizer_uses_train_parcels_only",
+      "label": "test_fit_normalizer_uses_train_parcels_only()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L111",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_fit_normalizer_robust_and_zscore_values",
+      "label": "test_fit_normalizer_robust_and_zscore_values()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L130",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "label": "test_fit_normalizer_zero_variance_column_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L144",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "label": "test_fit_normalizer_empty_train_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L153",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "label": "test_fit_normalizer_unknown_method_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L160",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "label": "test_apply_normalizer_excluded_columns_untouched()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L168",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "label": "test_apply_normalizer_nan_stays_nan()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L176",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "label": "test_apply_normalizer_centers_and_scales()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L185",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "label": "test_apply_normalizer_handles_arrow_dtype()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L197",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "label": "test_normalizer_json_roundtrip()",
+      "file_type": "code",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L207",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_rationale_1",
+      "label": "Unit tests for `pact.splits.normalize` — T-115 (M12, ADR-0018 control 6).",
+      "file_type": "rationale",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_splits_test_normalize_rationale_68",
+      "label": "`n_per` rows per parcel; every covered column filled with a varied     spread (s",
+      "file_type": "rationale",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L68",
+      "_origin": "ast"
+    },
+    {
       "id": "tests_unit_splits_test_regimes",
       "label": "test_regimes.py",
       "file_type": "code",
@@ -16395,7 +16675,7 @@
       "label": "5. Module map",
       "file_type": "document",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L334",
+      "source_location": "L335",
       "_origin": "ast"
     },
     {
@@ -16403,7 +16683,7 @@
       "label": "6. Dependency rules",
       "file_type": "document",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L357",
+      "source_location": "L358",
       "_origin": "ast"
     },
     {
@@ -16411,7 +16691,7 @@
       "label": "7. Execution model",
       "file_type": "document",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L369",
+      "source_location": "L370",
       "_origin": "ast"
     },
     {
@@ -16419,7 +16699,7 @@
       "label": "8. Storage layout",
       "file_type": "document",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L376",
+      "source_location": "L377",
       "_origin": "ast"
     },
     {
@@ -16427,7 +16707,7 @@
       "label": "9. What this architecture deliberately does not have",
       "file_type": "document",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L392",
+      "source_location": "L393",
       "_origin": "ast"
     },
     {
@@ -16539,7 +16819,7 @@
       "label": "M12 — `splits`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L693",
+      "source_location": "L696",
       "_origin": "ast"
     },
     {
@@ -16547,7 +16827,7 @@
       "label": "M13 — `models`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L726",
+      "source_location": "L755",
       "_origin": "ast"
     },
     {
@@ -16555,7 +16835,7 @@
       "label": "`models/pact/` — the proposed model",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L730",
+      "source_location": "L759",
       "_origin": "ast"
     },
     {
@@ -16563,7 +16843,7 @@
       "label": "`models/benchmark_b6.py` — the comparator",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L769",
+      "source_location": "L798",
       "_origin": "ast"
     },
     {
@@ -16571,7 +16851,7 @@
       "label": "`models/baselines.py` and `models/shortcut.py`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L784",
+      "source_location": "L813",
       "_origin": "ast"
     },
     {
@@ -16579,7 +16859,7 @@
       "label": "`models/registry.py`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L788",
+      "source_location": "L817",
       "_origin": "ast"
     },
     {
@@ -16587,7 +16867,7 @@
       "label": "M14 — `training`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L800",
+      "source_location": "L829",
       "_origin": "ast"
     },
     {
@@ -16595,7 +16875,7 @@
       "label": "M15 — `evaluation`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L850",
+      "source_location": "L879",
       "_origin": "ast"
     },
     {
@@ -16603,7 +16883,7 @@
       "label": "M16 — `experiments`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L891",
+      "source_location": "L920",
       "_origin": "ast"
     },
     {
@@ -16611,7 +16891,7 @@
       "label": "M17 — `inference`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L935",
+      "source_location": "L964",
       "_origin": "ast"
     },
     {
@@ -16619,7 +16899,7 @@
       "label": "M18 — `reporting`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L963",
+      "source_location": "L992",
       "_origin": "ast"
     },
     {
@@ -17319,11 +17599,19 @@
       "_origin": "ast"
     },
     {
-      "id": "docs_04_tasks_t_057_tokenization_l1_m11_deps_t_051_t_052",
-      "label": "T-057 · Tokenization (L1) · M11 · deps: T-051, T-052",
+      "id": "docs_04_tasks_t_115_per_fold_feature_normalization_adr_0018_control_6_m12_deps_t_053_t_052",
+      "label": "T-115 · Per-fold feature normalization (ADR-0018 control 6) · M12 · deps: T-053, T-052",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
       "source_location": "L349",
+      "_origin": "ast"
+    },
+    {
+      "id": "docs_04_tasks_t_057_tokenization_l1_m11_deps_t_051_t_052_t_115",
+      "label": "T-057 · Tokenization (L1) · M11 · deps: T-051, T-052, T-115",
+      "file_type": "document",
+      "source_file": "docs/04-TASKS.md",
+      "source_location": "L354",
       "_origin": "ast"
     },
     {
@@ -17331,7 +17619,7 @@
       "label": "T-058 · Bag dataset · M11 · deps: T-057, T-053",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L354",
+      "source_location": "L359",
       "_origin": "ast"
     },
     {
@@ -17339,7 +17627,7 @@
       "label": "T-059 · Augmentation · M11 · deps: T-058",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L359",
+      "source_location": "L364",
       "_origin": "ast"
     },
     {
@@ -17347,7 +17635,7 @@
       "label": "T-060 · Collation · M11 · deps: T-058",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L363",
+      "source_location": "L368",
       "_origin": "ast"
     },
     {
@@ -17355,7 +17643,7 @@
       "label": "Phase P5 — Baselines and benchmark",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L371",
+      "source_location": "L376",
       "_origin": "ast"
     },
     {
@@ -17363,7 +17651,7 @@
       "label": "T-061 · Metrics · M15 · deps: T-060",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L373",
+      "source_location": "L378",
       "_origin": "ast"
     },
     {
@@ -17371,7 +17659,7 @@
       "label": "T-062 · Calibration · M15 · deps: T-061",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L378",
+      "source_location": "L383",
       "_origin": "ast"
     },
     {
@@ -17379,7 +17667,7 @@
       "label": "T-063 · Statistics · M15 · deps: T-061",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L382",
+      "source_location": "L387",
       "_origin": "ast"
     },
     {
@@ -17387,7 +17675,7 @@
       "label": "T-064 · Seed aggregation · M15 · deps: T-063",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L387",
+      "source_location": "L392",
       "_origin": "ast"
     },
     {
@@ -17395,7 +17683,7 @@
       "label": "T-065 · B1/B2 index baselines · M13 · deps: T-061",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L391",
+      "source_location": "L396",
       "_origin": "ast"
     },
     {
@@ -17403,7 +17691,7 @@
       "label": "T-066 · B3 XGBoost baseline · M13 · deps: T-065",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L395",
+      "source_location": "L400",
       "_origin": "ast"
     },
     {
@@ -17411,7 +17699,7 @@
       "label": "T-067 · B4/B5 deep baselines · M13 · deps: T-066",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L399",
+      "source_location": "L404",
       "_origin": "ast"
     },
     {
@@ -17419,7 +17707,7 @@
       "label": "T-068 · B6 benchmark re-implementation · M13 · deps: T-067",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L403",
+      "source_location": "L408",
       "_origin": "ast"
     },
     {
@@ -17427,7 +17715,7 @@
       "label": "T-069 · B6 training and tuning · M13/M14 · deps: T-068",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L408",
+      "source_location": "L413",
       "_origin": "ast"
     },
     {
@@ -17435,7 +17723,7 @@
       "label": "T-070 · Pre-registration freeze · M16 · deps: T-069, T-064",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L413",
+      "source_location": "L418",
       "_origin": "ast"
     },
     {
@@ -17443,7 +17731,7 @@
       "label": "Phase P6 — Pretraining",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L422",
+      "source_location": "L427",
       "_origin": "ast"
     },
     {
@@ -17451,7 +17739,7 @@
       "label": "T-071 · Unlabelled corpus · M14 · deps: T-057",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L424",
+      "source_location": "L429",
       "_origin": "ast"
     },
     {
@@ -17459,7 +17747,7 @@
       "label": "T-072 · Structured masking (L6) · M14 · deps: T-071",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L428",
+      "source_location": "L433",
       "_origin": "ast"
     },
     {
@@ -17467,7 +17755,7 @@
       "label": "T-073 · Pretraining objectives · M14 · deps: T-072",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L433",
+      "source_location": "L438",
       "_origin": "ast"
     },
     {
@@ -17475,7 +17763,7 @@
       "label": "T-074 · Pretraining loop · M14 · deps: T-073",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L438",
+      "source_location": "L443",
       "_origin": "ast"
     },
     {
@@ -17483,7 +17771,7 @@
       "label": "T-075 · Linear probe · M14 · deps: T-074",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L442",
+      "source_location": "L447",
       "_origin": "ast"
     },
     {
@@ -17491,7 +17779,7 @@
       "label": "Phase P7 — PACT training",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L450",
+      "source_location": "L455",
       "_origin": "ast"
     },
     {
@@ -17499,7 +17787,7 @@
       "label": "T-076 · Embeddings · M13 · deps: T-060",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L452",
+      "source_location": "L457",
       "_origin": "ast"
     },
     {
@@ -17507,7 +17795,7 @@
       "label": "T-077 · Continuous-time attention bias (L1) · M13 · deps: T-076",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L457",
+      "source_location": "L462",
       "_origin": "ast"
     },
     {
@@ -17515,7 +17803,7 @@
       "label": "T-078 · Multi-scale attention (L2) · M13 · deps: T-077",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L462",
+      "source_location": "L467",
       "_origin": "ast"
     },
     {
@@ -17523,7 +17811,7 @@
       "label": "T-079 · Encoder · M13 · deps: T-078",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L466",
+      "source_location": "L471",
       "_origin": "ast"
     },
     {
@@ -17531,7 +17819,7 @@
       "label": "T-080 · Gated-attention MIL (L3) · M13 · deps: T-079",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L471",
+      "source_location": "L476",
       "_origin": "ast"
     },
     {
@@ -17539,7 +17827,7 @@
       "label": "T-081 · CORN ordinal head (L4) · M13 · deps: T-080",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L476",
+      "source_location": "L481",
       "_origin": "ast"
     },
     {
@@ -17547,7 +17835,7 @@
       "label": "T-082 · Auxiliary heads · M13 · deps: T-081",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L481",
+      "source_location": "L486",
       "_origin": "ast"
     },
     {
@@ -17555,7 +17843,7 @@
       "label": "T-083 · Loss composition · M14 · deps: T-082",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L485",
+      "source_location": "L490",
       "_origin": "ast"
     },
     {
@@ -17563,7 +17851,7 @@
       "label": "T-084 · Fine-tuning loop · M14 · deps: T-083, T-075",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L490",
+      "source_location": "L495",
       "_origin": "ast"
     },
     {
@@ -17571,7 +17859,7 @@
       "label": "T-085 · Semi-supervised refinement · M14 · deps: T-084",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L494",
+      "source_location": "L499",
       "_origin": "ast"
     },
     {
@@ -17579,7 +17867,7 @@
       "label": "T-086 · PACT hyperparameter search · M14 · deps: T-085",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L499",
+      "source_location": "L504",
       "_origin": "ast"
     },
     {
@@ -17587,7 +17875,7 @@
       "label": "T-087 · PACT validation evaluation · M15 · deps: T-086",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L504",
+      "source_location": "L509",
       "_origin": "ast"
     },
     {
@@ -17595,7 +17883,7 @@
       "label": "Phase P8 — Ablations and audit",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L512",
+      "source_location": "L517",
       "_origin": "ast"
     },
     {
@@ -17603,7 +17891,7 @@
       "label": "T-088 · Experiment runner · M16 · deps: T-087",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L514",
+      "source_location": "L519",
       "_origin": "ast"
     },
     {
@@ -17611,7 +17899,7 @@
       "label": "T-089 · Leave-one-out ablations · M16 · deps: T-088",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L518",
+      "source_location": "L523",
       "_origin": "ast"
     },
     {
@@ -17619,7 +17907,7 @@
       "label": "T-090 · Additive ablation sequence · M16 · deps: T-089",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L522",
+      "source_location": "L527",
       "_origin": "ast"
     },
     {
@@ -17627,7 +17915,7 @@
       "label": "T-091 · Revisit decimation study · M16 · deps: T-088, T-024",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L526",
+      "source_location": "L531",
       "_origin": "ast"
     },
     {
@@ -17635,7 +17923,7 @@
       "label": "T-092 · Shortcut baselines · M16 · deps: T-088",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L530",
+      "source_location": "L535",
       "_origin": "ast"
     },
     {
@@ -17643,7 +17931,7 @@
       "label": "T-093 · Attention diagnostics · M16 · deps: T-092",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L535",
+      "source_location": "L540",
       "_origin": "ast"
     },
     {
@@ -17651,7 +17939,7 @@
       "label": "T-094 · Stratified reporting · M16 · deps: T-092",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L540",
+      "source_location": "L545",
       "_origin": "ast"
     },
     {
@@ -17659,7 +17947,7 @@
       "label": "Phase P9 — Statistics, inference, reporting",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L548",
+      "source_location": "L553",
       "_origin": "ast"
     },
     {
@@ -17667,7 +17955,7 @@
       "label": "T-095 · Significance testing · M15 · deps: T-094",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L550",
+      "source_location": "L555",
       "_origin": "ast"
     },
     {
@@ -17675,7 +17963,7 @@
       "label": "T-096 · Calibration analysis · M15 · deps: T-095",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L555",
+      "source_location": "L560",
       "_origin": "ast"
     },
     {
@@ -17683,7 +17971,7 @@
       "label": "T-097 · Prediction and uncertainty · M17 · deps: T-095",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L559",
+      "source_location": "L564",
       "_origin": "ast"
     },
     {
@@ -17691,7 +17979,7 @@
       "label": "T-098 · Risk map generation · M17 · deps: T-097",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L563",
+      "source_location": "L568",
       "_origin": "ast"
     },
     {
@@ -17699,7 +17987,7 @@
       "label": "T-099 · Tables · M18 · deps: T-095",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L567",
+      "source_location": "L572",
       "_origin": "ast"
     },
     {
@@ -17707,7 +17995,7 @@
       "label": "T-100 · Figures · M18 · deps: T-099",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L571",
+      "source_location": "L576",
       "_origin": "ast"
     },
     {
@@ -17715,7 +18003,7 @@
       "label": "T-101 · Provenance appendix · M18 · deps: T-099",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L575",
+      "source_location": "L580",
       "_origin": "ast"
     },
     {
@@ -17723,7 +18011,7 @@
       "label": "T-102 · Reproduction script · M18 · deps: T-100, T-101",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L579",
+      "source_location": "L584",
       "_origin": "ast"
     },
     {
@@ -17731,7 +18019,7 @@
       "label": "T-103 · Limitations section · M18 · deps: T-094",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L583",
+      "source_location": "L588",
       "_origin": "ast"
     },
     {
@@ -17739,7 +18027,7 @@
       "label": "Task dependency summary",
       "file_type": "document",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L591",
+      "source_location": "L596",
       "_origin": "ast"
     },
     {
@@ -17911,11 +18199,19 @@
       "_origin": "ast"
     },
     {
+      "id": "docs_05_data_contracts_c_16_normalizer_added_t_115_amendment_2026_09_07",
+      "label": "C-16 — `Normalizer` (added T-115, amendment 2026-09-07)",
+      "file_type": "document",
+      "source_file": "docs/05-DATA-CONTRACTS.md",
+      "source_location": "L377",
+      "_origin": "ast"
+    },
+    {
       "id": "docs_05_data_contracts_contract_change_procedure",
       "label": "Contract change procedure",
       "file_type": "document",
       "source_file": "docs/05-DATA-CONTRACTS.md",
-      "source_location": "L377",
+      "source_location": "L408",
       "_origin": "ast"
     },
     {
@@ -39031,6 +39327,400 @@
       "_origin": "ast"
     },
     {
+      "source": "src_pact_splits_normalize",
+      "target": "dataclasses",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L25",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "typing",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L26",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "numpy",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L28",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "pandas",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L29",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "pact_core_exceptions",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L31",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "pact_featurestore_schema",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L32",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "pact_splits_regimes",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L33",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "pathlib",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L36",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "omegaconf",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L38",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "pact_core_paths",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L40",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L85",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer",
+      "target": "src_pact_splits_normalize_normalizer_to_dict",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L102",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer",
+      "target": "src_pact_splits_normalize_normalizer_from_dict",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L106",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer_from_dict",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L106",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L121",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_splits_normalize_py_dataframe",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L121",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L121",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_splits_normalize_py_dictconfig",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L121",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L121",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "src_pact_splits_normalize_apply_normalizer",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L198",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_apply_normalizer",
+      "target": "src_pact_splits_normalize_py_dataframe",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L198",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_apply_normalizer",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L198",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "src_pact_splits_normalize_write_normalizer",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L215",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_write_normalizer",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L215",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_write_normalizer",
+      "target": "src_pact_core_paths_paths",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L215",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_write_normalizer",
+      "target": "src_pact_splits_normalize_py_path",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L215",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize",
+      "target": "src_pact_splits_normalize_load_normalizer",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L229",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_load_normalizer",
+      "target": "src_pact_core_paths_paths",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L229",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_load_normalizer",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L229",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L187",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_write_normalizer",
+      "target": "src_pact_splits_normalize_normalizer_to_dict",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L225",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_rationale_1",
+      "target": "src_pact_splits_normalize",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_rationale_86",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L86",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_rationale_122",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L122",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_rationale_199",
+      "target": "src_pact_splits_normalize_apply_normalizer",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L199",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_rationale_216",
+      "target": "src_pact_splits_normalize_write_normalizer",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L216",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_rationale_230",
+      "target": "src_pact_splits_normalize_load_normalizer",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L230",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
       "source": "src_pact_splits_regimes",
       "target": "hashlib",
       "relation": "imports",
@@ -39263,7 +39953,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L100",
+      "source_location": "L101",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39274,7 +39964,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L100",
+      "source_location": "L101",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39285,7 +39975,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L100",
+      "source_location": "L101",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39295,7 +39985,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L124",
+      "source_location": "L125",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39305,7 +39995,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L150",
+      "source_location": "L151",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39316,7 +40006,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L150",
+      "source_location": "L151",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39326,7 +40016,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L160",
+      "source_location": "L161",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39337,7 +40027,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L160",
+      "source_location": "L161",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39347,7 +40037,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L177",
+      "source_location": "L178",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39358,7 +40048,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L177",
+      "source_location": "L178",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39368,7 +40058,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L194",
+      "source_location": "L195",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39378,7 +40068,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L204",
+      "source_location": "L205",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39389,7 +40079,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L204",
+      "source_location": "L205",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39399,7 +40089,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L243",
+      "source_location": "L244",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39410,7 +40100,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L243",
+      "source_location": "L244",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39421,7 +40111,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L243",
+      "source_location": "L244",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39431,7 +40121,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L274",
+      "source_location": "L275",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39442,7 +40132,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L274",
+      "source_location": "L275",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39453,7 +40143,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L274",
+      "source_location": "L275",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39464,7 +40154,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L274",
+      "source_location": "L275",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39475,7 +40165,7 @@
       "context": "return_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L274",
+      "source_location": "L275",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39485,7 +40175,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L360",
+      "source_location": "L361",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39496,7 +40186,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L360",
+      "source_location": "L361",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39507,7 +40197,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L360",
+      "source_location": "L361",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39518,7 +40208,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L360",
+      "source_location": "L361",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39529,7 +40219,7 @@
       "context": "generic_arg",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L360",
+      "source_location": "L361",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39539,7 +40229,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L448",
+      "source_location": "L449",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39550,7 +40240,7 @@
       "context": "generic_arg",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L448",
+      "source_location": "L449",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39561,7 +40251,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L448",
+      "source_location": "L449",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39571,7 +40261,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L469",
+      "source_location": "L470",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39582,7 +40272,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L469",
+      "source_location": "L470",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39593,7 +40283,7 @@
       "context": "parameter_type",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L469",
+      "source_location": "L470",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39604,7 +40294,7 @@
       "context": "generic_arg",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L469",
+      "source_location": "L470",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39615,7 +40305,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L225",
+      "source_location": "L226",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39626,7 +40316,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L309",
+      "source_location": "L310",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39637,7 +40327,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L338",
+      "source_location": "L339",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39648,7 +40338,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L381",
+      "source_location": "L382",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39659,7 +40349,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L386",
+      "source_location": "L387",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39670,7 +40360,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L400",
+      "source_location": "L401",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39681,7 +40371,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L411",
+      "source_location": "L412",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39692,7 +40382,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L413",
+      "source_location": "L414",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39703,7 +40393,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L415",
+      "source_location": "L416",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39714,7 +40404,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L417",
+      "source_location": "L418",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39725,7 +40415,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L419",
+      "source_location": "L420",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39736,7 +40426,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L438",
+      "source_location": "L439",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39747,7 +40437,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L442",
+      "source_location": "L443",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39758,7 +40448,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L464",
+      "source_location": "L465",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39769,7 +40459,7 @@
       "context": "call",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L471",
+      "source_location": "L472",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -39804,122 +40494,122 @@
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_101",
+      "source": "src_pact_splits_regimes_rationale_102",
       "target": "src_pact_splits_regimes_drop_excluded",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L101",
+      "source_location": "L102",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_127",
+      "source": "src_pact_splits_regimes_rationale_128",
       "target": "src_pact_splits_regimes_carve_val",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L127",
+      "source_location": "L128",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_151",
+      "source": "src_pact_splits_regimes_rationale_152",
       "target": "src_pact_splits_regimes_r1_random",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L151",
+      "source_location": "L152",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_161",
+      "source": "src_pact_splits_regimes_rationale_162",
       "target": "src_pact_splits_regimes_r2_spatial",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L161",
+      "source_location": "L162",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_178",
+      "source": "src_pact_splits_regimes_rationale_179",
       "target": "src_pact_splits_regimes_r3_temporal",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L178",
+      "source_location": "L179",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_195",
+      "source": "src_pact_splits_regimes_rationale_196",
       "target": "src_pact_splits_regimes_bin_round_robin",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L195",
+      "source_location": "L196",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_207",
+      "source": "src_pact_splits_regimes_rationale_208",
       "target": "src_pact_splits_regimes_r4_spatiotemporal",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L207",
+      "source_location": "L208",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_244",
+      "source": "src_pact_splits_regimes_rationale_245",
       "target": "src_pact_splits_regimes_r5_hardtransfer",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L244",
+      "source_location": "L245",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_285",
+      "source": "src_pact_splits_regimes_rationale_286",
       "target": "src_pact_splits_regimes_build_fold",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L285",
+      "source_location": "L286",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_361",
+      "source": "src_pact_splits_regimes_rationale_362",
       "target": "src_pact_splits_regimes_make_splits",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L361",
+      "source_location": "L362",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_449",
+      "source": "src_pact_splits_regimes_rationale_450",
       "target": "src_pact_splits_regimes_write_folds",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L449",
+      "source_location": "L450",
       "weight": 1.0,
       "_origin": "ast"
     },
     {
-      "source": "src_pact_splits_regimes_rationale_470",
+      "source": "src_pact_splits_regimes_rationale_471",
       "target": "src_pact_splits_regimes_load_folds",
       "relation": "rationale_for",
       "confidence": "EXTRACTED",
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L470",
+      "source_location": "L471",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -65793,6 +66483,617 @@
       "_origin": "ast"
     },
     {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "numpy",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L5",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pandas",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L6",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pytest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L7",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "omegaconf",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L8",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pact_core_exceptions",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L10",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pact_core_paths",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L11",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pact_featurestore_schema",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L12",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pact_splits_normalize",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L13",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "pact_splits_regimes",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L21",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L43",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L65",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_obs",
+      "target": "tests_unit_splits_test_normalize_py_dataframe",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L65",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_features_partition_schema",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L90",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_fit_normalizer_uses_train_parcels_only",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L111",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_fit_normalizer_robust_and_zscore_values",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L130",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L144",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L153",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L160",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L168",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L176",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L185",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L197",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize",
+      "target": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L207",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_obs",
+      "target": "tests_unit_splits_test_normalize_py_dataframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L82",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_uses_train_parcels_only",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L112",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_uses_train_parcels_only",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L113",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_uses_train_parcels_only",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L114",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_robust_and_zscore_values",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L131",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_robust_and_zscore_values",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L132",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_robust_and_zscore_values",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L135",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L145",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L146",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L149",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L154",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L156",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L156",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L162",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L162",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L162",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L169",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L170",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L171",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L177",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L178",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L179",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L186",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L187",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L188",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L198",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L199",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L200",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "tests_unit_splits_test_normalize_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L217",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L218",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "tests_unit_splits_test_normalize_cfg",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L218",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_rationale_1",
+      "target": "tests_unit_splits_test_normalize",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_rationale_68",
+      "target": "tests_unit_splits_test_normalize_obs",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L68",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
       "source": "tests_unit_splits_test_regimes",
       "target": "pandas",
       "relation": "imports",
@@ -66957,7 +68258,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L334",
+      "source_location": "L335",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -66967,7 +68268,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L357",
+      "source_location": "L358",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -66977,7 +68278,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L369",
+      "source_location": "L370",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -66987,7 +68288,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L376",
+      "source_location": "L377",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -66997,7 +68298,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/01-ARCHITECTURE.md",
-      "source_location": "L392",
+      "source_location": "L393",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67127,7 +68428,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L693",
+      "source_location": "L696",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67137,7 +68438,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L726",
+      "source_location": "L755",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67147,7 +68448,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L730",
+      "source_location": "L759",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67157,7 +68458,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L769",
+      "source_location": "L798",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67167,7 +68468,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L784",
+      "source_location": "L813",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67177,7 +68478,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L788",
+      "source_location": "L817",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67187,7 +68488,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L800",
+      "source_location": "L829",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67197,7 +68498,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L850",
+      "source_location": "L879",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67207,7 +68508,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L891",
+      "source_location": "L920",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67217,7 +68518,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L935",
+      "source_location": "L964",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -67227,7 +68528,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L963",
+      "source_location": "L992",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68083,7 +69384,7 @@
     },
     {
       "source": "docs_04_tasks_phase_p4_datasets_and_splits",
-      "target": "docs_04_tasks_t_057_tokenization_l1_m11_deps_t_051_t_052",
+      "target": "docs_04_tasks_t_115_per_fold_feature_normalization_adr_0018_control_6_m12_deps_t_053_t_052",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
@@ -68093,7 +69394,7 @@
     },
     {
       "source": "docs_04_tasks_phase_p4_datasets_and_splits",
-      "target": "docs_04_tasks_t_058_bag_dataset_m11_deps_t_057_t_053",
+      "target": "docs_04_tasks_t_057_tokenization_l1_m11_deps_t_051_t_052_t_115",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
@@ -68103,7 +69404,7 @@
     },
     {
       "source": "docs_04_tasks_phase_p4_datasets_and_splits",
-      "target": "docs_04_tasks_t_059_augmentation_m11_deps_t_058",
+      "target": "docs_04_tasks_t_058_bag_dataset_m11_deps_t_057_t_053",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
@@ -68113,11 +69414,21 @@
     },
     {
       "source": "docs_04_tasks_phase_p4_datasets_and_splits",
+      "target": "docs_04_tasks_t_059_augmentation_m11_deps_t_058",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "docs/04-TASKS.md",
+      "source_location": "L364",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "docs_04_tasks_phase_p4_datasets_and_splits",
       "target": "docs_04_tasks_t_060_collation_m11_deps_t_058",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L363",
+      "source_location": "L368",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68127,7 +69438,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L371",
+      "source_location": "L376",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68137,7 +69448,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L373",
+      "source_location": "L378",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68147,7 +69458,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L378",
+      "source_location": "L383",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68157,7 +69468,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L382",
+      "source_location": "L387",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68167,7 +69478,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L387",
+      "source_location": "L392",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68177,7 +69488,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L391",
+      "source_location": "L396",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68187,7 +69498,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L395",
+      "source_location": "L400",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68197,7 +69508,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L399",
+      "source_location": "L404",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68207,7 +69518,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L403",
+      "source_location": "L408",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68217,7 +69528,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L408",
+      "source_location": "L413",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68227,7 +69538,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L413",
+      "source_location": "L418",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68237,7 +69548,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L422",
+      "source_location": "L427",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68247,7 +69558,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L424",
+      "source_location": "L429",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68257,7 +69568,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L428",
+      "source_location": "L433",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68267,7 +69578,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L433",
+      "source_location": "L438",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68277,7 +69588,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L438",
+      "source_location": "L443",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68287,7 +69598,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L442",
+      "source_location": "L447",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68297,7 +69608,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L450",
+      "source_location": "L455",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68307,7 +69618,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L452",
+      "source_location": "L457",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68317,7 +69628,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L457",
+      "source_location": "L462",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68327,7 +69638,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L462",
+      "source_location": "L467",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68337,7 +69648,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L466",
+      "source_location": "L471",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68347,7 +69658,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L471",
+      "source_location": "L476",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68357,7 +69668,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L476",
+      "source_location": "L481",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68367,7 +69678,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L481",
+      "source_location": "L486",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68377,7 +69688,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L485",
+      "source_location": "L490",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68387,7 +69698,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L490",
+      "source_location": "L495",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68397,7 +69708,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L494",
+      "source_location": "L499",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68407,7 +69718,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L499",
+      "source_location": "L504",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68417,7 +69728,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L504",
+      "source_location": "L509",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68427,7 +69738,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L512",
+      "source_location": "L517",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68437,7 +69748,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L514",
+      "source_location": "L519",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68447,7 +69758,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L518",
+      "source_location": "L523",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68457,7 +69768,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L522",
+      "source_location": "L527",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68467,7 +69778,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L526",
+      "source_location": "L531",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68477,7 +69788,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L530",
+      "source_location": "L535",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68487,7 +69798,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L535",
+      "source_location": "L540",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68497,7 +69808,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L540",
+      "source_location": "L545",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68507,7 +69818,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L548",
+      "source_location": "L553",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68517,7 +69828,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L550",
+      "source_location": "L555",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68527,7 +69838,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L555",
+      "source_location": "L560",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68537,7 +69848,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L559",
+      "source_location": "L564",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68547,7 +69858,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L563",
+      "source_location": "L568",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68557,7 +69868,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L567",
+      "source_location": "L572",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68567,7 +69878,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L571",
+      "source_location": "L576",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68577,7 +69888,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L575",
+      "source_location": "L580",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68587,7 +69898,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L579",
+      "source_location": "L584",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68597,7 +69908,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L583",
+      "source_location": "L588",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68607,7 +69918,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/04-TASKS.md",
-      "source_location": "L591",
+      "source_location": "L596",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -68813,11 +70124,21 @@
     },
     {
       "source": "docs_05_data_contracts_05_data_contracts",
-      "target": "docs_05_data_contracts_contract_change_procedure",
+      "target": "docs_05_data_contracts_c_16_normalizer_added_t_115_amendment_2026_09_07",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/05-DATA-CONTRACTS.md",
       "source_location": "L377",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "docs_05_data_contracts_05_data_contracts",
+      "target": "docs_05_data_contracts_contract_change_procedure",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "docs/05-DATA-CONTRACTS.md",
+      "source_location": "L408",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -70126,6 +71447,46 @@
       "confidence": "INFERRED",
       "source_file": "src/pact/splits/leakage.py",
       "source_location": "L33",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L31",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L31",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer",
+      "target": "src_pact_core_paths_paths",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L40",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_normalizer",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L41",
       "weight": 0.8,
       "_origin": "ast"
     },
@@ -72996,6 +74357,42 @@
       "_origin": "ast"
     },
     {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L146",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L154",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_splits_normalize_fit_normalizer",
+      "target": "src_pact_splits_regimes_frame_hash",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L194",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
       "source": "src_pact_splits_regimes_r2_spatial",
       "target": "src_pact_core_exceptions_pacterror",
       "relation": "calls",
@@ -73003,7 +74400,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L164",
+      "source_location": "L165",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73015,7 +74412,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L181",
+      "source_location": "L182",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73027,7 +74424,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L218",
+      "source_location": "L219",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73039,7 +74436,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L256",
+      "source_location": "L257",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73051,7 +74448,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L289",
+      "source_location": "L290",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73063,7 +74460,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L301",
+      "source_location": "L302",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73075,7 +74472,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L352",
+      "source_location": "L353",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73087,7 +74484,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L394",
+      "source_location": "L395",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -73099,7 +74496,7 @@
       "confidence": "INFERRED",
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L405",
+      "source_location": "L406",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -79524,6 +80921,258 @@
       "_origin": "ast"
     },
     {
+      "source": "tests_unit_splits_test_normalize_fold",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L62",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_uses_train_parcels_only",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L114",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_robust_and_zscore_values",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L135",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L148",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_zero_variance_column_raises",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L149",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L155",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_empty_train_raises",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L156",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L161",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_fit_normalizer_unknown_method_raises",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L162",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "target": "src_pact_splits_normalize_apply_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L171",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_excluded_columns_untouched",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L171",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L179",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_nan_stays_nan",
+      "target": "src_pact_splits_normalize_apply_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L181",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L188",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_centers_and_scales",
+      "target": "src_pact_splits_normalize_apply_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L189",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "target": "src_pact_splits_normalize_apply_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L200",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_apply_normalizer_handles_arrow_dtype",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L200",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "src_pact_core_paths_paths",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L208",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "src_pact_splits_normalize_fit_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L218",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "src_pact_splits_normalize_write_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L220",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_splits_test_normalize_test_normalizer_json_roundtrip",
+      "target": "src_pact_splits_normalize_load_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/splits/test_normalize.py",
+      "source_location": "L222",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
       "source": "tests_unit_splits_test_regimes_test_make_splits_deterministic",
       "target": "src_pact_splits_regimes_make_splits",
       "relation": "calls",
@@ -79740,6 +81389,18 @@
       "_origin": "ast"
     },
     {
+      "source": "src_pact_splits_normalize_load_normalizer",
+      "target": "src_pact_splits_normalize_normalizer_from_dict",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/pact/splits/normalize.py",
+      "source_location": "L234",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
       "source": "src_pact_splits_regimes_load_folds",
       "target": "src_pact_splits_regimes_fold_from_dict",
       "relation": "calls",
@@ -79747,7 +81408,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/pact/splits/regimes.py",
-      "source_location": "L473",
+      "source_location": "L474",
       "weight": 1.0,
       "_origin": "ast"
     },

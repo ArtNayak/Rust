@@ -82,16 +82,17 @@ class Fold:
 # --- helpers -------------------------------------------------------------
 
 
-def _frame_hash(bags: pd.DataFrame) -> str:
-    """12-char content hash of the bag frame, independent of row order.
+def _frame_hash(df: pd.DataFrame, key: str = "bag_id") -> str:
+    """12-char content hash of a frame, independent of row order.
 
-    Sorted by `bag_id` first, so two frames with the same bags in a
-    different order hash identically (matches `core.manifest.hash_dataset`'s
-    order-independence and its 12-char prefix convention).
+    Sorted by `key` first, so two frames with the same rows in a different
+    order hash identically (matches `core.manifest.hash_dataset`'s
+    order-independence and its 12-char prefix convention). `key` defaults to
+    `bag_id`; `normalize.fit_normalizer` passes `obs_id` for the C-05 slice.
     """
     # astype(str) first: `parcel_ids` is a list column (unhashable) and
     # timestamps/None need a stable text form. Column order fixed too.
-    ordered = bags.sort_values("bag_id").reset_index(drop=True)
+    ordered = df.sort_values(key).reset_index(drop=True)
     text = ordered[sorted(ordered.columns)].astype(str)
     row_hashes = pd.util.hash_pandas_object(text, index=False)
     return hashlib.sha256(np.asarray(row_hashes).tobytes()).hexdigest()[:12]

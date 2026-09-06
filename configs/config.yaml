@@ -136,6 +136,12 @@ splits:
   # districts. revisit at the full multi-district CDSE/SNAP rerun.
   r5_train_regions: ["Ambala", "Sirsa"]
   r5_test_regions: []
+  # Per-fold feature-normalization method (T-115, ADR-0018 control 6).
+  # "robust" = median centre / IQR scale (default — SAR speckle and
+  # cloud-adjacent optical give heavy tails that drag mean/std); "zscore" =
+  # mean / std(ddof=0). ADR-0017 obj-1 "standardized values" == this.
+  normalize:
+    method: robust
 
 # M03 GEE fetch (T-112). PROVISIONAL — Gate G3 pilot only, ADR-0003 amendment
 # 2026-09-05. Sunsets at G3 re-evaluation; production acquisition stays CDSE.
