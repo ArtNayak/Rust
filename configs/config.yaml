@@ -110,6 +110,33 @@ references:
   # anchored self-reference data exists yet to validate against.
   self_ref_tau_cutoff_gdd: 150.0
 
+# M12 split-regime shared params (T-053, ADR-0018). Distinct from the `split`
+# config *group* (`cfg.split.regime`, which only selects the default regime).
+# Root block while it is a handful of keys.
+# ponytail: graduate to configs/splits/default.yaml if this grows.
+splits:
+  # Folds per regime (ADR-0018: "5 folds each"). A cap for R1/R2/R4;
+  # R3 (leave-one-season-out) and R5 (fixed region split) produce their
+  # own natural count (n_seasons / n_folds respectively).
+  n_folds: 5
+  # Fraction of each train fold held out for validation, carved as whole
+  # groups (never split a group_id). No ADR pins this; 0.15 is the working
+  # default -- revisit if 06-EXPERIMENT-PROTOCOL.md amends it.
+  val_fraction: 0.15
+  # District-seasons excluded at Gate G3 (phenology fallback rate > 40%,
+  # 03-PHASES.md). Dropped from every fold -- not train, not test, not a
+  # peer. [district, season]. Ambala/2024: 51.9% -> 61.0% post-T-114.
+  # PROGRESS.md "P4 entry -- carried-forward constraints".
+  exclude_district_seasons:
+    - ["Ambala", 2024]
+  # R5 hard-transfer region split (00-PROJECT-BRIEF.md S5: plains -> hills /
+  # brown-rust belt). District-name lists, must be non-empty and disjoint.
+  # No hills data exists yet -- r5_test_regions is a placeholder; make_splits
+  # raises a clear error for R5 until it is populated with real held-out
+  # districts. revisit at the full multi-district CDSE/SNAP rerun.
+  r5_train_regions: ["Ambala", "Sirsa"]
+  r5_test_regions: []
+
 # M03 GEE fetch (T-112). PROVISIONAL — Gate G3 pilot only, ADR-0003 amendment
 # 2026-09-05. Sunsets at G3 re-evaluation; production acquisition stays CDSE.
 # ponytail: graduate to configs/gee/default.yaml only if this outlives the pilot

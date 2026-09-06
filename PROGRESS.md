@@ -3,7 +3,13 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-114 DONE (2026-09-06)** — agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence, operator-authorised before T-053). `sowing_date_plausible` gates both anchor rungs of `anchor_with_fallback` + filters `district_modal_sowing`'s pool (both structurally closed) + defence-in-depth filter in `05_build_featurestore._anchor_stage`; `configs/config.yaml` `phenology.sowing_window` 10-01/01-31; ADR-0025 step-1 amended. Pilot re-anchored + store rebuilt/re-validated: 585 Feb–Apr mis-fits moved off CLEAN, district-modal dates bit-identical, all 4 partitions VALID, retained-3 non-fallback 85.2%. 601 pass. OBS-031 filed (`s_stderr` garbage). Commit `aac3e0c`. **Next: T-053 (split regimes) — P4 entry.** See "T-114" full entry + "P4 entry — carried-forward constraints".
+**Current task:** **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
+
+<details><summary>Prior current-task note (T-114 / Gate G3 close-out)</summary>
+
+**T-114 DONE (2026-09-06)** — agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence, operator-authorised before T-053). `sowing_date_plausible` gates both anchor rungs of `anchor_with_fallback` + filters `district_modal_sowing`'s pool (both structurally closed) + defence-in-depth filter in `05_build_featurestore._anchor_stage`; `configs/config.yaml` `phenology.sowing_window` 10-01/01-31; ADR-0025 step-1 amended. Pilot re-anchored + store rebuilt/re-validated: 585 Feb–Apr mis-fits moved off CLEAN, district-modal dates bit-identical, all 4 partitions VALID, retained-3 non-fallback 85.2%. 601 pass. OBS-031 filed (`s_stderr` garbage). Commit `aac3e0c`.
+
+</details>
 
 <details><summary>Prior current-task note (T-052 / Gate G3)</summary>
 
@@ -762,8 +768,8 @@ bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are u
 ---
 
 ### T-053 — Split regimes (`make_splits`, R1–R5) · M12 · deps T-020, T-045 (both DONE)
-**Status:** IN_PROGRESS
-**Started:** 2026-09-06
+**Status:** DONE
+**Started:** 2026-09-06   **Completed:** 2026-09-06
 
 **READ:** `docs/04-TASKS.md` T-053; `docs/02-MODULES.md` M12; ADR-0018 (five regimes + 7 leakage
 controls); `docs/05-DATA-CONTRACTS.md` C-02 (`Bag`, the input) + C-07 (`Fold`, the output);
@@ -815,6 +821,62 @@ belongs) — `fit_normalizer(obs, fold) -> Normalizer` (per-column mean/std or r
 (T-057). Alternative home: a new M12 function alongside the leakage guards. **Raising for an operator
 decision / `docs/02-MODULES.md` + `docs/04-TASKS.md` amendment before T-057** — G4 cannot be satisfied
 until this exists, but it is out of T-053's declared scope to build.
+
+**Actual (2026-09-06)**
+- What was built: `src/pact/splits/regimes.py` — `Fold` (frozen dataclass, C-07 shape, `to_dict`/`from_dict`),
+  `make_splits(bags, regime, cfg) -> list[Fold]`, five regime builders, `write_folds`/`load_folds`
+  (C-07 JSON at `data/processed/splits/{regime}/fold_{k}.json`). `configs/config.yaml` `splits:` block
+  (`n_folds`, `val_fraction`, `exclude_district_seasons` seeded `["Ambala", 2024]`, `r5_train_regions`,
+  `r5_test_regions`). `tests/unit/splits/test_regimes.py` — 15 tests (**616 total pass**, was 601),
+  ruff/mypy clean, import-rule check passes (regimes.py imports `core` only).
+- Regime construction: R1 `StratifiedGroupKFold` (on `is_positive`, grouped by `group_id`) — leakage
+  demo only; R2 `GroupKFold` by district; R3 `LeaveOneGroupOut` by season; R4 hand-built — districts
+  and seasons each dealt round-robin into `k` bins, fold k tests on (district-bin k × season-bin k),
+  trains on bags in *neither* bin, drops bags straddling one held-out axis; R5 hand-built — fixed
+  `r5_train_regions` → `r5_test_regions` district split.
+- Deviations from plan:
+  1. **`generate.py::generate_bags` not extended.** `test_regimes.py` builds its own multi-district /
+     multi-season / grouped bag frame inline (`_bags()` helper) — matches the `test_fallback.py`
+     precedent and keeps the committed `sample_bags.parquet` stable (it's consumed by
+     `test_fixtures.py` and, later, `test_leakage.py`).
+  2. **R5 returns a single fold**, not `n_folds`. A fixed geographic transfer split has no meaningful
+     K-way partition; the ≥5-seed protocol (Q14) supplies replication. Config comment + docstring say
+     so. (If `06-EXPERIMENT-PROTOCOL.md` later wants bootstrapped R5 folds, add then.)
+  3. Added a **degenerate-fold skip** in `make_splits` — R4 can yield a fold with empty train or test
+     once straddling bags are dropped; those are logged and not emitted (never a fold nothing can
+     train or score on).
+  4. `make_splits` sorts `bags` by `bag_id` before dispatch — folds depend on bag *content*, never on
+     parquet row order (a determinism test shuffles the input rows and asserts identical folds).
+- Decisions taken:
+  - `Fold.created_at` (wall-clock ISO) is the **one** non-deterministic field — provenance, like
+    `git_commit` in `provenance_record`. Determinism is tested on every other field plus
+    `data_hash`/`config_hash`.
+  - `data_hash` = 12-char content hash of the bag frame (`_frame_hash`; `astype(str)` first because
+    `parcel_ids` is an unhashable list column). `make_splits` takes a frame, not a path, so it hashes
+    content directly rather than via `core.manifest.hash_dataset` (paths). 12 chars matches that
+    convention.
+  - Val carve = whole `group_id`s (never split a group), `val_fraction` 0.15, RNG `default_rng(seed + fold_index)`.
+  - **"No parcel in more than one fold"** (ADR-0018 control 1 / G4): the *within-fold* form
+    (train/val/test parcel-disjoint) is asserted in `_build_fold` here. The *across-test-folds* form
+    (test sets pairwise parcel-disjoint) is `assert_no_parcel_overlap` — **T-055**; the grouped
+    sklearn splitters give disjoint test sets by construction, R4 test bins are disjoint, R5 is one
+    fold. Recorded so T-055 knows what's already guaranteed vs. what it must check.
+- DoD: [x] deterministic under fixed seed (`test_make_splits_deterministic`, all 5 regimes, row-order
+  shuffled); [x] R4 test folds share no district **and** no season with train
+  (`test_r4_...`, falsifiability-verified — breaking `_r4`'s season term fails it); [x] R5 train/test
+  regions fully disjoint (`test_r5_...`); [x] fold definitions written to disk and hashed
+  (`write_folds`/`load_folds`, `config_hash` + `data_hash` per fold, round-trip test incl. orphan
+  cleanup).
+- Risks carried (as planned): no real `bags.parquet` (only 1-bag pilot; OBS-004) → code + synthetic-
+  fixture tested only; real fold *population* + populated R4/R5 wait for the full multi-district
+  CDSE/SNAP rerun. G4 will pass on code-correctness + fixtures for R4/R5 (operator-accepted).
+- New ADRs proposed: none for T-053. **Separate proposal raised:** the G4-criterion-8
+  fold-normalization gap (above) needs a `docs/02-MODULES.md` + `docs/04-TASKS.md` amendment before
+  T-057 — operator decision on the home (M11 `datasets` vs new M12 function).
+- Follow-ups filed: none new.
+- Verification: WORKFLOW universal + leakage checklists. Leakage checklist — `make_splits` computes
+  **no** statistic from any data (assignment only); the ADR-0018 within-fold invariants are asserted
+  at construction and fail on a deliberately-broken `_r4` fixture.
 
 ## Task status
 
@@ -904,7 +966,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 | Task | Status | Notes |
 |---|---|---|
-| T-053 Split regimes | IN_PROGRESS | Plan + G4-crit-8 normalization-gap finding above the P4 table / in the T-053 entry. |
+| T-053 Split regimes | DONE | `splits/regimes.py`: `Fold`, `make_splits`, R1–R5, `write_folds`/`load_folds` (C-07). Ambala/2024 exclusion built in. 616 pass. Code + synthetic-fixture tested (no real bags.parquet). G4-crit-8 normalization gap confirmed real → amendment proposed for pre-T-057 decision. |
 | T-054 Blocking and grouping | TODO | |
 | T-055 Leakage guards | TODO | Must fail on violating fixtures |
 | T-056 Leakage test suite | TODO | |
