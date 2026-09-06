@@ -759,6 +759,63 @@ bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are u
   project config). Falsifiability: with `sowing_date_plausible` neutered to `return True`, all 3 new
   tests fail and the 11 pre-existing `test_fallback.py` tests pass.
 
+---
+
+### T-053 — Split regimes (`make_splits`, R1–R5) · M12 · deps T-020, T-045 (both DONE)
+**Status:** IN_PROGRESS
+**Started:** 2026-09-06
+
+**READ:** `docs/04-TASKS.md` T-053; `docs/02-MODULES.md` M12; ADR-0018 (five regimes + 7 leakage
+controls); `docs/05-DATA-CONTRACTS.md` C-02 (`Bag`, the input) + C-07 (`Fold`, the output);
+`docs/01-ARCHITECTURE.md` §4 (`splits/regimes.py` is declared) + §6 (import direction: nothing
+fold-agnostic may import `splits`).
+
+**Scope boundary.** T-053 = `make_splits` + the five regime builders + `Fold` type + C-07 disk
+write/read + hashing. **Not** in T-053: `spatial_blocks` / `group_overlapping_windows` (T-054 —
+`make_splits` here just *respects* the `group_id` column `build_bags` already writes, it does not
+recompute it), the `assert_*` guards (T-055), `tests/test_leakage.py` (T-056).
+
+**Plan**
+- Files created:
+  - `src/pact/splits/regimes.py` — `Fold` (frozen dataclass mirroring C-07), `make_splits(bags, regime, cfg) -> list[Fold]`, `r1_random`, `r2_spatial`, `r3_temporal`, `r4_spatiotemporal`, `r5_hardtransfer`, `write_folds(folds, paths)` / `load_folds(regime, paths)` (C-07 JSON at `data/processed/splits/{regime}/fold_{k}.json`).
+  - `tests/unit/splits/__init__.py`, `tests/unit/splits/test_regimes.py`.
+- Files modified:
+  - `src/pact/splits/__init__.py` — export `Fold`, `make_splits`, `SplitRegime` re-export.
+  - `configs/config.yaml` — new `splits:` block: `n_folds` (5, ADR-0018), `val_fraction` (carve val out of each train fold — C-07 needs `val_bag_ids`; ADR-0018 says "5 folds each" but is silent on val — default 0.15 of train bags, seeded), `r5_train_regions` / `r5_test_regions` (district→region-class lists; plains = P/H, test = foothills + MP/eUP per `00-PROJECT-BRIEF.md` §5), and **`exclude_district_seasons`** (list of `[district, season]` — seeded with `["Ambala", 2024]` per the G3 carried-forward constraint).
+  - `tests/fixtures/generate.py` — extend `generate_bags` to emit a multi-district / multi-season / grouped bag set big enough to exercise R1–R5 (currently 3 bags, 1 district).
+- Public API / signatures:
+  - `@dataclass(frozen=True) class Fold:` fields = C-07's keys (`regime, fold_id, seed, train_bag_ids, val_bag_ids, test_bag_ids, train_districts, test_districts, train_seasons, test_seasons, train_parcel_ids, group_assignment, created_at, config_hash, data_hash`).
+  - `make_splits(bags: pd.DataFrame, regime: SplitRegime, cfg: DictConfig) -> list[Fold]` — drops `cfg.splits.exclude_district_seasons` rows first (logged, R7 — never silent), dispatches to the regime builder, carves val from train, stamps `config_hash` (`core.config.config_hash`) + `data_hash` (`core.manifest.hash_dataset` over the bags parquet).
+  - Determinism: every regime builder takes the fold RNG from `np.random.default_rng(cfg.seed)` (`cfg.seed` = 42, ADR-0018) — no bare `random`, no unseeded shuffle.
+- Regime construction (ADR-0018 table):
+  - **R1** stratified `KFold` over bags on `is_positive` — leakage-demo only.
+  - **R2** `GroupKFold` by `district`.
+  - **R3** leave-one-season-out.
+  - **R4** unseen `district` × unseen `season` — for each fold pick a disjoint (district-set, season-set) for test; assert `train_districts ∩ test_districts == ∅` **and** `train_seasons ∩ test_seasons == ∅` inside the builder (C-07 invariant).
+  - **R5** train = `r5_train_regions` districts, test = `r5_test_regions` districts; single fold (or repeated with seed variation) — assert region-disjoint.
+  - All: `group_id` never split — bags are grouped by `group_id` before any assignment (`GroupKFold` / manual grouping); `train_parcel_ids` = union of `parcel_ids` over train bags (C-07, for the downstream train mask); no parcel in >1 of train/val/test.
+- Contracts touched: **writes C-07** (`Fold` JSON — validate the on-disk shape against the C-07 doc in a test); **reads C-02** (`bags.parquet`).
+- Tests to add: deterministic (two `make_splits` calls → identical fold JSON incl. hashes); R4 builder → no shared district and no shared season train/test (per fold); R5 → train/test district sets disjoint; no `group_id` split across train/val/test (constructed grouped-bag fixture); no parcel in two of train/val/test; excluded district-season absent from every fold; C-07 JSON round-trips (`write_folds` → `load_folds` → equal); `make_splits` on an empty/1-bag frame raises or returns `[]` explicitly (not a silent partial split).
+- Risks / what could break:
+  - **No real `bags.parquet` exists** (`data/processed/groundtruth/bags.parquet` absent; only `pilot_ph_bags.parquet` with **1 bag** from T-107's T-020 re-run; OBS-004 — `build_bags` has no full-corpus script wiring). So T-053 is **code + synthetic-fixture tested only**; real fold *population* is deferred to when a real bags artifact exists (needs OBS-004 wiring + real feature store) — same posture as G2/G3, operator-acknowledged in the P4 briefing. Recorded, not hidden.
+  - R4/R5 are **near-degenerate on the current pilot** (effectively Ambala/2023 + Sirsa/2023 + Sirsa/2024 after the Ambala/2024 exclusion; no hills data at all). The *code* is regime-correct and fixture-tested; populated R4/R5 folds wait for the full multi-district CDSE/SNAP rerun. G4 will pass on code-correctness + synthetic fixtures for R4/R5 (operator-accepted).
+  - `val_fraction` is a T-053 judgement call — ADR-0018 says "5 folds each" and G7/C-07 need a val set but no ADR fixes how it's carved. Default 0.15, seeded, group-respecting. Logged here; revisit if a protocol amendment pins it.
+- Defaults assumed: `splits.n_folds = 5` (ADR-0018), `splits.val_fraction = 0.15` (no ADR — logged), `splits.seed` inherits `cfg.seed = 42` (ADR-0018).
+
+**G4 criterion 8 — fold-restricted normalization statistics: CONFIRMED REAL GAP.**
+Grepped all of `src/pact/`, `docs/02-MODULES.md`, `docs/04-TASKS.md`: **no module or task computes
+per-fold feature-normalization statistics.** ADR-0018 leakage control #6 ("Feature normalization
+statistics computed on the train fold only") and G4 criterion 8 ("mask, phenology, references, **and
+normalization** all refit per fold") both require it; nothing builds it. The only "normalization" in
+the codebase is SAR incidence-angle normalization (T-029) and label severity normalization (T-013) —
+neither related. **Proposed amendment (not a quiet new file):** add a `normalize` function pair to
+**M11 `datasets`** (it is already fold-aware, takes `fold_id`, and is where model-input scaling
+belongs) — `fit_normalizer(obs, fold) -> Normalizer` (per-column mean/std or robust equivalent from
+**train-fold parcels only**) and `apply_normalizer(tokens, norm)`, consumed in `tokenize_parcel`
+(T-057). Alternative home: a new M12 function alongside the leakage guards. **Raising for an operator
+decision / `docs/02-MODULES.md` + `docs/04-TASKS.md` amendment before T-057** — G4 cannot be satisfied
+until this exists, but it is out of T-053's declared scope to build.
+
 ## Task status
 
 Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
@@ -847,7 +904,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 | Task | Status | Notes |
 |---|---|---|
-| T-053 Split regimes | TODO | |
+| T-053 Split regimes | IN_PROGRESS | Plan + G4-crit-8 normalization-gap finding above the P4 table / in the T-053 entry. |
 | T-054 Blocking and grouping | TODO | |
 | T-055 Leakage guards | TODO | Must fail on violating fixtures |
 | T-056 Leakage test suite | TODO | |
