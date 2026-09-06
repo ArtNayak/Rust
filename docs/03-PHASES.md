@@ -169,6 +169,7 @@ Critical gates are those whose failure changes the project's claim rather than j
 - [ ] Results committed and **tagged `benchmark-locked`**; this tag is the reference point for every later comparison
 - [ ] Metric registry frozen; `docs/06-EXPERIMENT-PROTOCOL.md` pre-registration checklist complete and committed
 - [ ] Minimum detectable effect recorded for the actual test-fold sizes
+- [ ] **(Amendment 2026-09-07)** The production feature store used to lock B1–B6 numbers is built from real CDSE + SNAP-preprocessed Sentinel-1/2 (not the GEE pilot store); OBS-029 (descending-orbit terrain flattening) is resolved, or the study is explicitly restricted to ascending passes with that restriction recorded. *Rationale: the G4-evidence rerun was permitted to use the GEE pilot store (P4 carried-forward constraint #2, amended) because leakage-audit criteria do not depend on the SAR source; this criterion moves the CDSE/SNAP requirement here so no baseline is locked on provisional features.*
 
 **Fallback if G5 fails.** If B6 cannot be faithfully re-implemented from the published description, document precisely what is unspecified, implement the most favourable reasonable interpretation, and state the limitation prominently. Do not substitute a weaker architecture and call it the benchmark.
 
