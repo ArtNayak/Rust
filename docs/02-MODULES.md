@@ -664,8 +664,11 @@ class BagDataset(Dataset):
     def __getitem__(self, i) -> BagSample: ...   # instances + bag label + metadata
 
 # tokenize.py
-def tokenize_parcel(obs: pd.DataFrame, cfg) -> TokenSequence: ...
-    # one token per (modality, acquisition); carries tau, modality, quality flag, availability
+def tokenize_parcel(obs: pd.DataFrame, cfg, normalizer: Normalizer) -> TokenSequence: ...
+    # one token per (modality, acquisition); carries tau, modality, quality flag, availability.
+    # amendment 2026-09-07 (T-115): applies the fold's Normalizer (M12) to the feature columns
+    # before packing tensors — tau is NOT normalized. `normalizer` is the fold's C-16 artifact,
+    # threaded from BagDataset(fold_id=...).
 def pad_and_mask(seqs: list[TokenSequence], max_len: int = 128) -> tuple[Tensor, Tensor]: ...
     # NO INTERPOLATION. Absent acquisitions are absent tokens with mask=False.
 
@@ -682,17 +685,17 @@ def modality_dropout(seq: TokenSequence, p: float = 0.15, rng) -> TokenSequence:
 def collate_bags(samples: list[BagSample]) -> BagBatch: ...   # ragged bags → padded + mask
 ```
 
-**Key decisions.** ADR-0008 (no gap-filling), ADR-0009 (bag structure), ADR-0016 (token-level fusion).
+**Key decisions.** ADR-0008 (no gap-filling), ADR-0009 (bag structure), ADR-0016 (token-level fusion). Feature normalization is **not** computed here — `tokenize_parcel` *applies* the fold's `Normalizer` (M12, C-16), which `BagDataset` loads for its `fold_id` (amendment 2026-09-07, T-115).
 
 **Failure modes.** Bags are variable-sized → padding plus mask, and every downstream reduction must respect the mask (a mean over padded entries is a silent bug). Very large bags → cap instances per bag with a documented sampling rule applied identically at train and eval. Augmentation applied at eval time → forbidden; assert `split == "train"`.
 
-**Required tests.** No interpolation occurs anywhere in tokenization (assert token count equals real acquisition count); padding mask correct for ragged bags; masked reductions equal unmasked reductions on unpadded input; augmentation is a no-op when `split != "train"`; augmentations are seed-reproducible.
+**Required tests.** No interpolation occurs anywhere in tokenization (assert token count equals real acquisition count); padding mask correct for ragged bags; masked reductions equal unmasked reductions on unpadded input; augmentation is a no-op when `split != "train"`; augmentations are seed-reproducible; the applied `Normalizer` touches only `NORMALIZED_FEATURES` and leaves τ and every excluded column unchanged.
 
 ---
 
 ## M12 — `splits`
 
-**Responsibility.** Generate the five split regimes; enforce leakage controls. Defines the fold structure everything else obeys.
+**Responsibility.** Generate the five split regimes; enforce leakage controls; compute the per-fold feature-normalization statistics (ADR-0018 control 6). Defines the fold structure everything else obeys. Every fitted statistic here uses **train-fold parcels only**, taken with an explicit train mask — same category as `references.build_neighbourhoods` and `parcels.fit_wheat_classifier`, not fold-consuming logic like `datasets`.
 
 **Public API**
 
@@ -713,13 +716,39 @@ def assert_no_group_split(folds: list[Fold]) -> None: ...
 def assert_neighbourhoods_within_fold(neigh: dict, fold: Fold) -> None: ...
 def assert_pseudolabels_in_domain(pl: pd.DataFrame, fold: Fold) -> None: ...
 def leakage_audit(fold: Fold, artifacts: dict) -> AuditReport: ...   # run at every gate
+
+# normalize.py  (amendment 2026-09-07, T-115 — ADR-0018 control 6)
+NORMALIZED_FEATURES: dict[str, tuple[str, ...]]   # modality -> columns, frozen, derived from
+                                                 # featurestore/schema.py minus the exclusions below
+NORMALIZE_EXCLUDED: frozenset[str]               # asserted disjoint from NORMALIZED_FEATURES at import
+
+@dataclass(frozen=True)
+class Normalizer:                # C-16; persisted per (regime, fold)
+    regime: str
+    fold_id: int
+    method: str                 # "robust" (median / IQR, default) | "zscore" (mean / std)
+    center: dict[str, float]    # per column
+    scale:  dict[str, float]    # per column; every value strictly > 0
+    n_train_rows: int
+    data_hash: str
+
+def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg) -> Normalizer: ...
+    # obs restricted to fold.train_parcel_ids BEFORE any statistic; per column over non-NaN values.
+    # cfg.splits.normalize.method selects robust|zscore. Raises MissingDataError on empty train;
+    # raises PactError (not LeakageError) on a zero-scale degenerate column — see failure modes.
+def apply_normalizer(obs: pd.DataFrame, norm: Normalizer) -> pd.DataFrame: ...
+    # (obs[col] - center[col]) / scale[col] for covered columns; all others pass through untouched;
+    # NaN in -> NaN out (R7, never imputed).
 ```
 
-**Key decisions.** ADR-0018 (split regimes and leakage controls).
+**Column scope (frozen 2026-09-07, operator-approved).** `NORMALIZED_FEATURES` covers the 43 continuous-magnitude feature columns: SAR `gamma0_vv_db`, `gamma0_vh_db`, `vh_vv_ratio`, `rvi`, `dpsvi`, `gamma0_vv_std_db`, `gamma0_vh_std_db`, `gamma0_vv_p90_p10_db`, `local_incidence_angle_deg`; all 10 optical bands + all 10 indices + `ndvi_std`, `ndre_std`, `ndvi_p90_p10`, `cloud_proximity_px`; all 9 met features. **Excluded, by category:** `tau_gdd` and every positional/time column (τ drives Fourier PE and the GDD-equivalent attention windows — L2 — and must stay in physical GDD units); `pass_direction_code`, `relative_orbit` (nominal codes, not magnitudes — treated as categoricals in tokenization, an M11 concern); `layover_shadow_frac`, `valid_pixel_frac` (already [0,1]-bounded by definition); `peer_resid_*`, `self_resid_*` (already per-fold and already relative — ADR-0013; the residual's zero point is load-bearing and re-centering would move it. If mixed magnitudes later hurt the embedding the upgrade path is scale-only, no centering — not full standardization).
+
+**Key decisions.** ADR-0018 (split regimes; leakage controls; control 6 = train-fold-only normalization stats). ADR-0017 (the reconstruction target in structured MAE pretraining is "per-feature standardized values" — the same `Normalizer`; clarified in that ADR 2026-09-07). ADR-0013 (why residuals are excluded from re-normalization).
 
 **Failure modes.** The five documented leaks, all guarded: parcel appearing in two folds; overlapping windows from one parcel-season split across folds; peer neighbourhoods crossing fold boundaries; wheat mask or phenology fit once on all data; pseudo-labels drawn from held-out districts or seasons.
+**Zero-scale degenerate column (`normalize.py`).** A normalized column whose train-fold slice has zero spread — IQR 0 under `robust`, std 0 under `zscore` — would divide by zero. `fit_normalizer` **raises `PactError`** (`reason_code="degenerate_normalizer_column"`, names the column and fold) rather than substituting 1.0 or dropping the column silently: a constant feature in one fold's training data is a real data problem the operator must see. This is a named case with its own failing-fixture test (a fold where a covered column is constant across every train parcel), not just a dataclass invariant.
 
-**Required tests.** Each `assert_*` fails on a deliberately constructed violating fixture; folds are deterministic under a fixed seed; R4 test folds contain no district and no season present in the corresponding train fold; R5 train and test regions are disjoint.
+**Required tests.** Each `assert_*` fails on a deliberately constructed violating fixture; folds are deterministic under a fixed seed; R4 test folds contain no district and no season present in the corresponding train fold; R5 train and test regions are disjoint. `fit_normalizer` computes its statistics from train-fold parcels only (leakage test — stats change iff a train parcel changes, never when a test parcel does); `NORMALIZED_FEATURES` and `NORMALIZE_EXCLUDED` partition exactly the schema feature columns with no overlap and nothing normalized that ADR-0013 already made relative; `apply_normalizer` leaves excluded columns byte-identical and NaN unimputed; **zero-variance train column → `fit_normalizer` raises `PactError` (dedicated fixture — a fold with a constant covered column — proving the raise fires).**
 
 ---
 

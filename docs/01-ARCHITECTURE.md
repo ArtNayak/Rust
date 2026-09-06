@@ -228,7 +228,8 @@ pact/
 │   │   ├── __init__.py
 │   │   ├── regimes.py
 │   │   ├── blocks.py
-│   │   └── leakage.py
+│   │   ├── leakage.py
+│   │   └── normalize.py        # amendment 2026-09-07 (T-115): per-fold feature-normalization stats (ADR-0018 control 6)
 │   ├── models/                    # M13
 │   │   ├── __init__.py
 │   │   ├── pact/

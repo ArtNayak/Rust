@@ -346,10 +346,15 @@ All `assert_*` functions and `leakage_audit`.
 `tests/test_leakage.py` covering all five documented leaks: parcel in two folds; group split; neighbourhood crossing folds; mask/phenology fit once on all data; pseudo-labels from held-out domains.
 **DoD:** All five covered, each with a violating fixture that the test catches. Runs in CI.
 
-### T-057 · Tokenization (L1) · M11 · deps: T-051, T-052
-`tokenize_parcel`, `pad_and_mask`. One token per (modality, acquisition), carrying τ, modality, quality flag, availability.
-**DoD:** **Test asserts token count equals real acquisition count — no interpolation, no fabricated observations anywhere in the path.** Padding mask correct for ragged sequences.
-**ADR:** 0008
+### T-115 · Per-fold feature normalization (ADR-0018 control 6) · M12 · deps: T-053
+Out-of-sequence ID — filed 2026-09-07. Closes the G4-criterion-8 gap confirmed during T-053 planning: no module computed the per-fold feature-normalization statistics ADR-0018 control 6 and G4 criterion 8 both require. `src/pact/splits/normalize.py` — `NORMALIZED_FEATURES` / `NORMALIZE_EXCLUDED` (frozen, derived from `featurestore/schema.py` minus the operator-approved exclusions — see `02-MODULES.md` M12 "Column scope"), `Normalizer` (C-16), `fit_normalizer(obs, fold, cfg)` (median/IQR robust default, `zscore` config-selectable; train-fold parcels only, taken before any statistic), `apply_normalizer(obs, norm)` (excluded columns pass through untouched; NaN never imputed). `configs/config.yaml` gains `splits.normalize.method`. `scripts/06_build_splits.py` writes `normalizer.json` per fold alongside the fold definitions.
+**DoD:** `fit_normalizer` statistics provably depend only on train-fold parcels (leakage test: stats move iff a train parcel changes, never a test parcel). `NORMALIZED_FEATURES` ∪ `NORMALIZE_EXCLUDED` partitions the schema feature columns exactly, no overlap; no `peer_resid_*` / `self_resid_*` / `tau_gdd` normalized. `apply_normalizer` leaves excluded columns byte-identical, NaN in → NaN out. **Zero-variance train column → `fit_normalizer` raises `PactError` (`reason_code="degenerate_normalizer_column"`), proven by a dedicated fixture (a fold with a constant covered column) — the raise must be shown to fire, not assumed.** `normalizer.json` validates against C-16. Full suite green; ruff/mypy/import-rules clean.
+**ADR:** 0018 (control 6), 0017 (standardized reconstruction target), 0013 (residuals excluded)
+
+### T-057 · Tokenization (L1) · M11 · deps: T-051, T-052, T-115
+`tokenize_parcel`, `pad_and_mask`. One token per (modality, acquisition), carrying τ, modality, quality flag, availability. Consumes an already-`apply_normalizer`-ed observation frame (T-115) — `tokenize_parcel` takes the fold's `Normalizer` and applies it before packing tensors, so the feature channels the encoder sees are on the per-fold scale.
+**DoD:** **Test asserts token count equals real acquisition count — no interpolation, no fabricated observations anywhere in the path.** Padding mask correct for ragged sequences. Token features are normalized with the fold's `Normalizer` and no other; τ is **not** normalized (stays in GDD units for the continuous positional encoding).
+**ADR:** 0008, 0018
 
 ### T-058 · Bag dataset · M11 · deps: T-057, T-053
 `BagDataset` returning instances, bag label, and metadata. Instance cap per bag with a documented sampling rule applied identically at train and eval.

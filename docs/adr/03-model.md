@@ -147,7 +147,7 @@ Pre-LN rather than post-LN because it is more stable at the small batch sizes ra
 | Spectral-group masking | 20% of optical tokens | Prevents over-reliance on any single band group |
 
 Three objectives:
-1. Masked feature reconstruction, L2 on per-feature standardized values.
+1. Masked feature reconstruction, L2 on per-feature standardized values. *(Clarification 2026-09-07: "standardized" means transformed by the fold's `Normalizer` — M12 `splits/normalize.py`, contract C-16, train-fold statistics only. Default method is robust median/IQR, not mean/std; `zscore` is config-selectable. Residual columns and τ are not among the normalized features — see `02-MODULES.md` M12 "Column scope".)*
 2. **Cross-modal translation** — predict optical features from SAR alone at co-observed τ, and vice versa. This *directly trains the alignment fusion depends on*, rather than leaving the model to discover it from a scarce labelled set.
 3. A light contrastive term between the absolute and peer-residual views of the same parcel.
 

@@ -374,6 +374,37 @@ The wheat-mask classifier's **input** (training labels) — distinct from C-06 `
 
 ---
 
+## C-16 — `Normalizer` (added T-115, amendment 2026-09-07)
+
+Module M12 (`splits/normalize.py`). Format: JSON. Path: `data/processed/splits/{regime}/fold_{k}/normalizer.json`.
+
+Per-fold feature-normalization statistics — ADR-0018 control 6 ("feature normalization statistics computed on the train fold only"). Fitted from **train-fold parcels only** by `fit_normalizer`; applied by `apply_normalizer` and by `tokenize_parcel` (M11).
+
+```json
+{
+  "regime": "r4_spatiotemporal",
+  "fold_id": 0,
+  "method": "robust",
+  "center": {"gamma0_vv_db": -12.4, "ndvi": 0.51, "...": 0.0},
+  "scale":  {"gamma0_vv_db": 3.1,   "ndvi": 0.22, "...": 1.0},
+  "n_train_rows": 184213,
+  "data_hash": "..."
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `regime`, `fold_id` | str / int | Which fold these statistics belong to |
+| `method` | enum | `robust` (median centre, IQR scale — default) \| `zscore` (mean centre, std scale). From `cfg.splits.normalize.method` |
+| `center` | dict[str, float] | Per-column location. Keys are exactly `NORMALIZED_FEATURES` (the 43 continuous-magnitude columns — see `02-MODULES.md` M12 "Column scope") |
+| `scale` | dict[str, float] | Per-column spread. **Every value strictly > 0** — a zero-spread train column raises `PactError` at fit time, it is never stored |
+| `n_train_rows` | int | Non-NaN train-fold observation count the statistics were computed over |
+| `data_hash` | str | 12-char content hash of the train-fold observation slice, for provenance / staleness detection (matches the `Fold.data_hash` convention) |
+
+**Invariants.** `set(center) == set(scale) == NORMALIZED_FEATURES`. No key appears in `NORMALIZE_EXCLUDED`; in particular no `peer_resid_*`, `self_resid_*`, `tau_gdd`, `pass_direction_code`, `relative_orbit`, `layover_shadow_frac`, or `valid_pixel_frac`. `min(scale.values()) > 0`. `method` ∈ {`robust`, `zscore`}. One file per (regime, fold); regenerated whenever the fold definition or `cfg.splits.normalize` changes (stale iff `data_hash` mismatches).
+
+---
+
 ## Contract change procedure
 
 1. Update the contract in this file.
