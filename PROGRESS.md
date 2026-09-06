@@ -3,7 +3,7 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-115 DONE (2026-09-07)** — per-fold feature normalization (M12), closes G4-criterion-8. `src/pact/splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition of the C-05 feature columns — 42 in, τ/nominal codes/[0,1]-bounded/ADR-0013 residuals out), `Normalizer` (C-16) + `write_normalizer`/`load_normalizer`, `fit_normalizer(obs, fold, cfg)` (restricts to `fold.train_parcel_ids` **before** any statistic; robust median/IQR default, `zscore` selectable; raises `zero_variance_column` / `no_train_data_for_column` / `empty_train_obs` / `unknown_normalize_method`), `apply_normalizer` (`(x−center)/scale` on covered columns, everything else byte-identical, NaN→NaN). `configs/config.yaml` `splits.normalize.method: robust`. 11 tests — leakage test (stats move iff a *train* parcel changes) + zero-variance fixture; falsifiability shown by neutering the train filter (2 fail). **659 pass** (+11); ruff/mypy/import-rules clean. **OBS-032:** `scripts/06_build_splits.py` still absent — no real `make_splits → write_folds → fit_normalizer → write_normalizer` wiring; deferred to the P4 real-data rerun. Docs amendment (`02-MODULES.md` M12+M11, `04-TASKS.md`, `05-DATA-CONTRACTS.md` C-16, `01-ARCHITECTURE.md`, `adr/03-model.md`) landed earlier in `ec3f669`/`ecedae2`. **Next: T-057 (Tokenization L1, M11) — now unblocked.** Then T-058 → {T-059, T-060} → Gate G4. Prior: **T-056 DONE (2026-09-07)** — cross-cutting leakage suite (M12), `tests/test_leakage.py`, one violating-fixture test per documented leak + a "guard that never fails" tripwire; 648 pass. Prior: **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
+**Current task:** **T-057 DONE (2026-09-07)** — tokenization, lever L1 (M11). `src/pact/datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel(obs, cfg, normalizer)` (one token per real (modality, acquisition) — no gap-fill/compositing per ADR-0008; `apply_normalizer` scales the 42 magnitude cols, τ stays raw GDD for the positional encoding; per-modality feature sub-vector zero-padded to `d_max=28`; raises on null `tau_gdd` / multi-parcel / unknown modality), `pad_and_mask(seqs, max_len=128)` → `[L,128,28]` features + `[L,128]` bool token-mask, raises `sequence_exceeds_max_len` (truncation is T-058/T-059's call — **OBS-033**). 17 tests; DoD (token-count == acquisition-count, ragged padding mask, features normalized & τ not) covered; falsifiability shown by neutering `apply_normalizer`. **676 pass** (+17); ruff/mypy/import-rules clean. `import torch` at module top — CI already installs `--extra ml` (`core.seeds` precedent). **Next: T-058 (Bag dataset, M11) — deps T-057 ✓, T-053 ✓.** Prior: **T-115 DONE (2026-09-07)** — per-fold feature normalization (M12), closes G4-criterion-8. `src/pact/splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition of the C-05 feature columns — 42 in, τ/nominal codes/[0,1]-bounded/ADR-0013 residuals out), `Normalizer` (C-16) + `write_normalizer`/`load_normalizer`, `fit_normalizer(obs, fold, cfg)` (restricts to `fold.train_parcel_ids` **before** any statistic; robust median/IQR default, `zscore` selectable; raises `zero_variance_column` / `no_train_data_for_column` / `empty_train_obs` / `unknown_normalize_method`), `apply_normalizer` (`(x−center)/scale` on covered columns, everything else byte-identical, NaN→NaN). `configs/config.yaml` `splits.normalize.method: robust`. 11 tests — leakage test (stats move iff a *train* parcel changes) + zero-variance fixture; falsifiability shown by neutering the train filter (2 fail). **659 pass** (+11); ruff/mypy/import-rules clean. **OBS-032:** `scripts/06_build_splits.py` still absent — no real `make_splits → write_folds → fit_normalizer → write_normalizer` wiring; deferred to the P4 real-data rerun. Docs amendment (`02-MODULES.md` M12+M11, `04-TASKS.md`, `05-DATA-CONTRACTS.md` C-16, `01-ARCHITECTURE.md`, `adr/03-model.md`) landed earlier in `ec3f669`/`ecedae2`. **Next: T-057 (Tokenization L1, M11) — now unblocked.** Then T-058 → {T-059, T-060} → Gate G4. Prior: **T-056 DONE (2026-09-07)** — cross-cutting leakage suite (M12), `tests/test_leakage.py`, one violating-fixture test per documented leak + a "guard that never fails" tripwire; 648 pass. Prior: **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
 
 <details><summary>Prior current-task note (T-114 / Gate G3 close-out)</summary>
 
@@ -767,6 +767,116 @@ bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are u
 
 ---
 
+### T-057 — Tokenization (`datasets/tokenize.py`) · M11 · deps T-051 / T-052 / T-115 (all DONE)
+**Status:** DONE
+**Started:** 2026-09-07   **Completed:** 2026-09-07
+
+**READ:** `docs/04-TASKS.md` T-057 (DoD: token count == real acquisition count, no interpolation /
+fabricated observations anywhere in the path; padding mask correct for ragged sequences; features
+normalized with the fold's `Normalizer` and no other; τ NOT normalized). `docs/02-MODULES.md` M11
+(`tokenize.py` API — `tokenize_parcel(obs, cfg, normalizer)`, `pad_and_mask(seqs, max_len=128)`;
+"Feature normalization is not computed here — `tokenize_parcel` *applies* the fold `Normalizer`").
+`docs/05-DATA-CONTRACTS.md` C-09 `TokenSequence` (in-memory: `features [n,d_max]` zero-padded across
+modalities, `modality`/`tau`/`quality`/`available` `[n]`, `parcel_id`; invariants: `n_tokens ==
+real acquisition count`, `available` False only for padding, `tau` strictly increasing within a
+modality), C-05 (`obs_id = {parcel}_{modality}_{acq_time}` — one row already == one token; `tau_gdd`
+null before anchoring; NaN permitted in residuals/`dpsvi`/zero-denominator indices with a flag).
+ADR-0008 (no gap-filling: one token per (modality, acquisition), absent = absent token, positional
+encoding is continuous in τ — so τ stays raw), ADR-0016 (token-level early fusion — all modalities
+in one sequence, per-modality feature sub-vector), ADR-0015 (`max_len` 128 per parcel-season).
+`featurestore/schema.py` (`SAR_FEATURES` 14 / `OPT_FEATURES` 28 / `MET_FEATURES` 9), `core/types`
+(`Modality`, `QualityFlag`), `core/seeds` (torch-in-`src/pact` precedent; `ml` extra, CI installs it),
+`splits/normalize.apply_normalizer` (T-115).
+
+**Scope boundary.** T-057 = `src/pact/datasets/tokenize.py` — `TokenSequence` (C-09) + `tokenize_parcel`
++ `pad_and_mask` + tests. **Not** in T-057: `BagDataset` (T-058, threads the `Normalizer` in and
+handles the instance cap), augment (T-059), `collate_bags` / `BagBatch` C-10 (T-060), the model-side
+positional encoding / attention bias (M13). Per-feature NaN handling beyond "pass through, never
+fill" is a later masking concern.
+
+**Plan**
+- Files created:
+  - `src/pact/datasets/tokenize.py`:
+    - `@dataclass TokenSequence` (C-09 shape; torch tensors; `__len__` → n_tokens).
+    - `tokenize_parcel(obs, cfg, normalizer) -> TokenSequence` — validates `obs` (required columns;
+      exactly one `parcel_id`; known `modality` values; **no null `tau_gdd`** → `MissingDataError`
+      `unanchored_observation`); `apply_normalizer(obs, normalizer)`; sort `(modality, tau_gdd)` so
+      τ is monotone within a modality; build `[n, d_max=28]` feature matrix, each token holding only
+      its modality's `*_FEATURES` values (rest zero); `modality` int64 codes (`Modality` order sar=0/
+      opt=1/met=2), `tau` float32 (raw GDD), `quality` int64, `available` all-True. NaN feature values
+      pass straight through (R7 — never zero-filled). `cfg` unused today (reserved, kept per spec).
+    - `pad_and_mask(seqs, max_len=128) -> (features [L, max_len, 28], token_mask [L, max_len] bool)`
+      — zero-pad short sequences, mask True for real tokens; **raise** `PactError`
+      `sequence_exceeds_max_len` if any seq > `max_len` (dropping real acquisitions to fit is
+      temporal-subsampling, T-059's job, not a silent packer behaviour); raise `empty_batch` on `[]`.
+  - `tests/unit/datasets/test_tokenize.py` (new dir — mirrors `src/pact/datasets/`).
+- Files modified: none. (`datasets/__init__.py` stays empty — consumers import from `.tokenize`.)
+- Public API added: `pact.datasets.tokenize.{TokenSequence, tokenize_parcel, pad_and_mask}`.
+- Contracts touched: **C-09 `TokenSequence`** (in-memory, not persisted — this task defines the
+  dataclass). Reads C-05 columns; reads C-16 `Normalizer` (via `apply_normalizer`).
+- Tests to add:
+  - `test_token_count_equals_acquisition_count` — **DoD.** `len(seq) == len(obs)` for a mixed-modality
+    parcel; no row invented, none dropped.
+  - `test_no_interpolation_gap_in_tau` — a parcel with a large τ gap between two acquisitions →
+    still exactly 2 tokens for that modality, gap preserved, nothing filled.
+  - `test_tau_monotonic_within_modality` — `tau` strictly increasing within each modality block.
+  - `test_features_are_normalized_and_tau_is_not` — a covered feature column in the token matrix
+    equals `apply_normalizer`'s output (≠ raw); `tau` equals raw `tau_gdd` (Normalizer never touched
+    it). Falsifiability: without the `apply_normalizer` call the feature assertion fails.
+  - `test_per_modality_feature_slots` — a SAR token has zeros in slots `[14:28]`; a MET token zeros
+    in `[9:28]`; an OPT token fully populated.
+  - `test_modality_and_quality_codes` — `modality` tensor matches `Modality` index; `quality`
+    matches `quality_flag`.
+  - `test_null_tau_raises` — one null `tau_gdd` → `MissingDataError` `unanchored_observation`.
+  - `test_multi_parcel_obs_raises` / `test_missing_column_raises` / `test_unknown_modality_raises`.
+  - `test_empty_obs_raises` — `MissingDataError` `no_observations`.
+  - `test_pad_and_mask_ragged` — 3 sequences of lengths 5/12/1 → `features [3, 128, 28]`,
+    `token_mask` row sums `[5, 12, 1]`, padded region exactly zero.
+  - `test_pad_and_mask_exceeds_max_len_raises` — a 200-token seq with `max_len=128` → `PactError`
+    `sequence_exceeds_max_len`.
+  - `test_pad_and_mask_nan_feature_preserved` — a NaN in a real token survives into `features`,
+    never becomes 0.
+- Risks / what could break: `import torch` at module top — first `src/pact` module after
+  `core.seeds` to do so; torch ships `py.typed`, CI installs `--extra ml`, so no mypy override /
+  CI change needed (confirmed). ArrowDtype `obs` (as `reader.read_parcel_obs` returns) →
+  `.to_numpy(dtype=np.float32)` per modality block; covered by an ArrowDtype fixture test.
+- Decisions / defaults: **`pad_and_mask` raises on over-length rather than truncating** — no ADR/DoD
+  specifies a truncation policy, and met is daily-per-token (C-05) so a real parcel-season sequence
+  can exceed 128; inventing "keep latest N" here would be an unsigned-off modelling choice. Fail
+  loud, let T-058/T-059 own subsampling. Logged as **OBS-033**. `d_max = 28` (max of the three
+  schema feature-list lengths). `TokenSequence` lives in `tokenize.py` (augment/collate import it —
+  same pattern as `Fold` in `regimes.py`). No `08-OPEN-QUESTIONS.md` item; nothing BLOCKING.
+
+**Actual (2026-09-07)**
+- What was built: `src/pact/datasets/tokenize.py` — `@dataclass TokenSequence` (C-09, torch tensors,
+  `__len__`), `tokenize_parcel(obs, cfg, normalizer)`, `pad_and_mask(seqs, max_len=128)`.
+  `tokenize_parcel`: validates required columns / single parcel / known modality / no null `tau_gdd`;
+  `apply_normalizer` (τ untouched); stable-sorts `(modality, tau_gdd)`; packs a `[n, 28]` float32
+  matrix where each token holds only its modality's `*_FEATURES` values (rest zero); `modality`
+  int64 (`Modality` order), `tau` float32 raw GDD, `quality` int64, `available` all-True; NaN feature
+  values pass straight through. `pad_and_mask`: `[L, 128, 28]` + `[L, 128]` bool mask, raises
+  `empty_batch` / `sequence_exceeds_max_len`. `tests/unit/datasets/test_tokenize.py` — 17 tests.
+- Deviations from plan: none. (The plan was written just before the code this session; they match.)
+- Decisions taken: `pad_and_mask` **raises** on over-length rather than truncating — no ADR/DoD
+  fixes a truncation policy and met is daily-per-token, so a real parcel-season can exceed 128;
+  inventing "keep latest N" here would be an unsigned-off modelling choice. → **OBS-033**. `cfg`
+  kept in the signature per the M11 spec but unused today (`del cfg`, documented). `import torch`
+  at module top — second `src/pact` module after `core.seeds`; torch ships `py.typed`, CI installs
+  `--extra ml`, mypy clean with no new override.
+- Defaults assumed: `d_max = 28`; `TokenSequence` home is `tokenize.py`. Nothing BLOCKING.
+- New ADRs proposed: none.
+- Follow-ups filed: **OBS-033** (met-token density vs `max_len` 128 — truncation policy is a
+  T-058/T-059 modelling decision).
+- Verification: universal checklist + P4 leakage checklist (`tokenize_parcel` computes **no**
+  statistic — it applies a pre-fit train-only `Normalizer`; zero leakage surface). **Full suite
+  676 pass** (was 659; +17). `ruff check` / `ruff format --check` clean (152 files); `mypy src/`
+  clean (76 files); import-rule tests pass (`datasets` is fold-aware — free to import `splits` /
+  `featurestore`). **Falsifiability demonstrated:** replacing `apply_normalizer(obs, normalizer)`
+  with `obs.copy()` → `test_features_are_normalized_and_tau_is_not` fails (1 failed, 16 passed);
+  restored. DoD items: token-count-==-acquisition-count (`test_token_count_equals_acquisition_count`
+  + `test_no_interpolation_across_tau_gap`), ragged padding mask (`test_pad_and_mask_ragged`),
+  features normalized & τ not (`test_features_are_normalized_and_tau_is_not`) — all covered.
+
 ### T-115 — Per-fold feature normalization (`splits/normalize.py`) · M12 · deps T-053 + T-052 (both DONE)
 **Status:** DONE
 **Started:** 2026-09-07   **Completed:** 2026-09-07
@@ -1351,8 +1461,8 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-055 Leakage guards | DONE | `splits/leakage.py`: `AuditReport` + 4 `assert_*` guards + `leakage_audit`. Every guard has a violating fixture it catches (`pytest.raises(LeakageError)`); falsifiability demonstrated. 642 pass. See Task log. |
 | T-056 Leakage test suite | DONE | `tests/test_leakage.py` — always-on cross-cutting suite, one violating-fixture test per documented leak, all caught; Gate-G4 tripwire test. 648 pass; falsifiability shown. Completed 2026-09-07 — see Task log. |
 | T-115 Per-fold feature normalization | DONE | **Out-of-sequence, filed 2026-09-07** — closes G4-crit-8. `splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition), `Normalizer` (C-16) + JSON I/O, `fit_normalizer` (train-parcel filter first, robust median/IQR default), `apply_normalizer`. 11 tests; leakage + zero-variance fixtures; falsifiability shown. 659 pass. `06_build_splits.py` wiring deferred → OBS-032. Completed 2026-09-07 — see Task log. |
-| T-057 Tokenization | TODO | Lever L1 — no interpolation. Now unblocked (T-115 done); consumes the fold `Normalizer` via `BagDataset`. |
-| T-058 Bag dataset | TODO | |
+| T-057 Tokenization | DONE | `datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel` (one token per row, `apply_normalizer` first, τ raw, no gap-fill), `pad_and_mask` (`[L,128,28]` + bool mask, raises on over-length). 17 tests; DoD token-count + ragged-mask + normalized-features covered; falsifiability shown. 676 pass. OBS-033 (met density vs max_len). Completed 2026-09-07 — see Task log. |
+| T-058 Bag dataset | TODO | Threads the fold `Normalizer` into `tokenize_parcel`; instance cap. |
 | T-059 Augmentation | TODO | |
 | T-060 Collation | TODO | |
 
@@ -4217,6 +4327,7 @@ Same simpler Haryana methodology. Real result: **199/200 labelled (69 wheat, 130
 
 **Gadag/2023's background pipeline was found stopped with no completion record on resume (2026-08-31)** — the harness reported the earlier run (started before a session compaction) as stopped with no transcript marker, cause unknown (UI stop, timeout, or the prior process exiting). Diagnosis before resuming, per operator's standing instruction: 3 of 4 scenes' interim GeoTIFFs were valid (>98% finite pixels, matching every prior scene this session), but the 4th (`...T43PET_20240430...`) had the right dimensions/band count yet **100% NaN in every sampled band** — a real, silent corruption: the writer had been killed mid-write, after `rasterio` allocated the file but before any real data was written, and nothing detected it. This exposed OBS-027 (below) — fixed at the root (atomic write across all three GeoTIFF writers) before resuming, not just deleted-and-retried. Corrupt interim file and 3 stray raw leftovers (2 matching, 1 unrelated stale `.zip` from a different tile) deleted; resumed cleanly.
 
+| OBS-033 | T-057 (2026-09-07) | `pad_and_mask` raises `sequence_exceeds_max_len` when a `TokenSequence` has more than `max_len` (128, ADR-0015) tokens — it never truncates. But met features are district-scale **daily** (C-05), so one parcel-season's combined SAR+optical+met token stream can plausibly exceed 128 over the ADR-0007 analysis window (~120 met days alone). No ADR or DoD specifies a truncation/windowing policy, so `tokenize_parcel` + `pad_and_mask` deliberately don't invent one. | Medium (a real end-to-end `BagDataset` over the true feature store will hit the raise for dense-met parcels until a policy exists; synthetic-fixture tests don't) | Open — T-058 (`BagDataset`) or T-059 (`temporal_subsample`) must decide: per-modality `max_len`, a met-stream windowing/downsample before tokenization, or a global keep-latest-N with a recorded rationale. Whichever task first runs tokenization against real C-05 rows owns the decision; not resolvable now (nothing real to size it against). |
 | OBS-032 | T-115 (2026-09-07) | `scripts/06_build_splits.py` is declared in `01-ARCHITECTURE.md` §4 but does not exist. Nothing wires the M12 pipeline end to end for a real run: `make_splits` → `write_folds` → (per fold) `fit_normalizer` → `write_normalizer`, then `build_neighbourhoods` etc. T-053–T-056 + T-115 are all code-plus-synthetic-fixture-tested; none produced a real `data/processed/splits/` tree because there is no real `bags.parquet` (OBS-004) or feature store yet. `fit_normalizer`/`apply_normalizer` are unit-proven but have never run against a real C-05 frame. | Medium (blocks Gate G4's "leakage audit report produced for one full fold of each regime" and "normalization refit per fold demonstrated end-to-end" — both need a real run) | Open — the P4 real-data rerun (real CDSE/SNAP + per-fold mask refit, already on the roadmap per "P4 entry — carried-forward constraints" #2) must build `06_build_splits.py` and run it. Whichever task owns that rerun wires all of M12 then; not a standalone task now (nothing to run it on). |
 | OBS-031 | T-114 investigation (2026-09-06) | `CurveFit.s_stderr` (from `scipy.optimize.curve_fit`'s covariance matrix, index `[2,2]`) is carried straight into C-05/C-06 as `sowing_uncertainty_days` by `estimate_sowing_date`. On the T-113 pilot's real S2 fits it is finite but frequently absurd — median ≈3.8 d, but 75th pct ≈15 d, 90th pct ≈513 d, 95th pct ≈1e5, 99th pct ≈3e8, max ≈6e9 — from near-singular Jacobians where the green-up parameter `s` is poorly constrained. `estimate_sowing_date` guards only against **non-finite** `s_stderr` (`reason_code="uncertainty_not_estimable"`), so a value of 5e9 passes. The per-fit uncertainty that ADR-0007 says is "returned and carried forward" is therefore meaningless for a large minority of parcels. | Medium (no wrong sowing *dates* from this alone — T-114's agronomic-window gate catches the subset whose `s` is so unconstrained the date is also implausible; but any downstream use of `sowing_uncertainty_days` as a weight or a `tau` error bar is corrupted) | Open — real fix: a finite sanity bound on `s_stderr` (reject / cap, with a recorded reason) or a more robust uncertainty (profile-likelihood or a small bootstrap over the series). Separate task, before the P4 CDSE/SNAP rerun's uncertainties are consumed by any model input or stratification. Not in T-114's scope (T-114 is the date gate only). |
 | OBS-030 | T-051 (2026-09-05) | `groundtruth/bags.py`'s `build_bags` computes `prevalence_stratum` with its own private `_prevalence_strata` helper (a median split on (district,season) rust-positive rate) instead of calling the real owner, `references.peer.prevalence_stratum` (M10, T-051) — `bags.py`'s own docstring already called this "superseded once T-051 lands," but T-051 landing doesn't actually let `bags.py` call it: M02 (`groundtruth`, Phase P1, fold-agnostic) importing M10 (`references`, Phase P3, fold-aware) would go **upward** against `01-ARCHITECTURE.md` §6's "import direction is strictly downward through the module map" (the automated `test_import_rules.py` doesn't happen to catch this specific pair, but the written rule is unambiguous). Deeper reason it can't be a simple call-site swap even ignoring the import direction: `build_bags` runs in Phase P1, before parcels/phenology/folds exist — M10's own dependencies aren't built yet at that point in the pipeline. The two implementations currently compute the identical algorithm on equivalent data (`bags.py` on C-01's `rust_type`, `peer.py` on C-02's `is_positive` — the same thing for a one-record-one-bag build), so no numbers are wrong today, only duplicated logic. | Low (no wrong numbers currently; a real design constraint, not an oversight) | Open — real fix is a **future bag-rebuild pass**, after real parcels/phenology/folds exist (post-Gate-G2/G3, same "this table is expected to be rebuilt then" the module docstring already says for `tau_start`/`tau_end`), calling the real `references.peer.prevalence_stratum` at that point instead of `_prevalence_strata`. No task currently owns that rebuild pass; whichever task first re-runs `build_bags` against real P3+ artifacts should wire it then, not before. |
