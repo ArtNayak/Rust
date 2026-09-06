@@ -658,9 +658,26 @@ def self_residual(obs: pd.DataFrame, fit: TrajectoryFit) -> pd.DataFrame: ...
 
 ```python
 # bagset.py
+@dataclass
+class BagSample:
+    instances: list[TokenSequence]   # one per (capped) parcel in the bag
+    label: int                       # severity 0–4 (C-02 label_severity)
+    bag_id: str
+    parcel_ids: list[str]            # aligned to `instances`, post instance-cap
+    meta: dict                       # C-02 strata (district, season, prevalence_stratum,
+                                     # has_fallback_anchor, negative_pool, is_positive) —
+                                     # carried for T-094 stratified reporting, never a model input
+
 class BagDataset(Dataset):
-    def __init__(self, bags: pd.DataFrame, obs: pd.DataFrame, fold_id: int,
-                 split: str, cfg): ...
+    def __init__(self, bags: pd.DataFrame, obs: pd.DataFrame, fold: Fold,
+                 split: str, normalizer: Normalizer, cfg): ...
+        # amendment 2026-09-07 (T-058): `fold` is the C-07 Fold object and `normalizer`
+        # its C-16 artifact, both injected (matching fit_normalizer(obs, fold, cfg)).
+        # No 06_build_splits.py wiring exists yet (OBS-032), so BagDataset does not
+        # load them from disk — the caller passes make_splits()/fit_normalizer() outputs.
+        # `split` selects fold.{train,val,test}_bag_ids. Instance cap (Q11: 64,
+        # cfg.datasets.max_instances_per_bag) sampled by a seed rule keyed on
+        # (bag_id, cfg.seed) only — identical at train and eval by construction.
     def __getitem__(self, i) -> BagSample: ...   # instances + bag label + metadata
 
 # tokenize.py
@@ -668,7 +685,7 @@ def tokenize_parcel(obs: pd.DataFrame, cfg, normalizer: Normalizer) -> TokenSequ
     # one token per (modality, acquisition); carries tau, modality, quality flag, availability.
     # amendment 2026-09-07 (T-115): applies the fold's Normalizer (M12) to the feature columns
     # before packing tensors — tau is NOT normalized. `normalizer` is the fold's C-16 artifact,
-    # threaded from BagDataset(fold_id=...).
+    # threaded from BagDataset.
 def pad_and_mask(seqs: list[TokenSequence], max_len: int = 128) -> tuple[Tensor, Tensor]: ...
     # NO INTERPOLATION. Absent acquisitions are absent tokens with mask=False.
 
@@ -685,11 +702,11 @@ def modality_dropout(seq: TokenSequence, p: float = 0.15, rng) -> TokenSequence:
 def collate_bags(samples: list[BagSample]) -> BagBatch: ...   # ragged bags → padded + mask
 ```
 
-**Key decisions.** ADR-0008 (no gap-filling), ADR-0009 (bag structure), ADR-0016 (token-level fusion). Feature normalization is **not** computed here — `tokenize_parcel` *applies* the fold's `Normalizer` (M12, C-16), which `BagDataset` loads for its `fold_id` (amendment 2026-09-07, T-115).
+**Key decisions.** ADR-0008 (no gap-filling), ADR-0009 (bag structure), ADR-0016 (token-level fusion). Feature normalization is **not** computed here — `tokenize_parcel` *applies* the fold's `Normalizer` (M12, C-16), which is injected into `BagDataset` alongside its `fold` (amendment 2026-09-07, T-115 / T-058).
 
 **Failure modes.** Bags are variable-sized → padding plus mask, and every downstream reduction must respect the mask (a mean over padded entries is a silent bug). Very large bags → cap instances per bag with a documented sampling rule applied identically at train and eval. Augmentation applied at eval time → forbidden; assert `split == "train"`.
 
-**Required tests.** No interpolation occurs anywhere in tokenization (assert token count equals real acquisition count); padding mask correct for ragged bags; masked reductions equal unmasked reductions on unpadded input; augmentation is a no-op when `split != "train"`; augmentations are seed-reproducible; the applied `Normalizer` touches only `NORMALIZED_FEATURES` and leaves τ and every excluded column unchanged.
+**Required tests.** No interpolation occurs anywhere in tokenization (assert token count equals real acquisition count); padding mask correct for ragged bags; the instance cap yields the identical parcel subset (same ids, same order) for a bag whether the dataset is built `split="train"` or `split="test"`; masked reductions equal unmasked reductions on unpadded input; augmentation is a no-op when `split != "train"`; augmentations are seed-reproducible; the applied `Normalizer` touches only `NORMALIZED_FEATURES` and leaves τ and every excluded column unchanged.
 
 ---
 

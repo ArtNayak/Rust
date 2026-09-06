@@ -1,0 +1,191 @@
+"""Bag assembly for multiple-instance learning — M11, T-058, ADR-0009.
+
+A **bag** is one survey unit × one reporting window; it carries the label.
+An **instance** is one parcel's full multi-modal observation sequence
+*within that window* (ADR-0009). `BagDataset` turns the C-02 `Bag` frame
+plus the C-05 observation frame into `BagSample`s — a list of
+`TokenSequence` instances, the bag's severity label, and the strata that
+`T-094` reports on.
+
+Fold-aware: `split` picks `fold.{train,val,test}_bag_ids`. Very large bags
+are capped to `cfg.datasets.max_instances_per_bag` (Q11: 64) by a seed rule
+keyed on `(bag_id, cfg.seed)` only — **not** on the split — so the identical
+parcels are kept whether the dataset is built for training or evaluation
+(ADR-0009: "a documented sampling rule applied identically at train and
+eval").
+
+No statistic is fitted here. `tokenize_parcel` *applies* the fold's
+`Normalizer` (M12, C-16), which is injected — there is no `06_build_splits.py`
+disk-load path yet (OBS-032).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+from torch.utils.data import Dataset
+
+from pact.core.exceptions import MissingDataError, PactError
+from pact.datasets.tokenize import TokenSequence, tokenize_parcel
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from omegaconf import DictConfig
+
+    from pact.splits.normalize import Normalizer
+    from pact.splits.regimes import Fold
+
+_STAGE = "datasets"
+_SPLITS = {"train": "train_bag_ids", "val": "val_bag_ids", "test": "test_bag_ids"}
+_META_COLS = (
+    "district",
+    "season",
+    "prevalence_stratum",
+    "has_fallback_anchor",
+    "negative_pool",
+    "is_positive",
+)
+
+
+@dataclass
+class BagSample:
+    """One bag — the `BagDataset.__getitem__` return. Not persisted.
+
+    `instances[k]` is the `TokenSequence` for `parcel_ids[k]` (post
+    instance-cap). `meta` carries C-02 strata for stratified reporting
+    (T-094); it is never a model input.
+    """
+
+    instances: list[TokenSequence]
+    label: int
+    bag_id: str
+    parcel_ids: list[str]
+    meta: dict[str, object]
+
+    def __len__(self) -> int:
+        return len(self.instances)
+
+
+def _cap_seed(bag_id: str, seed: int) -> int:
+    """Deterministic RNG seed for one bag's instance subsampling.
+
+    Keyed on `(bag_id, seed)` only — never the split — so a capped bag keeps
+    the same parcels at train and at eval. `hash()` is salted per process,
+    so use a stable digest.
+    """
+    digest = hashlib.sha256(f"{bag_id}:{seed}".encode()).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
+class BagDataset(Dataset[BagSample]):
+    """C-02 bags → `BagSample`s for one fold and split (ADR-0009).
+
+    Args:
+        bags: C-02 `Bag` frame — `bag_id`, `parcel_ids`, `label_severity`,
+            `tau_start`, `tau_end`, plus the strata in `_META_COLS`.
+        obs: C-05 `ParcelObservation` rows covering (at least) this split's
+            parcels. Grouped by `parcel_id` once at construction.
+        fold: The C-07 `Fold` (a `make_splits` output).
+        split: `"train"`, `"val"` or `"test"` — selects the fold's bag ids.
+        normalizer: The fold's C-16 `Normalizer` (a `fit_normalizer`
+            output). Passed straight to `tokenize_parcel`.
+        cfg: Composed config. Reads `cfg.seed` and
+            `cfg.datasets.max_instances_per_bag`.
+
+    Raises:
+        PactError: unknown `split` (`reason_code="unknown_split"`), or a
+            fold bag id missing from `bags` (`reason_code="unknown_bag_id"`).
+    """
+
+    def __init__(
+        self,
+        bags: pd.DataFrame,
+        obs: pd.DataFrame,
+        fold: Fold,
+        split: str,
+        normalizer: Normalizer,
+        cfg: DictConfig,
+    ) -> None:
+        if split not in _SPLITS:
+            raise PactError(
+                f"BagDataset: split={split!r} not in {sorted(_SPLITS)}.",
+                stage=_STAGE,
+                reason_code="unknown_split",
+            )
+        self._split = split
+        self._fold = fold
+        self._normalizer = normalizer
+        self._cfg = cfg
+        self._cap = int(cfg.datasets.max_instances_per_bag)
+        self._seed = int(cfg.seed)
+
+        bag_ids = list(getattr(fold, _SPLITS[split]))
+        indexed = bags.set_index("bag_id")
+        unknown = [b for b in bag_ids if b not in indexed.index]
+        if unknown:
+            raise PactError(
+                f"BagDataset: {len(unknown)} {split} bag id(s) absent from the bag frame "
+                f"(e.g. {unknown[:3]}).",
+                stage=_STAGE,
+                reason_code="unknown_bag_id",
+            )
+        self._bag_ids = bag_ids
+        self._bags = indexed.loc[bag_ids]
+        self._obs_by_parcel = {str(pid): g for pid, g in obs.groupby("parcel_id")}
+
+    def __len__(self) -> int:
+        return len(self._bag_ids)
+
+    def _instances_for(
+        self, parcel_ids: list[str], tau_start: float, tau_end: float
+    ) -> list[TokenSequence]:
+        seqs: list[TokenSequence] = []
+        for pid in parcel_ids:
+            p_obs = self._obs_by_parcel.get(pid)
+            if p_obs is None or p_obs.empty:
+                raise MissingDataError(
+                    f"BagDataset: no observations for parcel {pid}.",
+                    stage=_STAGE,
+                    reason_code="no_observations",
+                )
+            if p_obs["tau_gdd"].isna().any():
+                raise MissingDataError(
+                    f"BagDataset: parcel {pid} has unanchored row(s) (null tau_gdd) — "
+                    "cannot window it onto the thermal axis.",
+                    stage=_STAGE,
+                    reason_code="unanchored_observation",
+                )
+            window = p_obs[p_obs["tau_gdd"].between(tau_start, tau_end)]
+            if window.empty:
+                raise MissingDataError(
+                    f"BagDataset: parcel {pid} has no observations in the bag window "
+                    f"[{tau_start}, {tau_end}] GDD.",
+                    stage=_STAGE,
+                    reason_code="no_observations_in_window",
+                )
+            seqs.append(tokenize_parcel(window, self._cfg, self._normalizer))
+        return seqs
+
+    def _cap_parcels(self, bag_id: str, parcel_ids: list[str]) -> list[str]:
+        if len(parcel_ids) <= self._cap:
+            return parcel_ids
+        rng = np.random.default_rng(_cap_seed(bag_id, self._seed))
+        picked = rng.choice(sorted(parcel_ids), size=self._cap, replace=False)
+        return sorted(picked.tolist())
+
+    def __getitem__(self, i: int) -> BagSample:
+        bag_id = self._bag_ids[i]
+        row = self._bags.loc[bag_id]
+        parcel_ids = self._cap_parcels(bag_id, [str(p) for p in row["parcel_ids"]])
+        instances = self._instances_for(parcel_ids, float(row["tau_start"]), float(row["tau_end"]))
+        meta = {c: row[c] for c in _META_COLS if c in self._bags.columns}
+        return BagSample(
+            instances=instances,
+            label=int(row["label_severity"]),
+            bag_id=bag_id,
+            parcel_ids=parcel_ids,
+            meta=meta,
+        )

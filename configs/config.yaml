@@ -143,6 +143,15 @@ splits:
   normalize:
     method: robust
 
+# M11 dataset assembly (T-058, ADR-0009). Root block while it is one key.
+# ponytail: graduate to configs/datasets/default.yaml if this grows.
+datasets:
+  # Instance cap per bag (Q11 default: 64). A bag with more parcels than this
+  # is subsampled to `max_instances_per_bag` by a seed rule keyed on
+  # (bag_id, cfg.seed) only — never on the split — so the same parcels are
+  # kept at train and at eval. Record the cap and the fraction of bags hit.
+  max_instances_per_bag: 64
+
 # M03 GEE fetch (T-112). PROVISIONAL — Gate G3 pilot only, ADR-0003 amendment
 # 2026-09-05. Sunsets at G3 re-evaluation; production acquisition stays CDSE.
 # ponytail: graduate to configs/gee/default.yaml only if this outlives the pilot

@@ -3,7 +3,7 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-057 DONE (2026-09-07)** — tokenization, lever L1 (M11). `src/pact/datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel(obs, cfg, normalizer)` (one token per real (modality, acquisition) — no gap-fill/compositing per ADR-0008; `apply_normalizer` scales the 42 magnitude cols, τ stays raw GDD for the positional encoding; per-modality feature sub-vector zero-padded to `d_max=28`; raises on null `tau_gdd` / multi-parcel / unknown modality), `pad_and_mask(seqs, max_len=128)` → `[L,128,28]` features + `[L,128]` bool token-mask, raises `sequence_exceeds_max_len` (truncation is T-058/T-059's call — **OBS-033**). 17 tests; DoD (token-count == acquisition-count, ragged padding mask, features normalized & τ not) covered; falsifiability shown by neutering `apply_normalizer`. **676 pass** (+17); ruff/mypy/import-rules clean. `import torch` at module top — CI already installs `--extra ml` (`core.seeds` precedent). **Next: T-058 (Bag dataset, M11) — deps T-057 ✓, T-053 ✓.** Prior: **T-115 DONE (2026-09-07)** — per-fold feature normalization (M12), closes G4-criterion-8. `src/pact/splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition of the C-05 feature columns — 42 in, τ/nominal codes/[0,1]-bounded/ADR-0013 residuals out), `Normalizer` (C-16) + `write_normalizer`/`load_normalizer`, `fit_normalizer(obs, fold, cfg)` (restricts to `fold.train_parcel_ids` **before** any statistic; robust median/IQR default, `zscore` selectable; raises `zero_variance_column` / `no_train_data_for_column` / `empty_train_obs` / `unknown_normalize_method`), `apply_normalizer` (`(x−center)/scale` on covered columns, everything else byte-identical, NaN→NaN). `configs/config.yaml` `splits.normalize.method: robust`. 11 tests — leakage test (stats move iff a *train* parcel changes) + zero-variance fixture; falsifiability shown by neutering the train filter (2 fail). **659 pass** (+11); ruff/mypy/import-rules clean. **OBS-032:** `scripts/06_build_splits.py` still absent — no real `make_splits → write_folds → fit_normalizer → write_normalizer` wiring; deferred to the P4 real-data rerun. Docs amendment (`02-MODULES.md` M12+M11, `04-TASKS.md`, `05-DATA-CONTRACTS.md` C-16, `01-ARCHITECTURE.md`, `adr/03-model.md`) landed earlier in `ec3f669`/`ecedae2`. **Next: T-057 (Tokenization L1, M11) — now unblocked.** Then T-058 → {T-059, T-060} → Gate G4. Prior: **T-056 DONE (2026-09-07)** — cross-cutting leakage suite (M12), `tests/test_leakage.py`, one violating-fixture test per documented leak + a "guard that never fails" tripwire; 648 pass. Prior: **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
+**Current task:** **T-058 DONE (2026-09-07)** — bag dataset (M11, ADR-0009). `src/pact/datasets/bagset.py`: `BagSample` (instances `list[TokenSequence]` + severity `label` + `bag_id` + post-cap `parcel_ids` + `meta` strata dict for T-094), `BagDataset(bags, obs, fold, split, normalizer, cfg)` — `split` selects `fold.{train,val,test}_bag_ids`; per bag, instance = each parcel's obs window-filtered to `[tau_start, tau_end]` then `tokenize_parcel`'d; **raises** (never silently drops) on unanchored `tau_gdd` / no obs / no in-window obs. Instance cap (Q11: 64, `cfg.datasets.max_instances_per_bag`) subsamples via `np.random.default_rng(sha256(bag_id:seed))` — keyed on `(bag_id, cfg.seed)` only, **never the split**, so train and eval keep the identical parcels (DoD test asserts same ids + same order across `split="train"`/`"test"`; falsifiability: keying on split makes it fail). `fold`+`normalizer` injected (no `06_build_splits.py` disk path — OBS-032). Doc amendment: `02-MODULES.md` M11 (`BagDataset` sig → `fold`/`normalizer` objects, `BagSample` added, required-test line), `04-TASKS.md` T-058 DoD, `configs/config.yaml` new `datasets.max_instances_per_bag: 64`. 13 tests. **689 pass** (+13); ruff/format/mypy/import-rules clean. **Next: T-059 (Augmentation, M11) — deps T-058 ✓** (or T-060 Collation, also unblocked; both feed Gate G4). Prior: **T-057 DONE (2026-09-07)** — tokenization, lever L1 (M11). `src/pact/datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel(obs, cfg, normalizer)` (one token per real (modality, acquisition) — no gap-fill/compositing per ADR-0008; `apply_normalizer` scales the 42 magnitude cols, τ stays raw GDD for the positional encoding; per-modality feature sub-vector zero-padded to `d_max=28`; raises on null `tau_gdd` / multi-parcel / unknown modality), `pad_and_mask(seqs, max_len=128)` → `[L,128,28]` features + `[L,128]` bool token-mask, raises `sequence_exceeds_max_len` (truncation is T-058/T-059's call — **OBS-033**). 17 tests; DoD (token-count == acquisition-count, ragged padding mask, features normalized & τ not) covered; falsifiability shown by neutering `apply_normalizer`. **676 pass** (+17); ruff/mypy/import-rules clean. `import torch` at module top — CI already installs `--extra ml` (`core.seeds` precedent). **Next: T-058 (Bag dataset, M11) — deps T-057 ✓, T-053 ✓.** Prior: **T-115 DONE (2026-09-07)** — per-fold feature normalization (M12), closes G4-criterion-8. `src/pact/splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition of the C-05 feature columns — 42 in, τ/nominal codes/[0,1]-bounded/ADR-0013 residuals out), `Normalizer` (C-16) + `write_normalizer`/`load_normalizer`, `fit_normalizer(obs, fold, cfg)` (restricts to `fold.train_parcel_ids` **before** any statistic; robust median/IQR default, `zscore` selectable; raises `zero_variance_column` / `no_train_data_for_column` / `empty_train_obs` / `unknown_normalize_method`), `apply_normalizer` (`(x−center)/scale` on covered columns, everything else byte-identical, NaN→NaN). `configs/config.yaml` `splits.normalize.method: robust`. 11 tests — leakage test (stats move iff a *train* parcel changes) + zero-variance fixture; falsifiability shown by neutering the train filter (2 fail). **659 pass** (+11); ruff/mypy/import-rules clean. **OBS-032:** `scripts/06_build_splits.py` still absent — no real `make_splits → write_folds → fit_normalizer → write_normalizer` wiring; deferred to the P4 real-data rerun. Docs amendment (`02-MODULES.md` M12+M11, `04-TASKS.md`, `05-DATA-CONTRACTS.md` C-16, `01-ARCHITECTURE.md`, `adr/03-model.md`) landed earlier in `ec3f669`/`ecedae2`. **Next: T-057 (Tokenization L1, M11) — now unblocked.** Then T-058 → {T-059, T-060} → Gate G4. Prior: **T-056 DONE (2026-09-07)** — cross-cutting leakage suite (M12), `tests/test_leakage.py`, one violating-fixture test per documented leak + a "guard that never fails" tripwire; 648 pass. Prior: **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
 
 <details><summary>Prior current-task note (T-114 / Gate G3 close-out)</summary>
 
@@ -767,6 +767,81 @@ bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are u
 
 ---
 
+### T-058 — Bag dataset (`datasets/bagset.py`) · M11 · deps T-057 / T-053 (both DONE)
+**Status:** DONE
+**Started:** 2026-09-07   **Completed:** 2026-09-07
+
+**READ:** `docs/04-TASKS.md` T-058 (DoD: ragged bags handled; instance-cap rule identical across
+splits, tested; `fold` + `split` are constructor args, not globals). `docs/02-MODULES.md` M11
+(`bagset.py` `BagDataset(Dataset)` → `BagSample` = instances + label + metadata). ADR-0009 (bag =
+survey unit × window, carries the label; instance = one parcel's multi-modal sequence *within that
+window*; gated-attention MIL; **very large bags capped by a documented sampling rule applied
+identically at train and eval**). `docs/05-DATA-CONTRACTS.md` C-02 `Bag` (`bag_id`, `parcel_ids`,
+`label_severity`, `tau_start`/`tau_end`, `group_id`, `prevalence_stratum`, `has_fallback_anchor`),
+C-05, C-09 `TokenSequence`, C-10 `BagBatch` (the *collated* form — T-060, not here). `docs/08-OPEN-QUESTIONS.md`
+Q11 (cap 64, deterministic seeded selection identical train/eval, record cap + fraction affected).
+`splits/regimes.py` (`Fold` object + `load_folds`/`write_folds` exist; **no `06_build_splits.py`** —
+OBS-032), `splits/normalize.py` (`fit_normalizer(obs, fold, cfg)` already takes a `Fold` object).
+
+**PLAN.**
+- New `src/pact/datasets/bagset.py`:
+  - `@dataclass BagSample`: `instances: list[TokenSequence]`, `label: int` (severity 0–4), `bag_id`,
+    `parcel_ids` (aligned, post-cap), `meta: dict[str, object]` (C-02 strata — reporting only).
+  - `class BagDataset(Dataset[BagSample])`:
+    - `__init__(bags, obs, fold, split, normalizer, cfg)` — **module-spec amendment**: the spec
+      signature said `fold_id: int` + no `normalizer`; changed to the `Fold` object + injected
+      `Normalizer` (matches `fit_normalizer`; no disk-load path exists — OBS-032). `split ∈
+      {train,val,test}` → `fold.{...}_bag_ids`; validate every id is in `bags`; group `obs` by
+      `parcel_id` once.
+    - `__getitem__`: cap parcels → per parcel, guard null-τ / empty, window-filter to
+      `[tau_start, tau_end]`, guard empty-window, `tokenize_parcel`. Return `BagSample`.
+    - `_cap_seed(bag_id, seed)` = `int.from_bytes(sha256(f"{bag_id}:{seed}")[:8])` — stable
+      (Python `hash()` is salted), **split-independent**.
+  - Instance cap: `len(parcel_ids) > cfg.datasets.max_instances_per_bag` → `rng.choice(sorted(ids),
+    cap, replace=False)`, result sorted. Identical at train and eval because the seed depends only
+    on `(bag_id, cfg.seed)`.
+- `configs/config.yaml`: new `datasets:` block, `max_instances_per_bag: 64` (Q11 comment).
+- Docs: `02-MODULES.md` M11 (signature + `BagSample` + required-test line), `04-TASKS.md` T-058 DoD.
+- `tests/unit/datasets/test_bagset.py`.
+
+**IMPLEMENT / TEST — actual.**
+- `bagset.py` as planned. `_instances_for` raises `MissingDataError` with `reason_code` ∈
+  {`no_observations`, `unanchored_observation`, `no_observations_in_window`} — never a silent drop
+  (R7). `no_observations_in_window` is effectively unreachable against a real store (met is
+  district-scale **daily**, so every parcel has met rows in any window) but the guard is loud
+  rather than absent.
+- `meta` is a plain `dict` of the C-02 strata columns present — values stay as pandas/numpy
+  scalars (consumed by pandas at reporting time; no need to coerce).
+- 13 tests: `test_len_matches_split`, `test_ragged_bags`, `test_label_is_severity`,
+  `test_meta_carries_strata`, `test_window_filters_obs`, `test_parcel_with_no_window_obs_raises`,
+  `test_null_tau_raises`, **`test_instance_cap_identical_train_and_eval`** (100 parcels, cap 64 →
+  same 64 ids + same order for `split="train"` and `split="test"` — the DoD test),
+  `test_instance_cap_depends_on_seed`, `test_no_cap_when_under_limit`, `test_unknown_split_raises`,
+  `test_unknown_bag_id_raises`, `test_two_folds_coexist`.
+
+**VERIFY.**
+- **689 pass** (+13 from 676). `ruff check` + `ruff format` clean; `mypy src/pact` clean (77
+  files); `test_import_rules` 14 pass (`datasets` is fold-aware — importing `splits.regimes` /
+  `splits.normalize` is downward and allowed).
+- Leakage checklist: `BagDataset` fits no statistic — it selects pre-computed `fold` bag ids and
+  applies the injected `Normalizer`. The instance cap is seed-deterministic and **split-independent
+  by construction**, so there is no train/eval asymmetry to exploit.
+- Falsifiability: keying `_cap_seed` on `bag_id + self._split` →
+  `test_instance_cap_identical_train_and_eval` fails (confirmed, then reverted).
+
+**Deviations from plan:** none.
+**Decisions / defaults:**
+- Module-spec signature amended (`Fold` object + injected `Normalizer`, not `fold_id: int` +
+  disk-load) — forced by OBS-032 (no `06_build_splits.py`) and consistent with `fit_normalizer`.
+  Recorded in `02-MODULES.md` / `04-TASKS.md`.
+- `no_observations_in_window` raises rather than drops — R7, and unreachable in practice (daily met).
+- `BagSample.meta` left as a strata dict (not explicit fields) — YAGNI; T-060/T-094 pull what they
+  need by column.
+- Cap RNG: `np.random.default_rng(sha256(bag_id:seed))`. `ponytail:` stable-hash is a 2-line local
+  helper, not a new `core` util — graduate if a second caller needs the same keying.
+
+---
+
 ### T-057 — Tokenization (`datasets/tokenize.py`) · M11 · deps T-051 / T-052 / T-115 (all DONE)
 **Status:** DONE
 **Started:** 2026-09-07   **Completed:** 2026-09-07
@@ -1462,7 +1537,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-056 Leakage test suite | DONE | `tests/test_leakage.py` — always-on cross-cutting suite, one violating-fixture test per documented leak, all caught; Gate-G4 tripwire test. 648 pass; falsifiability shown. Completed 2026-09-07 — see Task log. |
 | T-115 Per-fold feature normalization | DONE | **Out-of-sequence, filed 2026-09-07** — closes G4-crit-8. `splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition), `Normalizer` (C-16) + JSON I/O, `fit_normalizer` (train-parcel filter first, robust median/IQR default), `apply_normalizer`. 11 tests; leakage + zero-variance fixtures; falsifiability shown. 659 pass. `06_build_splits.py` wiring deferred → OBS-032. Completed 2026-09-07 — see Task log. |
 | T-057 Tokenization | DONE | `datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel` (one token per row, `apply_normalizer` first, τ raw, no gap-fill), `pad_and_mask` (`[L,128,28]` + bool mask, raises on over-length). 17 tests; DoD token-count + ragged-mask + normalized-features covered; falsifiability shown. 676 pass. OBS-033 (met density vs max_len). Completed 2026-09-07 — see Task log. |
-| T-058 Bag dataset | TODO | Threads the fold `Normalizer` into `tokenize_parcel`; instance cap. |
+| T-058 Bag dataset | DONE | `datasets/bagset.py`: `BagSample` + `BagDataset(bags, obs, fold, split, normalizer, cfg)`. `split`→fold bag ids; per-parcel window-filter + `tokenize_parcel`; raises on unanchored/empty/empty-window (R7). Instance cap 64 (Q11) keyed on `(bag_id, cfg.seed)` only → identical train/eval (DoD test + falsifiability). Module-spec sig amended (`Fold` object + injected `Normalizer`, OBS-032). 13 tests; 689 pass. Completed 2026-09-07 — see Task log. |
 | T-059 Augmentation | TODO | |
 | T-060 Collation | TODO | |
 

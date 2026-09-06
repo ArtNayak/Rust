@@ -1,0 +1,238 @@
+"""Unit tests for `pact.datasets.bagset` — T-058 (M11, ADR-0009)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+from omegaconf import OmegaConf
+
+from pact.core.exceptions import MissingDataError, PactError
+from pact.datasets.bagset import BagDataset, BagSample
+from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
+from pact.splits.normalize import NORMALIZED_FEATURES
+from pact.splits.regimes import Fold
+
+_ALL_FEATURES = [*SAR_FEATURES, *OPT_FEATURES, *MET_FEATURES]
+_COV = sorted({c for cols in NORMALIZED_FEATURES.values() for c in cols})
+_CFG = OmegaConf.create({"seed": 42, "datasets": {"max_instances_per_bag": 64}})
+
+
+def _norm():
+    from pact.splits.normalize import Normalizer
+
+    return Normalizer(
+        regime="r4_spatiotemporal",
+        fold_id=0,
+        method="robust",
+        center={c: 0.0 for c in _COV},
+        scale={c: 1.0 for c in _COV},
+        n_train_rows=1,
+        data_hash="x",
+    )
+
+
+def _fold(train=(), val=(), test=()) -> Fold:
+    return Fold(
+        regime="r4_spatiotemporal",
+        fold_id=0,
+        seed=42,
+        train_bag_ids=list(train),
+        val_bag_ids=list(val),
+        test_bag_ids=list(test),
+        train_districts=["A"],
+        test_districts=["B"],
+        train_seasons=[2021],
+        test_seasons=[2022],
+        train_parcel_ids=[],
+        group_assignment={},
+        created_at="2026-09-07",
+        config_hash="c",
+        data_hash="d",
+    )
+
+
+def _obs_rows(parcel: str, taus: list[float], mod: str = "sar") -> list[dict]:
+    rows = []
+    for i, tau in enumerate(taus):
+        r: dict[str, object] = {
+            "obs_id": f"{parcel}_{mod}_{i}",
+            "parcel_id": parcel,
+            "modality": mod,
+            "acquisition_time": pd.Timestamp("2021-01-01") + pd.Timedelta(days=i),
+            "tau_gdd": tau,
+            "quality_flag": 0,
+        }
+        for c in _ALL_FEATURES:
+            r[c] = float(i + 1)
+        rows.append(r)
+    return rows
+
+
+def _obs(parcels: dict[str, list[float]]) -> pd.DataFrame:
+    rows: list[dict] = []
+    for p, taus in parcels.items():
+        rows += _obs_rows(p, taus)
+    return pd.DataFrame(rows)
+
+
+def _bags(spec: list[tuple[str, list[str], int]]) -> pd.DataFrame:
+    """spec: (bag_id, parcel_ids, label_severity)."""
+    rows = []
+    for bag_id, pids, sev in spec:
+        rows.append(
+            {
+                "bag_id": bag_id,
+                "parcel_ids": pids,
+                "label_severity": sev,
+                "tau_start": 0.0,
+                "tau_end": 1000.0,
+                "district": "A",
+                "season": 2021,
+                "prevalence_stratum": "high",
+                "has_fallback_anchor": False,
+                "negative_pool": None,
+                "is_positive": sev >= 3,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+# --- basics ------------------------------------------------------------
+
+
+def test_len_matches_split() -> None:
+    bags = _bags([("b0", ["p0"], 0), ("b1", ["p1"], 4), ("b2", ["p2"], 2)])
+    obs = _obs({"p0": [100.0], "p1": [100.0], "p2": [100.0]})
+    fold = _fold(train=["b0", "b1"], test=["b2"])
+    assert len(BagDataset(bags, obs, fold, "train", _norm(), _CFG)) == 2
+    assert len(BagDataset(bags, obs, fold, "test", _norm(), _CFG)) == 1
+
+
+def test_ragged_bags() -> None:
+    bags = _bags([("b0", ["p0"], 1), ("b1", ["p1", "p2", "p3"], 3)])
+    obs = _obs({p: [100.0, 200.0] for p in ("p0", "p1", "p2", "p3")})
+    ds = BagDataset(bags, obs, _fold(train=["b0", "b1"]), "train", _norm(), _CFG)
+    assert len(ds[0].instances) == 1
+    assert len(ds[1].instances) == 3
+    assert isinstance(ds[0], BagSample)
+
+
+def test_label_is_severity() -> None:
+    bags = _bags([("b0", ["p0"], 4)])
+    obs = _obs({"p0": [100.0]})
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    assert ds[0].label == 4
+
+
+def test_meta_carries_strata() -> None:
+    bags = _bags([("b0", ["p0"], 3)])
+    obs = _obs({"p0": [100.0]})
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    meta = ds[0].meta
+    assert meta["prevalence_stratum"] == "high"
+    assert bool(meta["is_positive"]) and not bool(meta["has_fallback_anchor"])
+
+
+# --- window ----------------------------------------------------------
+
+
+def test_window_filters_obs() -> None:
+    bags = _bags([("b0", ["p0"], 2)])
+    bags.loc[0, "tau_start"] = 150.0
+    bags.loc[0, "tau_end"] = 450.0
+    obs = _obs({"p0": [100.0, 200.0, 300.0, 500.0]})  # 2 of 4 inside [150, 450]
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    assert len(ds[0].instances[0]) == 2
+
+
+def test_parcel_with_no_window_obs_raises() -> None:
+    bags = _bags([("b0", ["p0"], 2)])
+    bags.loc[0, "tau_start"] = 5000.0
+    bags.loc[0, "tau_end"] = 6000.0
+    obs = _obs({"p0": [100.0, 200.0]})
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    with pytest.raises(MissingDataError, match="no observations in the bag window") as exc:
+        _ = ds[0]
+    assert exc.value.reason_code == "no_observations_in_window"
+
+
+def test_null_tau_raises() -> None:
+    bags = _bags([("b0", ["p0"], 2)])
+    obs = _obs({"p0": [100.0, np.nan]})
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    with pytest.raises(MissingDataError, match="unanchored") as exc:
+        _ = ds[0]
+    assert exc.value.reason_code == "unanchored_observation"
+
+
+# --- instance cap (the DoD) -----------------------------------------
+
+
+def test_instance_cap_identical_train_and_eval() -> None:
+    pids = [f"p{i:03d}" for i in range(100)]
+    bags = _bags([("b0", pids, 3)])
+    obs = _obs({p: [100.0] for p in pids})
+    cfg = OmegaConf.create({"seed": 42, "datasets": {"max_instances_per_bag": 64}})
+    train = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), cfg)[0]
+    ev = BagDataset(bags, obs, _fold(test=["b0"]), "test", _norm(), cfg)[0]
+    assert len(train.parcel_ids) == 64
+    assert train.parcel_ids == ev.parcel_ids  # same ids AND same order
+
+
+def test_instance_cap_depends_on_seed() -> None:
+    pids = [f"p{i:03d}" for i in range(100)]
+    bags = _bags([("b0", pids, 3)])
+    obs = _obs({p: [100.0] for p in pids})
+    a = BagDataset(
+        bags,
+        obs,
+        _fold(train=["b0"]),
+        "train",
+        _norm(),
+        OmegaConf.create({"seed": 1, "datasets": {"max_instances_per_bag": 64}}),
+    )[0]
+    b = BagDataset(
+        bags,
+        obs,
+        _fold(train=["b0"]),
+        "train",
+        _norm(),
+        OmegaConf.create({"seed": 2, "datasets": {"max_instances_per_bag": 64}}),
+    )[0]
+    assert a.parcel_ids != b.parcel_ids
+
+
+def test_no_cap_when_under_limit() -> None:
+    pids = [f"p{i}" for i in range(5)]
+    bags = _bags([("b0", pids, 1)])
+    obs = _obs({p: [100.0] for p in pids})
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    assert ds[0].parcel_ids == pids  # untouched, original order
+
+
+# --- constructor contract ------------------------------------------
+
+
+def test_unknown_split_raises() -> None:
+    bags = _bags([("b0", ["p0"], 0)])
+    obs = _obs({"p0": [100.0]})
+    with pytest.raises(PactError, match="split") as exc:
+        BagDataset(bags, obs, _fold(train=["b0"]), "holdout", _norm(), _CFG)
+    assert exc.value.reason_code == "unknown_split"
+
+
+def test_unknown_bag_id_raises() -> None:
+    bags = _bags([("b0", ["p0"], 0)])
+    obs = _obs({"p0": [100.0]})
+    with pytest.raises(PactError, match="absent from the bag frame") as exc:
+        BagDataset(bags, obs, _fold(train=["b0", "b_missing"]), "train", _norm(), _CFG)
+    assert exc.value.reason_code == "unknown_bag_id"
+
+
+def test_two_folds_coexist() -> None:
+    bags = _bags([("b0", ["p0"], 0), ("b1", ["p1"], 4)])
+    obs = _obs({"p0": [100.0], "p1": [100.0]})
+    d0 = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
+    d1 = BagDataset(bags, obs, _fold(train=["b1"]), "train", _norm(), _CFG)
+    assert d0[0].bag_id == "b0" and d1[0].bag_id == "b1"

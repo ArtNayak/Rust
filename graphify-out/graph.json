@@ -2071,6 +2071,134 @@
       "_origin": "ast"
     },
     {
+      "id": "src_pact_datasets_bagset",
+      "label": "bagset.py",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagsample",
+      "label": "BagSample",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L54",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagsample_len",
+      "label": ".__len__()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L68",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_cap_seed",
+      "label": "_cap_seed()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L72",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagdataset",
+      "label": "BagDataset",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L83",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagdataset_init",
+      "label": ".__init__()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L103",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_py_dataframe",
+      "label": "DataFrame",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_py_dictconfig",
+      "label": "DictConfig",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagdataset_len",
+      "label": ".__len__()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L139",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagdataset_instances_for",
+      "label": "._instances_for()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L142",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagdataset_cap_parcels",
+      "label": "._cap_parcels()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L172",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_bagdataset_getitem",
+      "label": ".__getitem__()",
+      "file_type": "code",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L179",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_rationale_1",
+      "label": "Bag assembly for multiple-instance learning — M11, T-058, ADR-0009.  A **bag**",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_rationale_55",
+      "label": "One bag — the `BagDataset.__getitem__` return. Not persisted.      `instances[",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L55",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_rationale_73",
+      "label": "Deterministic RNG seed for one bag's instance subsampling.      Keyed on `(bag",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L73",
+      "_origin": "ast"
+    },
+    {
+      "id": "src_pact_datasets_bagset_rationale_84",
+      "label": "C-02 bags → `BagSample`s for one fold and split (ADR-0009).      Args:",
+      "file_type": "rationale",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L84",
+      "_origin": "ast"
+    },
+    {
       "id": "src_pact_datasets_tokenize",
       "label": "tokenize.py",
       "file_type": "code",
@@ -9911,6 +10039,182 @@
       "_origin": "ast"
     },
     {
+      "id": "tests_unit_datasets_test_bagset",
+      "label": "test_bagset.py",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_norm",
+      "label": "_norm()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L21",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_fold",
+      "label": "_fold()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L35",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_obs_rows",
+      "label": "_obs_rows()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L55",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_obs",
+      "label": "_obs()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L72",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_py_dataframe",
+      "label": "DataFrame",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_bags",
+      "label": "_bags()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L79",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "label": "test_len_matches_split()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L104",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "label": "test_ragged_bags()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L112",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "label": "test_label_is_severity()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L121",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "label": "test_meta_carries_strata()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L128",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "label": "test_window_filters_obs()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L140",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "label": "test_parcel_with_no_window_obs_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L149",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "label": "test_null_tau_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L160",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "label": "test_instance_cap_identical_train_and_eval()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L172",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "label": "test_instance_cap_depends_on_seed()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L183",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "label": "test_no_cap_when_under_limit()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L206",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "label": "test_unknown_split_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L217",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "label": "test_unknown_bag_id_raises()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L225",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "label": "test_two_folds_coexist()",
+      "file_type": "code",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L233",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_rationale_1",
+      "label": "Unit tests for `pact.datasets.bagset` — T-058 (M11, ADR-0009).",
+      "file_type": "rationale",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_unit_datasets_test_bagset_rationale_80",
+      "label": "spec: (bag_id, parcel_ids, label_severity).",
+      "file_type": "rationale",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L80",
+      "_origin": "ast"
+    },
+    {
       "id": "tests_unit_datasets_test_tokenize",
       "label": "test_tokenize.py",
       "file_type": "code",
@@ -17107,7 +17411,7 @@
       "label": "M12 — `splits`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L696",
+      "source_location": "L713",
       "_origin": "ast"
     },
     {
@@ -17115,7 +17419,7 @@
       "label": "M13 — `models`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L755",
+      "source_location": "L772",
       "_origin": "ast"
     },
     {
@@ -17123,7 +17427,7 @@
       "label": "`models/pact/` — the proposed model",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L759",
+      "source_location": "L776",
       "_origin": "ast"
     },
     {
@@ -17131,7 +17435,7 @@
       "label": "`models/benchmark_b6.py` — the comparator",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L798",
+      "source_location": "L815",
       "_origin": "ast"
     },
     {
@@ -17139,7 +17443,7 @@
       "label": "`models/baselines.py` and `models/shortcut.py`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L813",
+      "source_location": "L830",
       "_origin": "ast"
     },
     {
@@ -17147,7 +17451,7 @@
       "label": "`models/registry.py`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L817",
+      "source_location": "L834",
       "_origin": "ast"
     },
     {
@@ -17155,7 +17459,7 @@
       "label": "M14 — `training`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L829",
+      "source_location": "L846",
       "_origin": "ast"
     },
     {
@@ -17163,7 +17467,7 @@
       "label": "M15 — `evaluation`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L879",
+      "source_location": "L896",
       "_origin": "ast"
     },
     {
@@ -17171,7 +17475,7 @@
       "label": "M16 — `experiments`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L920",
+      "source_location": "L937",
       "_origin": "ast"
     },
     {
@@ -17179,7 +17483,7 @@
       "label": "M17 — `inference`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L964",
+      "source_location": "L981",
       "_origin": "ast"
     },
     {
@@ -17187,7 +17491,7 @@
       "label": "M18 — `reporting`",
       "file_type": "document",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L992",
+      "source_location": "L1009",
       "_origin": "ast"
     },
     {
@@ -25563,6 +25867,367 @@
       "confidence": "EXTRACTED",
       "source_file": "src/pact/core/types.py",
       "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "hashlib",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L24",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "dataclasses",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L25",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "typing",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L26",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "numpy",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L28",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "torch_utils_data",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L29",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "pact_core_exceptions",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L31",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "pact_datasets_tokenize",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L32",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "pandas",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L35",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "omegaconf",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L36",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "pact_splits_normalize",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L38",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "pact_splits_regimes",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L54",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagsample",
+      "target": "src_pact_datasets_bagset_bagsample_len",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L68",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "src_pact_datasets_bagset_cap_seed",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L72",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L83",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_datasets_bagset_bagdataset_init",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L103",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_init",
+      "target": "src_pact_datasets_bagset_py_dataframe",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L103",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_init",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L103",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_init",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L103",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_init",
+      "target": "src_pact_datasets_bagset_py_dictconfig",
+      "relation": "references",
+      "context": "parameter_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L103",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_datasets_bagset_bagdataset_len",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L139",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_datasets_bagset_bagdataset_instances_for",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L142",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_instances_for",
+      "target": "src_pact_datasets_tokenize_tokensequence",
+      "relation": "references",
+      "context": "generic_arg",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L142",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_datasets_bagset_bagdataset_cap_parcels",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L172",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_datasets_bagset_bagdataset_getitem",
+      "relation": "method",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L179",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_getitem",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L179",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_cap_parcels",
+      "target": "src_pact_datasets_bagset_cap_seed",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L175",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_getitem",
+      "target": "src_pact_datasets_bagset_bagdataset_cap_parcels",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L182",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_getitem",
+      "target": "src_pact_datasets_bagset_bagdataset_instances_for",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L183",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_getitem",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L185",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_rationale_1",
+      "target": "src_pact_datasets_bagset",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_rationale_55",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L55",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_rationale_73",
+      "target": "src_pact_datasets_bagset_cap_seed",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L73",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_rationale_84",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L84",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -47440,6 +48105,932 @@
       "confidence": "EXTRACTED",
       "source_file": "tests/unit/core/test_types.py",
       "source_location": "L43",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "numpy",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L5",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pandas",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L6",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pytest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L7",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "omegaconf",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L8",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pact_core_exceptions",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L10",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pact_datasets_bagset",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L11",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pact_featurestore_schema",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L12",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pact_splits_normalize",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L13",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "pact_splits_regimes",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L14",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L21",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L35",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_obs_rows",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L55",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L72",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_obs",
+      "target": "tests_unit_datasets_test_bagset_py_dataframe",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L72",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L79",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_bags",
+      "target": "tests_unit_datasets_test_bagset_py_dataframe",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L79",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L104",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L112",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L121",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L128",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L140",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L149",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L160",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L172",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L183",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L206",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L217",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L225",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset",
+      "target": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L233",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_obs",
+      "target": "tests_unit_datasets_test_bagset_obs_rows",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L75",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_obs",
+      "target": "tests_unit_datasets_test_bagset_py_dataframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L76",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_bags",
+      "target": "tests_unit_datasets_test_bagset_py_dataframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L98",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L105",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L106",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L107",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L108",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L113",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L114",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L115",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L115",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L122",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L123",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L124",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L124",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L129",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L130",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L131",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L131",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L141",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L144",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L145",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L145",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L150",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L153",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L154",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L154",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L161",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L162",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L163",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L163",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L174",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L175",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L177",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L177",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L185",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L186",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L190",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L192",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L208",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L209",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L210",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L210",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L218",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L219",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L221",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L221",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L226",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L227",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L229",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L229",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L234",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "target": "tests_unit_datasets_test_bagset_obs",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L235",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "target": "tests_unit_datasets_test_bagset_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L236",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "target": "tests_unit_datasets_test_bagset_norm",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L236",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_rationale_1",
+      "target": "tests_unit_datasets_test_bagset",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_rationale_80",
+      "target": "tests_unit_datasets_test_bagset_bags",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L80",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69709,7 +71300,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L696",
+      "source_location": "L713",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69719,7 +71310,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L755",
+      "source_location": "L772",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69729,7 +71320,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L759",
+      "source_location": "L776",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69739,7 +71330,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L798",
+      "source_location": "L815",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69749,7 +71340,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L813",
+      "source_location": "L830",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69759,7 +71350,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L817",
+      "source_location": "L834",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69769,7 +71360,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L829",
+      "source_location": "L846",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69779,7 +71370,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L879",
+      "source_location": "L896",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69789,7 +71380,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L920",
+      "source_location": "L937",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69799,7 +71390,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L964",
+      "source_location": "L981",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -69809,7 +71400,7 @@
       "relation": "contains",
       "confidence": "EXTRACTED",
       "source_file": "docs/02-MODULES.md",
-      "source_location": "L992",
+      "source_location": "L1009",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -72512,6 +74103,106 @@
       "_origin": "ast"
     },
     {
+      "source": "src_pact_datasets_bagset_bagsample",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L31",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L31",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagsample",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L31",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L31",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagsample",
+      "target": "src_pact_datasets_tokenize_tokensequence",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L32",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_datasets_tokenize_tokensequence",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L32",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagsample",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L38",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L38",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagsample",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L39",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L39",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
       "source": "src_pact_datasets_tokenize_tokensequence",
       "target": "src_pact_core_exceptions_missingdataerror",
       "relation": "uses",
@@ -74342,6 +76033,42 @@
       "confidence_score": 0.8,
       "source_file": "src/pact/core/manifest.py",
       "source_location": "L95",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_init",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L113",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_instances_for",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L149",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "src_pact_datasets_bagset_bagdataset_instances_for",
+      "target": "src_pact_datasets_tokenize_tokenize_parcel",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "src/pact/datasets/bagset.py",
+      "source_location": "L169",
       "weight": 1.0,
       "_origin": "ast"
     },
@@ -77330,6 +79057,246 @@
       "confidence_score": 0.8,
       "source_file": "tests/unit/core/test_types.py",
       "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_norm",
+      "target": "src_pact_splits_normalize_normalizer",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L24",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_fold",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L36",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_len_matches_split",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L108",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L115",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_ragged_bags",
+      "target": "src_pact_datasets_bagset_bagsample",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L118",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_label_is_severity",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L124",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_meta_carries_strata",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L131",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_window_filters_obs",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L145",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L154",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_parcel_with_no_window_obs_raises",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L155",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L163",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_null_tau_raises",
+      "target": "src_pact_core_exceptions_missingdataerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L164",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_identical_train_and_eval",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L177",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_instance_cap_depends_on_seed",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L187",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_no_cap_when_under_limit",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L210",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L220",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_split_raises",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L221",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L228",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_unknown_bag_id_raises",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L229",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_unit_datasets_test_bagset_test_two_folds_coexist",
+      "target": "src_pact_datasets_bagset_bagdataset",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/unit/datasets/test_bagset.py",
+      "source_location": "L236",
       "weight": 1.0,
       "_origin": "ast"
     },

@@ -357,8 +357,8 @@ Out-of-sequence ID — filed 2026-09-07. Closes the G4-criterion-8 gap confirmed
 **ADR:** 0008, 0018
 
 ### T-058 · Bag dataset · M11 · deps: T-057, T-053
-`BagDataset` returning instances, bag label, and metadata. Instance cap per bag with a documented sampling rule applied identically at train and eval.
-**DoD:** Ragged bags handled. Instance cap rule identical across splits (tested). Fold and split are constructor arguments, not globals.
+`BagDataset` returning instances, bag label, and metadata. Instance cap per bag with a documented sampling rule applied identically at train and eval. `fold` (C-07 object) and `normalizer` (C-16) are injected constructor arguments — no `06_build_splits.py` disk-load path exists yet (OBS-032).
+**DoD:** Ragged bags handled. Instance cap rule identical across splits (tested — same ids, same order for a bag whether `split="train"` or `"test"`). Cap default 64 (Q11), keyed on `(bag_id, cfg.seed)` only. Fold and split are constructor arguments, not globals.
 **ADR:** 0009
 
 ### T-059 · Augmentation · M11 · deps: T-058
