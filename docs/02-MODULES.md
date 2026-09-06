@@ -692,11 +692,21 @@ def pad_and_mask(seqs: list[TokenSequence], max_len: int = 128) -> tuple[Tensor,
 # augment.py
 def speckle_perturb(sar: Tensor, looks: float, rng) -> Tensor: ...       # multiplicative gamma
 def radiometric_jitter(x: Tensor, sigma_db: float, rng) -> Tensor: ...
+    # speckle_perturb + radiometric_jitter act on RAW gamma0 in dB — applied to
+    # observations BEFORE tokenize_parcel normalizes them, so NOT part of
+    # augment_sequence (which acts on an already-normalized TokenSequence).
 def temporal_subsample(seq: TokenSequence, keep_frac: float, rng) -> TokenSequence: ...
     # doubles as training-time exposure to sparse-revisit conditions
 def tau_jitter(seq: TokenSequence, sigma_gdd: float = 30.0, rng) -> TokenSequence: ...
-    # reflects sowing-date estimation error
+    # reflects sowing-date estimation error — one shared GDD offset for the whole
+    # sequence (keeps tau monotonic within a modality)
 def modality_dropout(seq: TokenSequence, p: float = 0.15, rng) -> TokenSequence: ...
+def augment_sequence(seq: TokenSequence, split: str, cfg, rng) -> TokenSequence: ...
+    # amendment 2026-09-07 (T-059): the split-gated orchestrator. Returns seq
+    # unchanged for split != "train" or cfg.datasets.augment.enabled false; else
+    # applies temporal_subsample → tau_jitter → modality_dropout. This is the
+    # function the "no-op at eval" DoD test targets. Wired into the training loop
+    # (T-084), which owns the per-epoch/per-worker rng.
 
 # collate.py
 def collate_bags(samples: list[BagSample]) -> BagBatch: ...   # ragged bags → padded + mask

@@ -151,6 +151,25 @@ datasets:
   # (bag_id, cfg.seed) only — never on the split — so the same parcels are
   # kept at train and at eval. Record the cap and the fraction of bags hit.
   max_instances_per_bag: 64
+  # Training-time augmentation (T-059). Applied only when split == "train"
+  # (augment_sequence is a verified no-op otherwise); every draw comes from a
+  # passed rng, so runs are seed-reproducible.
+  augment:
+    enabled: true
+    # speckle_perturb: multiplicative L-look gamma speckle (additive in dB).
+    # Single-look S1 GRD is L~4-5; parcel-level aggregation (M08, ADR-0004)
+    # lifts the effective looks far higher, so 4.0 is a deliberately
+    # pessimistic training perturbation, not the measured ENL.
+    # ponytail: tie to a per-obs M08 effective_looks once speckle.py exists.
+    speckle_looks: 4.0
+    # radiometric_jitter: Sentinel-1 absolute radiometric accuracy ~0.5 dB (1 sigma).
+    radiometric_sigma_db: 0.5
+    # temporal_subsample: keep fraction of tokens -- exposure to sparse revisit.
+    temporal_keep_frac: 0.7
+    # tau_jitter: one shared GDD offset per parcel-season -- sowing-date error.
+    tau_jitter_sigma_gdd: 30.0
+    # modality_dropout: per-modality drop probability (ADR-0016).
+    modality_dropout_p: 0.15
 
 # M03 GEE fetch (T-112). PROVISIONAL — Gate G3 pilot only, ADR-0003 amendment
 # 2026-09-05. Sunsets at G3 re-evaluation; production acquisition stays CDSE.
