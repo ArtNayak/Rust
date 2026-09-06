@@ -16,6 +16,7 @@ from pact.phenology.fallback import (
     anchor_with_fallback,
     district_modal_sowing,
     sar_phenology,
+    sowing_date_plausible,
 )
 
 _CFG = OmegaConf.create(
@@ -24,6 +25,17 @@ _CFG = OmegaConf.create(
         "paths": {"root": "."},
     }
 )
+
+
+# gdd origin below is 2021-01-01, so the anchor tests use season=2020 (Rabi
+# 2020-21): a green-up in Jan/Feb 2021 back-projects to a sowing date in the
+# [2020-10-01, 2021-01-31] window. `_anchor_cfg` carries phenology.sowing_window
+# so the T-114 agronomic gate is exercised.
+def _anchor_cfg(tmp_path, **phenology) -> OmegaConf:
+    base = {"min_r2": 0.7, "emergence_gdd_requirement": 130.0}
+    base.update(phenology)
+    base["sowing_window"] = {"start": "10-01", "end": "01-31"}
+    return OmegaConf.create({"phenology": base, "paths": {"root": str(tmp_path)}})
 
 
 def _sigmoid(x: np.ndarray) -> np.ndarray:
@@ -37,8 +49,10 @@ def _double_logistic(
 
 
 def _good_curve(t: np.ndarray) -> np.ndarray:
-    # greenup day-of-year=40, senescence=250 -- clean, high-r2 shape.
-    return _double_logistic(t, 0.1, 0.6, 40.0, 0.3, 250.0, 0.3)
+    # greenup at t=25, senescence t=250 -- clean, high-r2 shape. With the
+    # 2021-01-01 gdd origin this back-projects to a mid-Jan 2021 sowing date,
+    # comfortably inside the Rabi 2020-21 window used by the anchor tests.
+    return _double_logistic(t, 0.1, 0.6, 25.0, 0.3, 250.0, 0.3)
 
 
 def _gdd_series(start: str, end: str, value: float) -> xr.DataArray:
@@ -132,17 +146,12 @@ def test_district_modal_sowing_raises_when_no_match(tmp_path) -> None:
 
 
 def test_anchor_with_fallback_uses_optical_when_good(tmp_path) -> None:
-    cfg = OmegaConf.create(
-        {
-            "phenology": {"min_r2": 0.7, "emergence_gdd_requirement": 130.0},
-            "paths": {"root": str(tmp_path)},
-        }
-    )
+    cfg = _anchor_cfg(tmp_path)
     t_ndvi = np.linspace(1, 300, 60)
     ndvi = _good_curve(t_ndvi)
-    gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)  # >=130 GDD well before doy=40
+    gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)  # >=130 GDD well before t=25
     sowing_date, uncertainty, flag = anchor_with_fallback(
-        t_ndvi, ndvi, gdd, _vh_series(t_ndvi, ndvi), "Ambala", 2021, cfg
+        t_ndvi, ndvi, gdd, _vh_series(t_ndvi, ndvi), "Ambala", 2020, cfg
     )
     assert flag == QualityFlag.CLEAN
     assert isinstance(sowing_date, date)
@@ -150,19 +159,14 @@ def test_anchor_with_fallback_uses_optical_when_good(tmp_path) -> None:
 
 
 def test_anchor_with_fallback_falls_to_sar_when_optical_bad(tmp_path) -> None:
-    cfg = OmegaConf.create(
-        {
-            "phenology": {"min_r2": 0.7, "emergence_gdd_requirement": 130.0},
-            "paths": {"root": str(tmp_path)},
-        }
-    )
+    cfg = _anchor_cfg(tmp_path)
     rng = np.random.default_rng(1)
     t = np.linspace(1, 300, 60)
     bad_ndvi = rng.normal(0, 1, size=t.shape)  # optical: pure noise, gate rejects
     good_vh = _good_curve(t)  # SAR: clean curve
     gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)
     sowing_date, uncertainty, flag = anchor_with_fallback(
-        t, bad_ndvi, gdd, _vh_series(t, good_vh), "Ambala", 2021, cfg
+        t, bad_ndvi, gdd, _vh_series(t, good_vh), "Ambala", 2020, cfg
     )
     assert flag == QualityFlag.PARTIAL
     assert isinstance(sowing_date, date)
@@ -170,19 +174,14 @@ def test_anchor_with_fallback_falls_to_sar_when_optical_bad(tmp_path) -> None:
 
 
 def test_anchor_with_fallback_falls_to_district_modal_when_both_bad(tmp_path) -> None:
-    cfg = OmegaConf.create(
-        {
-            "phenology": {"min_r2": 0.7, "emergence_gdd_requirement": 130.0},
-            "paths": {"root": str(tmp_path)},
-        }
-    )
+    cfg = _anchor_cfg(tmp_path)
     parcels_dir = tmp_path / "data" / "processed" / "parcels"
     parcels_dir.mkdir(parents=True)
     df = pd.DataFrame(
         {
             "district": ["Ambala"],
-            "season": [2021],
-            "sowing_date_est": [date(2021, 11, 5)],
+            "season": [2020],
+            "sowing_date_est": [date(2020, 11, 5)],
             "anchor_method": ["optical_fit"],
         }
     )
@@ -194,10 +193,10 @@ def test_anchor_with_fallback_falls_to_district_modal_when_both_bad(tmp_path) ->
     bad_vh = rng.normal(0, 1, size=t.shape)
     gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)
     sowing_date, uncertainty, flag = anchor_with_fallback(
-        t, bad_ndvi, gdd, _vh_series(t, bad_vh), "Ambala", 2021, cfg
+        t, bad_ndvi, gdd, _vh_series(t, bad_vh), "Ambala", 2020, cfg
     )
     assert flag == QualityFlag.FALLBACK
-    assert sowing_date == date(2021, 11, 5)
+    assert sowing_date == date(2020, 11, 5)
     assert np.isnan(uncertainty)
 
 
@@ -205,24 +204,65 @@ def test_anchor_with_fallback_min_obs_guard_skips_optical(tmp_path) -> None:
     # A short but S-shaped NDVI series could pass the fit-quality gate on an
     # underdetermined fit; the min_optical_obs_for_fit floor must route it to
     # SAR instead (T-113 — Sirsa/2023 corrupt-tile parcels).
-    cfg = OmegaConf.create(
-        {
-            "phenology": {
-                "min_r2": 0.7,
-                "emergence_gdd_requirement": 130.0,
-                "min_optical_obs_for_fit": 5,
-            },
-            "paths": {"root": str(tmp_path)},
-        }
-    )
+    cfg = _anchor_cfg(tmp_path, min_optical_obs_for_fit=5)
     t_few = np.linspace(1, 300, 4)  # 4 < 5 → optical rung skipped
     ndvi_few = _good_curve(t_few)
     t_full = np.linspace(1, 300, 60)
     gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)
     _, _, flag = anchor_with_fallback(
-        t_few, ndvi_few, gdd, _vh_series(t_full, _good_curve(t_full)), "Ambala", 2021, cfg
+        t_few, ndvi_few, gdd, _vh_series(t_full, _good_curve(t_full)), "Ambala", 2020, cfg
     )
     assert flag == QualityFlag.PARTIAL  # SAR, not a spurious CLEAN from 4 points
+
+
+# --- sowing_date_plausible / agronomic window gate (T-114) ----------------
+
+
+def test_sowing_date_plausible_window_bounds() -> None:
+    cfg = OmegaConf.create({"phenology": {"sowing_window": {"start": "10-01", "end": "01-31"}}})
+    # Rabi 2020-21: window is 2020-10-01 .. 2021-01-31 (straddles new year).
+    assert sowing_date_plausible(date(2020, 11, 15), 2020, cfg)
+    assert sowing_date_plausible(date(2021, 1, 31), 2020, cfg)  # inclusive end
+    assert sowing_date_plausible(date(2020, 10, 1), 2020, cfg)  # inclusive start
+    assert not sowing_date_plausible(date(2021, 3, 15), 2020, cfg)  # mis-fit plateau
+    assert not sowing_date_plausible(date(2020, 9, 20), 2020, cfg)  # before window
+    # gate disabled when unconfigured
+    assert sowing_date_plausible(date(2021, 3, 15), 2020, OmegaConf.create({"phenology": {}}))
+
+
+def test_anchor_with_fallback_rejects_agronomically_implausible_optical_fit(tmp_path) -> None:
+    # A structurally-valid double-logistic (passes m_s/m_a/s<a/va/R² gate) whose
+    # green-up is so late the back-projected sowing date lands in May must NOT
+    # be recorded as CLEAN — it routes to the SAR rung (T-114). Without the
+    # window check this returns CLEAN with a fabricated May sowing date.
+    cfg = _anchor_cfg(tmp_path)
+    t = np.linspace(1, 300, 60)
+    implausible_ndvi = _double_logistic(t, 0.1, 0.6, 130.0, 0.3, 280.0, 0.3)  # green-up ~May
+    good_vh = _good_curve(t)  # SAR: clean, plausible mid-Jan curve
+    gdd = _gdd_series("2021-01-01", "2021-12-01", value=10.0)
+    sowing_date, _, flag = anchor_with_fallback(
+        t, implausible_ndvi, gdd, _vh_series(t, good_vh), "Ambala", 2020, cfg
+    )
+    assert flag == QualityFlag.PARTIAL
+    assert sowing_date_plausible(sowing_date, 2020, cfg)
+
+
+def test_district_modal_sowing_ignores_implausible_dates(tmp_path) -> None:
+    # Two implausible-date rows would be the raw mode; the agronomic filter
+    # must drop them so the modal comes from the single valid anchor (T-114).
+    cfg = _anchor_cfg(tmp_path)
+    parcels_dir = tmp_path / "data" / "processed" / "parcels"
+    parcels_dir.mkdir(parents=True)
+    df = pd.DataFrame(
+        {
+            "district": ["Ambala", "Ambala", "Ambala"],
+            "season": [2020, 2020, 2020],
+            "sowing_date_est": [date(2021, 3, 15), date(2021, 3, 15), date(2020, 11, 20)],
+            "anchor_method": ["optical_fit", "optical_fit", "optical_fit"],
+        }
+    )
+    df.to_parquet(parcels_dir / "parcels.parquet")
+    assert district_modal_sowing("Ambala", 2020, cfg) == date(2020, 11, 20)
 
 
 def test_quality_flag_values_match_contract_encoding() -> None:

@@ -223,6 +223,7 @@ A covariate balance report (contract C-03) is produced with standardized mean di
 
 **Decision, part 1.** A three-step ladder:
 1. **Optical fit** — double-logistic on Sentinel-2 NDVI/EVI2, subject to a fit-quality gate (R², parameter plausibility). Bad fits are rejected, not accepted.
+   - **Amendment (2026-09-06, T-114).** "Parameter plausibility" includes the *back-projected sowing date* falling within `cfg.phenology.sowing_window` (Rabi window, default `10-01`…`01-31`, tunable; lenient alternative end `02-07`). The shape gate (`m_s>0, m_a>0, s<a, va>0`, R²) does not constrain the calendar date the fit implies; on the T-113 pilot 6.5% of optical fits were structurally valid but implied a Feb–Apr sowing date and were wrongly recorded as CLEAN. Both `anchor_with_fallback` (routes an implausible-date fit to the next rung) and `district_modal_sowing` (drops it from the modal pool) apply the check. Bounds set from the pilot's real optical-fit date distribution — see `PROGRESS.md` T-114.
 2. **SAR fit** — VH backscatter rises with canopy development; fit phenology from the SAR series.
 3. **District modal sowing** — the district-season modal sowing date, with an uncertainty flag.
 

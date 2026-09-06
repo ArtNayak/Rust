@@ -18,12 +18,14 @@ import xarray as xr
 from omegaconf import DictConfig
 
 from pact.core.exceptions import MissingDataError, PactError
+from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 from pact.core.types import QualityFlag
 from pact.phenology.curvefit import CurveFit, fit_double_logistic
 from pact.phenology.sowing import estimate_sowing_date
 
 _STAGE = "phenology"
+_LOGGER = get_logger(__name__)
 
 
 def sar_phenology(vh_series: pd.DataFrame, gdd: xr.DataArray, cfg: DictConfig) -> CurveFit | None:
@@ -56,6 +58,40 @@ def sar_phenology(vh_series: pd.DataFrame, gdd: xr.DataArray, cfg: DictConfig) -
     except PactError:
         return None
     return fit if fit.quality_ok else None
+
+
+def sowing_date_plausible(sowing: date | str | pd.Timestamp, season: int, cfg: DictConfig) -> bool:
+    """Whether `sowing` falls inside the agronomic Rabi sowing window (ADR-0025, T-114).
+
+    The fit-quality gate (`curvefit.fit_double_logistic`) checks the *shape*
+    parameters (R², `m_s>0`, `m_a>0`, `s<a`, `va>0`) but not the calendar date
+    the fit implies. A structurally-valid double-logistic whose back-projected
+    sowing date lands in, say, March is an agronomically impossible mis-fit —
+    `anchor_with_fallback` routes it to the next rung instead of recording it
+    as CLEAN, and `district_modal_sowing` drops it from the modal pool.
+
+    Args:
+        sowing: The candidate sowing date (`date`, `datetime`, `pd.Timestamp`
+            or anything `pd.Timestamp` accepts).
+        season: Rabi season start year (C-01/C-06 `season`).
+        cfg: Composed config; reads `cfg.phenology.sowing_window` as
+            `{start: "MM-DD", end: "MM-DD"}`. `start` is in the `season`
+            calendar year; `end` is in `season` if its month is not before
+            `start`'s, else `season + 1` (the Rabi window straddles new year).
+
+    Returns:
+        `True` if `cfg.phenology.sowing_window` is unset (gate disabled) or
+        `start <= sowing <= end`, else `False`.
+    """
+    win = cfg.phenology.get("sowing_window") if "phenology" in cfg else None
+    if win is None:
+        return True
+    d = pd.Timestamp(sowing).date()
+    sm, sd = (int(x) for x in str(win["start"]).split("-"))
+    em, ed = (int(x) for x in str(win["end"]).split("-"))
+    lo = date(season, sm, sd)
+    hi = date(season if em >= sm else season + 1, em, ed)
+    return lo <= d <= hi
 
 
 def district_modal_sowing(district: str, season: int, cfg: DictConfig) -> date:
@@ -95,10 +131,16 @@ def district_modal_sowing(district: str, season: int, cfg: DictConfig) -> date:
         & parcels["sowing_date_est"].notna()
         & (parcels["anchor_method"] != "district_modal")
     ]
+    # The modal must be built from agronomically-valid anchors only -- an
+    # implausible mis-fit (T-114) that slipped through an earlier build must
+    # not drag the district mode, and must not be re-derivable here.
+    matches = matches[
+        matches["sowing_date_est"].map(lambda d: sowing_date_plausible(d, season, cfg))
+    ]
     if matches.empty:
         raise MissingDataError(
-            f"district_modal_sowing: no anchored sowing dates for district={district!r}, "
-            f"season={season} in {path}.",
+            f"district_modal_sowing: no plausibly-anchored sowing dates for "
+            f"district={district!r}, season={season} in {path}.",
             stage=_STAGE,
             reason_code="no_anchored_parcels_in_district_season",
         )
@@ -132,6 +174,11 @@ def anchor_with_fallback(
        with `uncertainty_days = nan` (not estimable at this tier — never
        fabricated, R7).
 
+    Steps 1 and 2 additionally require the back-projected sowing date to fall
+    inside `cfg.phenology.sowing_window` (`sowing_date_plausible`, T-114) — a
+    structurally-valid fit that implies an agronomically impossible sowing
+    date is a mis-fit and routes to the next rung, not recorded as CLEAN.
+
     A step's rejection (bad fit, insufficient GDD history, too few SAR
     observations) falls through to the next step rather than propagating —
     that is exactly the condition this ladder exists to route around.
@@ -153,7 +200,15 @@ def anchor_with_fallback(
             optical_fit = fit_double_logistic(t_ndvi, ndvi, cfg)
             if optical_fit.quality_ok:
                 sowing_date, uncertainty = estimate_sowing_date(optical_fit, gdd, cfg)
-                return sowing_date, uncertainty, QualityFlag.CLEAN
+                if sowing_date_plausible(sowing_date, season, cfg):
+                    return sowing_date, uncertainty, QualityFlag.CLEAN
+                _LOGGER.info(
+                    "anchor: optical fit for %s/%s implies implausible sowing %s "
+                    "(outside phenology.sowing_window) -- routing to SAR rung",
+                    district,
+                    season,
+                    sowing_date,
+                )
         except PactError:
             pass
 
@@ -161,7 +216,15 @@ def anchor_with_fallback(
     if sar_fit is not None:
         try:
             sowing_date, uncertainty = estimate_sowing_date(sar_fit, gdd, cfg)
-            return sowing_date, uncertainty, QualityFlag.PARTIAL
+            if sowing_date_plausible(sowing_date, season, cfg):
+                return sowing_date, uncertainty, QualityFlag.PARTIAL
+            _LOGGER.info(
+                "anchor: SAR fit for %s/%s implies implausible sowing %s "
+                "(outside phenology.sowing_window) -- routing to district-modal rung",
+                district,
+                season,
+                sowing_date,
+            )
         except PactError:
             pass
 

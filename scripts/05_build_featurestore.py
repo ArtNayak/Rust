@@ -216,7 +216,7 @@ def _anchor_stage(cfg) -> None:
     import xarray as xr
 
     from pact.core.types import QualityFlag
-    from pact.phenology.fallback import anchor_with_fallback
+    from pact.phenology.fallback import anchor_with_fallback, sowing_date_plausible
 
     parcels = _parcels(cfg)
     parcels["centroid_lon"] = parcels.geometry.centroid.x
@@ -288,7 +288,12 @@ def _anchor_stage(cfg) -> None:
     report: dict[str, dict] = {}
     for (district, season), g in adf.groupby(["district", "season"]):
         idx = g.index
-        anchored = g[g["anchor_method"].isin(["optical_fit", "sar_fit"])]["sowing_date_est"]
+        # T-114 defence-in-depth: these rows are already agronomic-window-gated
+        # upstream (anchor_with_fallback), but filter locally too so no
+        # implausible date can seed the district mode regardless of how a row
+        # was anchored -- a local invariant, not one inherited from a caller.
+        anchored = g.loc[g["anchor_method"].isin(["optical_fit", "sar_fit"]), "sowing_date_est"]
+        anchored = anchored[anchored.map(lambda d, s=int(season): sowing_date_plausible(d, s, cfg))]
         modal = pd.to_datetime(anchored).dt.normalize().mode()
         pending = g.index[g["anchor_method"] == "pending_modal"]
         if len(modal) and len(pending):

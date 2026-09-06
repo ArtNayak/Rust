@@ -80,6 +80,22 @@ phenology:
   # core.constants.GDD_EMERGENCE_REQUIREMENT_C -- source cited there).
   # No real per-parcel sowing records exist yet to adjust this against.
   emergence_gdd_requirement: 130.0
+  # Agronomic Rabi sowing window (T-114). The fit-quality gate checks curve
+  # SHAPE (m_s>0, m_a>0, s<a, va>0, R2); it does not check the calendar date
+  # the fit implies. A structurally-valid double-logistic whose back-projected
+  # sowing date lands outside this window is an agronomically impossible
+  # mis-fit -- anchor_with_fallback routes it to the SAR / district-modal
+  # rung, and district_modal_sowing drops it from the modal pool.
+  # "MM-DD"; start is in the Rabi season year, end in season+1 (the window
+  # straddles new year). Bounds set 2026-09-06 from the T-113 pilot's real
+  # optical-fit date distribution: the validated Nov/Dec/Jan cohort declines
+  # monotonically to ~zero by end-January, then the histogram is a flat
+  # mis-fit plateau (~75-80/week) through late March. 10-01..01-31 keeps
+  # 100% of Nov/Dec/Jan and cuts the plateau. Lenient alt: end "02-07".
+  # Recorded in PROGRESS.md T-114; revisit against the CDSE/SNAP P4 rerun.
+  sowing_window:
+    start: "10-01"
+    end: "01-31"
   # Analysis window bounds in tau (GDD since sowing) -- Q15 default,
   # core.constants.ANALYSIS_WINDOW_{START,END}_GDD_C (source cited there).
   # No real anchored phenology data exists yet to validate against.

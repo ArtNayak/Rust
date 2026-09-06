@@ -547,8 +547,10 @@ Per `WORKFLOW.md` "Phase transitions": full suite run, every criterion given an 
 
   Pilot-wide: 75% optical-fit, 2.7% SAR, 22% district-modal — below the ≥80%-non-fallback DoD, but the shortfall is **parcel-set quality, not the anchoring method**: the T-107 parcel set (its wheat mask scored ~0.5→0.89 over T-108-T-110) carries ~25% of parcels with an NDVI peak < 0.65 (non-wheat / mixed / sparse), which correctly cannot be phenology-fit and fall to fallback. Sirsa (0.7% / 3.0%) shows the method itself is sound on a cleaner sample.
 - [ ] **Sowing-date estimates validated against any available reference** — **PASS WITH CAVEAT.** No real per-parcel sowing ground truth exists (T-047). Validated against the literature IGP Rabi wheat sowing window: of the 8,987 optical-fit parcels, **75% sow in Nov-Dec** (normal window), **18% in January** (recognised "late-sown" category), 7% Feb-Apr (implausible mis-fits). 93% within the plausible agronomic window. Median `sowing_uncertainty_days` is per-fit and non-trivial.
+  - **Updated 2026-09-06 (T-114):** the 7% Feb–Apr mis-fits are no longer accepted as CLEAN — `anchor_with_fallback` now applies an agronomic sowing-window gate (`cfg.phenology.sowing_window`, `10-01`..`01-31`) and routes an out-of-window fit to the SAR / district-modal rung. Post-gate the optical-fit population is **100% within Nov 1 – Jan 31** (0 Feb–Apr). See the T-114 entry above and OBS-031 (`s_stderr`).
 - [x] **Thermal-time axis monotonic; analysis window covers the same physiological interval across districts** — **PASS.** `tau_gdd` populated on **100% of opt/sar rows** (0 null / 303,140 opt), monotonic by construction (`accumulate_gdd`). `analysis_window_tau` gives fixed GDD bounds (450-1200), i.e. the same physiological interval for every district by definition; the real per-district axes now exist.
 - [x] **Quality flags propagate to the feature table and are non-trivially distributed** — **PASS.** `quality_flag` distribution across all 651,370 rows: **0 (clean) 29%, 1 (partial) 49%, 2 (fallback-anchored) 22%**. (flag=1 conflates SAR-anchored parcels with rows whose peer/self residual couldn't be computed — a documented provisional-pilot simplification.)
+  - **Updated 2026-09-06 (T-114):** parcel-level `anchor_quality` shifted (585 Feb–Apr mis-fits moved off the CLEAN rung): whole pilot 0=74.9→70.0% / 1=2.7→3.7% / 2=22.4→26.3%; **retained 3 district-seasons 0=81.8% / 1=3.4% / 2=14.8% = 85.2% non-fallback**. Store rebuilt + re-validated: row-level `quality_flag` 0=29→27% / 1=49→47% / 2=22→26%, all 4 partitions VALID against C-05.
 - [x] **Peer neighbourhoods respect the train mask (leakage test passes)** — **PASS.** `test_build_neighbourhoods_excludes_non_train_parcels`, falsifiability-verified. The pilot ran with a provisional single train mask (all pilot parcels = train — no real P4 folds yet); the leakage guarantee holds by construction, the fold is just the whole pilot.
 - [x] **Healthy-quantile reference validated against median on a synthetic high-prevalence case** — **PASS.** `test_healthy_quantile_degrades_more_gracefully_than_median_under_high_prevalence`. Real residuals now populated: `peer_resid_ndvi` 99.6% non-null, `self_resid_ndvi` 86% non-null.
 - [x] **Absolute features retained alongside residuals (asserted in the schema)** — **PASS.** Schema keeps `gamma0_*`/`ndvi`/`ndre*` alongside `peer_resid_*`/`self_resid_ndvi`; both are populated in the store.
@@ -558,10 +560,196 @@ Per `WORKFLOW.md` "Phase transitions": full suite run, every criterion given an 
 **Outcome: PASS WITH CAVEAT.**
 - The P3 pipeline runs end to end on real data and the feature store is C-05-valid across every partition — the thing G3 exists to establish.
 - Per `03-PHASES.md` §"Fallback if G3 fails": **Ambala/2024 (51.9% fallback) is excluded and recorded here.** The other 3 district-seasons (0.7% / 3.0% / 34.2%) are retained.
+  - **Updated 2026-09-06 (T-114):** the agronomic sowing-window gate reclassified the Feb–Apr mis-fits; fallback rates are now Ambala/2023 **39.6%**, Sirsa/2023 1.1%, Sirsa/2024 3.6% (retained), Ambala/2024 **61.0%** (still excluded). Ambala/2023 is retained *precariously* (0.4 pts under the bar on provisional data) — the binding forward rule for what happens if the P4 fold rerun pushes it past 40% is stated in the **T-114** entry above: the P4 number is authoritative, strict `> 40%` → exclude with no appeal, no ad-hoc judgement.
 - The ≥80%-non-fallback DoD is not met pilot-wide (75%), but this is diagnosed to the **provisional T-107 parcel set's ~25% non-wheat contamination**, not the anchoring method (Sirsa clears it at 97-99%). The P4 rerun uses a per-fold-refit wheat mask (T-053/T-054, ADR-0006) which removes this.
 - Every number is provisional (3000-parcel sample, GEE-provisional S1/S2, single-fold references) and is superseded by the full CDSE/SNAP + P4-fold rerun.
 
 **Do not enter P4.** This closes the G3 evidentiary gap on the provisional subset; whether that is sufficient to enter P4 — given the parcel-set caveat and the one excluded district-season — is the operator's call (same posture as the G2 re-evaluation).
+
+---
+
+### T-114 — Agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence)
+**Status:** DONE
+**Started:** 2026-09-06   **Completed:** 2026-09-06 (operator-authorised, before T-053)
+
+**Why.** Investigation before T-053 (operator-requested): `anchor_with_fallback` accepts any
+double-logistic fit that clears the R²/structural gate, with **no check on the plausibility of the
+back-projected sowing date**. In the T-113 pilot this let **585 / 8987 optical-fit parcels (6.5%)**
+land a `sowing_date_est` in Feb–Apr and be recorded as `anchor_quality=0` (CLEAN). ADR-0025's
+"parameter plausibility" is currently read as curve-shape only (`m_s>0, m_a>0, s<a, va>0`); it does
+not cover the calendar date the fit implies. This is an R7 gap (a fabricated-looking anchor accepted
+silently) and P4's per-fold rebuild would bake it in.
+
+**Evidence on the window bounds** (from `pilot_ph_parcels_anchored.parquet`, 8987 optical_fit rows):
+
+| 7-day bin (sowing date) | count | | 7-day bin | count |
+|---|---|---|---|---|
+| … Dec 24 | 541 | | Jan 28 | 106 |
+| Dec 31 | 349 | | **Feb 04** | **78** |
+| Jan 07 | 424 | | Feb 11 | 75 |
+| Jan 14 | 642 | | Feb 18 | 77 |
+| Jan 21 | 193 | | Feb 25 | 81 |
+| Jan 28 | 106 | | Mar 03–24 | 66/74/54/35 |
+
+The validated "18% January late-sown" cohort declines monotonically through January (Jan 14: 642 →
+Jan 28: 106); its day-of-month 99th percentile is **Jan 30**. From **Feb 04 onward the histogram is a
+flat ~75–80/week plateau through late March** — a mis-fit background floor, not a phenological tail.
+The January cohort has **no meaningful tail approaching Feb 15**, so per the operator's conditional the
+upper bound stays at end-of-January; a plateau this distinct makes Feb grace unnecessary.
+
+**Decision — window bounds (config, tunable):**
+- `cfg.phenology.sowing_window = {start: "10-01", end: "01-31"}` — month-day; `start` falls in the
+  Rabi `season` year, `end` in `season + 1`. Lower bound `10-01` is non-clipping (earliest pilot
+  optical_fit is ~Oct 29, itself a fetch-window artefact; real IGP sowing can start early Oct).
+- Keeps 100% of the validated Nov/Dec/Jan cohort; routes the 585 Feb–Apr parcels to the SAR →
+  district-modal rungs with a recorded reason.
+- ADR-0025 amendment (one line): "parameter plausibility" includes the back-projected sowing date
+  falling within `cfg.phenology.sowing_window`; lenient alternative `end: "02-07"` noted as the knob's
+  documented upgrade path.
+
+**Plan**
+- Files modified:
+  - `src/pact/phenology/fallback.py` — add `sowing_date_plausible(d: date, season: int, cfg) -> bool`
+    (pure, ~4 lines: build the two dates from the month-day strings, `start <= d <= end`). Call it in
+    `anchor_with_fallback` after **each** of the optical and SAR rungs — a sowing date outside the
+    window falls through to the next rung (logged reason `implausible_sowing_date`, never silent,
+    never dropped, R7). Also filter `district_modal_sowing`'s candidate pool through it (the modal
+    must be computed from agronomically-valid anchors only — this is the contamination-path fix, not
+    just a forward gate).
+  - `scripts/05_build_featurestore.py` — `_anchor_stage` has its **own inline modal** at line ~291
+    (`anchored = g[... optical_fit|sar_fit ...]["sowing_date_est"]; modal = ...mode()`), it does *not*
+    call `district_modal_sowing`. Same fix there: filter `anchored` through `sowing_date_plausible`
+    before `.mode()`. (Leaves the `# ponytail:` duplication note as-is — collapsing the two modal
+    impls is a separate P4 concern.)
+  - `configs/config.yaml` — `phenology.sowing_window` block with a source comment pointing at this
+    entry.
+  - `docs/adr/02-data.md` — ADR-0025 one-line amendment (as above).
+- Public API added: `sowing_date_plausible`. No signature change to `anchor_with_fallback` /
+  `district_modal_sowing`.
+- Contracts touched: none (C-05/C-06 columns unchanged; only which `anchor_method`/`anchor_quality`
+  value a parcel gets).
+- Tests to add (`tests/unit/phenology/test_fallback.py`): (1) an optical fit whose green-up implies a
+  March sowing date routes to `PARTIAL`/`FALLBACK`, not `CLEAN` (falsifiable: passes as CLEAN without
+  the gate); (2) `district_modal_sowing` ignores an implausible-date row when computing the mode;
+  (3) a genuine mid-January date is still accepted as CLEAN (no over-rejection of the validated
+  cohort).
+- Re-verification (operator-requested — "not just gate future fits going forward"): delete the 4
+  `data/interim/gee/pilot_ph_anchor_*.parquet` fit caches and re-run
+  `05_build_featurestore.py --stage anchor,thermaltime,write,validate` on `pilot_ph` (no GEE refetch —
+  obs parquets are cached). Confirm: (a) the ~585 Feb–Apr parcels move to `sar_fit`/`district_modal`;
+  (b) the per-district-season modal `sowing_date_est` values (currently Ambala/2023 2024-01-17,
+  Ambala/2024 2024-11-09, Sirsa/2023 2023-11-25, Sirsa/2024 2024-12-07) do not move materially;
+  (c) store re-validates against C-05. Then update the G3 re-evaluation numbers in place (fallback
+  rate table, `quality_flag` distribution, the "7% Feb–Apr implausible mis-fits" line) and note the
+  Ambala/2024 >40% exclusion is unaffected (it already fails on 51.9%).
+- Risks / what could break: fallback rates rise slightly for the 3 retained district-seasons as the
+  Feb–Apr parcels move off the optical rung (expected, not a regression — those anchors were wrong).
+  Ambala/2023's 34.2% could tick up toward 40%; if it crosses, apply the ADR-0025 exclusion and
+  record it (same rule as Ambala/2024). Sirsa stays well clear.
+- Defaults assumed: window `10-01`..`01-31` (evidence above; no ADR/Q sets a number — logged here,
+  revisit against the real CDSE/SNAP fit distribution in the P4 rerun).
+
+**Observed issue filed (not fixed here):** `sowing_uncertainty_days` (= `CurveFit.s_stderr` from the
+covariance matrix) is finite but absurd for a large fraction of pilot optical fits (median ≈3.8 d, but
+90th pct ≈513 d, 99th pct ≈3e8, max ≈6e9) — near-singular Jacobians. `estimate_sowing_date` only
+rejects **non-finite** `s_stderr`, so these propagate into C-05/C-06 as a meaningless per-fit
+uncertainty. The agronomic-window gate catches the worst of them indirectly (unconstrained `s` →
+implausible date → rejected) but not all. Real fix = a finite sanity bound on `s_stderr` (or an IQR /
+bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are used. → OBS-031.
+
+**Actual (2026-09-06)**
+- What was built:
+  - `src/pact/phenology/fallback.py` — `sowing_date_plausible(sowing, season, cfg)` (pure; reads
+    `cfg.phenology.sowing_window`, returns `True` when unset so it's a no-op for callers that don't
+    configure it). Wired into `anchor_with_fallback` after **both** the optical and SAR rungs (an
+    out-of-window date logs at INFO and falls through to the next rung) and into
+    `district_modal_sowing` (the modal pool is filtered through it — an implausible mis-fit that
+    slipped an earlier build cannot drag the district mode).
+  - `configs/config.yaml` — `phenology.sowing_window: {start: "10-01", end: "01-31"}` with the
+    calibration rationale in-comment.
+  - `docs/adr/02-data.md` — ADR-0025 step-1 amendment: "parameter plausibility" includes the
+    back-projected sowing date within `sowing_window`.
+  - `tests/unit/phenology/test_fallback.py` — 3 new tests (`sowing_date_plausible` bounds incl.
+    disabled-when-unset; an agronomically-implausible optical fit routes to SAR not CLEAN;
+    `district_modal_sowing` ignores implausible-date rows). Shared fixtures recalibrated: `_good_curve`
+    green-up `t=40→25` and the anchor tests' `season 2021→2020`, so a Jan-2021 green-up back-projects
+    into the Rabi-2020-21 window `[2020-10-01, 2021-01-31]` (the old fixtures produced a Jan-2021
+    sowing date against `season=2021`, which the new gate correctly rejects — the fixtures were
+    calendar-nonsensical, not the gate).
+- Deviations from plan:
+  1. `fallback.py` gained a module logger (`get_logger`) — it had none; the plan's "logged reason"
+     needed it. One INFO line per implausible-date fall-through.
+
+- **Structural-closure audit of the modal pool** (operator-requested — confirm no ungated date can
+  reach a district-modal computation, not just that today's output is clean). Grepped every writer of
+  `anchor_method` / `sowing_date_est` / `.mode()` across `src/` + `scripts/`:
+  - `src/pact/phenology/fallback.py` — the only M09 production path. `anchor_with_fallback`'s three
+    rungs are all gated; `district_modal_sowing` filters its C-06 pool through `sowing_date_plausible`
+    **independently of `anchor_method`** — locally closed, holds no matter how a row got its date.
+  - `scripts/04_build_parcels.py` — writes no anchor columns (anchoring is entirely `05`'s job).
+  - `scripts/05_build_featurestore.py::_anchor_stage` — the only other place a district mode is
+    computed (its own inline `mode()`, not a `district_modal_sowing` call). Its pool
+    (`anchor_method ∈ {optical_fit, sar_fit}`) is populated **solely** by `anchor_with_fallback`
+    returns, so it was already *transitively* closed — but that relies on an invariant a future edit
+    could break. Per the operator instruction, the originally-planned filter is now applied there
+    **directly** (`anchored[... sowing_date_plausible ...]` before `.mode()`), currently a no-op,
+    making the pool *locally* closed. This reverses the earlier "drop the script edit" call.
+  - Verdict: **both modal paths are now structurally closed**, not merely empirically clean.
+- Re-verification — pilot re-run (`anchor` fit-cache deleted, then
+  `anchor → thermaltime → references → write → validate` on `pilot_ph`, **no GEE refetch**):
+  - **585 `optical_fit` parcels reclassified** (429 → `district_modal`, 156 → `sar_fit`), plus 37 old
+    `sar_fit` → `district_modal` (SAR fits that were themselves implausible-dated). Exactly the Feb–Apr
+    cohort.
+  - **District-modal values UNCHANGED**: Ambala/2023 `2024-01-17`, Ambala/2024 `2024-11-09`,
+    Sirsa/2023 `2023-11-25`, Sirsa/2024 `2024-12-07` — bit-identical pre/post; only the counts grew
+    (1027→1187, 1556→1830, 20→34, 89→107). The mode was already robust to the ~6% mis-fit tail; it is
+    now provably computed from in-window anchors only. This is the contamination re-verification the
+    operator asked for.
+  - Fallback rates (retained district-seasons): Ambala/2023 **34.2% → 39.6%** (still < 40%, retained —
+    but close; flag for watch in the P4 fold rerun), Sirsa/2023 0.7% → 1.1%, Sirsa/2024 3.0% → 3.6%.
+    Ambala/2024 51.9% → 61.0% (already excluded; status unchanged).
+  - **Parcel-level `anchor_quality` shift** (12,000-parcel pilot):
+    OLD (T-113) 0=74.9% / 1=2.7% / 2=22.4% → NEW (T-114) 0=70.0% / 1=3.7% / 2=26.3%.
+    Among the **3 retained** district-seasons (Ambala/2024 dropped): 0=81.8% / 1=3.4% / 2=14.8% →
+    **85.2% non-fallback**, comfortably over the G3 ≥80%-non-fallback DoD once the excluded
+    district-season is removed.
+  - **Store rebuilt and re-validated.** `thermaltime → references → write → validate` re-run on the
+    T-114 anchors (no GEE refetch). All 4 partitions **VALID against C-05** (Sirsa/2023 162,163;
+    Sirsa/2024 175,258; Ambala/2023 139,689; Ambala/2024 174,260 — same row counts as T-113). The
+    `references` stage's Ambala/2024 peer-residual step is slow (~20 min — ~1830 same-date
+    district-modal parcels make the pilot's all-parcels single-train-mask neighbourhood large; a
+    pilot-shortcut cost, gone under P4's fold-restricted neighbourhoods) but completes.
+  - **Row-level `quality_flag` distribution** (651,370 store rows): T-113 0=29% / 1=49% / 2=22% →
+    T-114 **0=27% / 1=47% / 2=26%** — the same ~4-point shift toward fallback-anchored as the
+    parcel-level move.
+- Decisions taken: window `10-01`..`01-31` (operator-confirmed 2026-09-06 from the T-113 date
+  histogram — the validated Nov/Dec/Jan cohort has no tail past end-January; Feb+ is a flat mis-fit
+  plateau).
+
+- **Ambala/2023 at 39.6% — status and forward rule** (operator-requested, decided now, not ad hoc
+  later):
+  - **This is retained-*precariously*, not retained-with-margin.** 0.4 points of headroom below the
+    `03-PHASES.md` >40% bar, on a provisional 3000-parcel GEE sample with a known ~25% non-wheat
+    contaminated parcel set. It is retained only because the rule as written is a strict `> 0.40` and
+    39.6% is below it — not because 39.6% is comfortable.
+  - **Forward rule (binding, stated before T-053):** the P4 fold rerun (real CDSE/SNAP, per-fold
+    wheat-mask refit, real folds) **recomputes the fallback rate per district-season from scratch**,
+    and that number is authoritative. Ambala/2023's provisional retention here carries **no
+    presumption** into P4. If the P4 rerun's Ambala/2023 fallback rate is `> 40%` it is excluded with
+    no appeal — identical treatment to Ambala/2024, recorded the same way. If it is `<= 40%` it stays.
+    No "it's close, keep it" / "it's close, drop it" judgement call — the threshold is the threshold,
+    evaluated once on the authoritative P4 number.
+  - Expected direction: the per-fold-refit mask (ADR-0006) removes the non-wheat parcels that can't be
+    phenology-fit and drive fallbacks, so Ambala/2023 is **more likely to drop below 34% than to rise
+    past 40%** in P4 — but "expected to improve" is why the rule above is firm, not a reason to
+    pre-exclude or hand-wave.
+- New ADRs proposed: none — ADR-0025 amended in place per its own precedent.
+- Follow-ups filed: OBS-031 (`s_stderr` explosion).
+- Verification: full suite **601 pass** (was 598; +3 new `test_fallback.py` cases); `ruff check` /
+  `ruff format` clean on `fallback.py`, `test_fallback.py`, `05_build_featurestore.py`;
+  `mypy src/pact/phenology/fallback.py` clean (tests aren't in mypy's `files` scope, per existing
+  project config). Falsifiability: with `sowing_date_plausible` neutered to `return True`, all 3 new
+  tests fail and the 11 pre-existing `test_fallback.py` tests pass.
 
 ## Task status
 
@@ -640,6 +828,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-050 Peer neighbourhoods | DONE | **LEAKAGE CRITICAL** — `build_neighbourhoods`, ADR-0013 — see Task log |
 | T-051 Peer reference / residuals | DONE | Lever L5 — `peer_reference`/`peer_residual`/`prevalence_stratum`, ADR-0013 — see Task log |
 | T-052 Self reference | DONE | `fit_early_trajectory`/`self_residual`, ADR-0013 — see Task log |
+| T-114 Agronomic sowing-window gate | DONE | Out-of-sequence M09 fix before T-053; closes an R7 gap (implausible sowing dates accepted as CLEAN). `sowing_date_plausible` gates both anchor rungs + filters the district-modal pool; ADR-0025 amended; 601 pass. Plan + Actual above the Task-status section. |
 
 ### P4 — Datasets and splits
 | Task | Status | Notes |
@@ -3514,6 +3703,7 @@ Same simpler Haryana methodology. Real result: **199/200 labelled (69 wheat, 130
 
 **Gadag/2023's background pipeline was found stopped with no completion record on resume (2026-08-31)** — the harness reported the earlier run (started before a session compaction) as stopped with no transcript marker, cause unknown (UI stop, timeout, or the prior process exiting). Diagnosis before resuming, per operator's standing instruction: 3 of 4 scenes' interim GeoTIFFs were valid (>98% finite pixels, matching every prior scene this session), but the 4th (`...T43PET_20240430...`) had the right dimensions/band count yet **100% NaN in every sampled band** — a real, silent corruption: the writer had been killed mid-write, after `rasterio` allocated the file but before any real data was written, and nothing detected it. This exposed OBS-027 (below) — fixed at the root (atomic write across all three GeoTIFF writers) before resuming, not just deleted-and-retried. Corrupt interim file and 3 stray raw leftovers (2 matching, 1 unrelated stale `.zip` from a different tile) deleted; resumed cleanly.
 
+| OBS-031 | T-114 investigation (2026-09-06) | `CurveFit.s_stderr` (from `scipy.optimize.curve_fit`'s covariance matrix, index `[2,2]`) is carried straight into C-05/C-06 as `sowing_uncertainty_days` by `estimate_sowing_date`. On the T-113 pilot's real S2 fits it is finite but frequently absurd — median ≈3.8 d, but 75th pct ≈15 d, 90th pct ≈513 d, 95th pct ≈1e5, 99th pct ≈3e8, max ≈6e9 — from near-singular Jacobians where the green-up parameter `s` is poorly constrained. `estimate_sowing_date` guards only against **non-finite** `s_stderr` (`reason_code="uncertainty_not_estimable"`), so a value of 5e9 passes. The per-fit uncertainty that ADR-0007 says is "returned and carried forward" is therefore meaningless for a large minority of parcels. | Medium (no wrong sowing *dates* from this alone — T-114's agronomic-window gate catches the subset whose `s` is so unconstrained the date is also implausible; but any downstream use of `sowing_uncertainty_days` as a weight or a `tau` error bar is corrupted) | Open — real fix: a finite sanity bound on `s_stderr` (reject / cap, with a recorded reason) or a more robust uncertainty (profile-likelihood or a small bootstrap over the series). Separate task, before the P4 CDSE/SNAP rerun's uncertainties are consumed by any model input or stratification. Not in T-114's scope (T-114 is the date gate only). |
 | OBS-030 | T-051 (2026-09-05) | `groundtruth/bags.py`'s `build_bags` computes `prevalence_stratum` with its own private `_prevalence_strata` helper (a median split on (district,season) rust-positive rate) instead of calling the real owner, `references.peer.prevalence_stratum` (M10, T-051) — `bags.py`'s own docstring already called this "superseded once T-051 lands," but T-051 landing doesn't actually let `bags.py` call it: M02 (`groundtruth`, Phase P1, fold-agnostic) importing M10 (`references`, Phase P3, fold-aware) would go **upward** against `01-ARCHITECTURE.md` §6's "import direction is strictly downward through the module map" (the automated `test_import_rules.py` doesn't happen to catch this specific pair, but the written rule is unambiguous). Deeper reason it can't be a simple call-site swap even ignoring the import direction: `build_bags` runs in Phase P1, before parcels/phenology/folds exist — M10's own dependencies aren't built yet at that point in the pipeline. The two implementations currently compute the identical algorithm on equivalent data (`bags.py` on C-01's `rust_type`, `peer.py` on C-02's `is_positive` — the same thing for a one-record-one-bag build), so no numbers are wrong today, only duplicated logic. | Low (no wrong numbers currently; a real design constraint, not an oversight) | Open — real fix is a **future bag-rebuild pass**, after real parcels/phenology/folds exist (post-Gate-G2/G3, same "this table is expected to be rebuilt then" the module docstring already says for `tau_start`/`tau_end`), calling the real `references.peer.prevalence_stratum` at that point instead of `_prevalence_strata`. No task currently owns that rebuild pass; whichever task first re-runs `build_bags` against real P3+ artifacts should wire it then, not before. |
 | OBS-029 | T-107 pilot SAR run (2026-09-03) | The `preprocess_sar` chain's terrain flattening (T-028: a **GCP + cosine approximation** of Small 2011, operator-approved scope fork — *not* full orbit-based Range-Doppler simulation) produces γ⁰ that fails `terrain_flatten`'s `gamma0_implausible` gate (>`_MAX_OUT_OF_RANGE_FRACTION` of finite pixels outside `[-35, 5]` dB) on **descending-orbit** S1A scenes over the flat Punjab/Haryana AOI, while **ascending-orbit** scenes on the same AOI pass with textbook γ⁰ (VV p1/p50/p99 = −18.9/−11.1/−3.5 dB). First seen T-107: `S1A…20231102T010038` (asc) → done; `S1A…20231212T130406` (desc) → quarantined. Likely an asymmetry in `_local_incidence_geometry`'s handling of the look direction for the descending pass, or a genuine limit of the cosine approximation there. | Medium (halves usable S1 coverage for any flat-AOI district if unaddressed; the ascending scenes are enough for G2 criterion 3, but a real feature-store run — M08 zonal SAR stats — wants both passes) | Open — not fixed in T-107 (fix = real Range-Doppler terrain correction, out of scope for T-107 and for T-028 as scoped). Whoever does the real SAR run (or a T-028 follow-up) should instrument `_local_incidence_geometry` on one descending scene, compare `cos_lia`/`theta_i` against a known-good reference (e.g. GEE `ee.Terrain` or SNAP), and decide between fixing the approximation vs. restricting the study to ascending passes and recording that. |
 | OBS-028 | T-040 parcel segmentation (2026-09-03) | `segment_parcels` uses connected-component labelling of the wheat mask — a *contiguous* wheat block (many adjacent fields with no non-wheat pixel between them) becomes a single "parcel" polygon. ADR-0005's analysis unit is the individual field; the DoD (no polygon < 0.2 ha, deterministic, counts reported) does not require field-splitting and it was left out. Real consequence: in intensively-cropped areas some returned parcels will be field *aggregates*, inflating `area_ha` and mixing varieties/sowing dates within one zonal-stats unit (the exact thing ADR-0007 phenology anchoring needs to avoid). | Medium (bounds downstream zonal-stat quality in dense wheat belts; T-041's elongation/area filters catch some but not the compact-blob case; matters for G2 and any per-field claim) | **Resolved 2026-09-03 (T-040, same session)** — `segment.py` step 2: each connected component is eroded by `cfg.parcels.split_erosion_px` (default 2); where erosion breaks it, the pieces seed a `scipy.ndimage.watershed_ift` over the composite's per-band-normalised Sobel-gradient magnitude, so the cut follows the real reflectance boundary between the fields. A component erosion does not break is kept whole (no boundary signal → no invented cut — the honest limitation stays, but fields joined by a thin neck/road, the dominant real merge cause, are now separated). `scipy`-only, no new dependency. 3 tests: splits a neck-joined pair, no-op when `split_erosion_px=0` (falsifiable pair), no over-segmentation of a uniform block. `# ponytail: re-tune split_erosion_px against a real district composite before G2` in `config.yaml`. |
