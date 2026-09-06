@@ -3,7 +3,7 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
+**Current task:** **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
 
 <details><summary>Prior current-task note (T-114 / Gate G3 close-out)</summary>
 
@@ -767,6 +767,103 @@ bootstrap uncertainty), separate task, before the P4 rerun's uncertainties are u
 
 ---
 
+### T-055 — Leakage guards (`assert_*` + `leakage_audit`) · M12 · deps T-054 (DONE)
+**Status:** DONE
+**Started:** 2026-09-06   **Completed:** 2026-09-07
+
+**READ:** `docs/04-TASKS.md` T-055 (DoD: **every guard fails on its own deliberately violating
+fixture** — demonstrated, not assumed); `docs/02-MODULES.md` M12 (`leakage.py` API — 4 `assert_*` +
+`leakage_audit`; failure modes = the 5 documented leaks); ADR-0018 (7 controls, "a guard that never
+fails is not a guard", verification via `tests/test_leakage.py`); `docs/05-DATA-CONTRACTS.md` C-07
+(`Fold` — carries `train_bag_ids/val/test`, `train_parcel_ids`, `group_assignment`, `train_districts`,
+`train_seasons`), C-08 (`Neighbourhood` — `set(neighbour_ids) ⊆ Fold.train_parcel_ids`, LEAKAGE
+CRITICAL); `docs/03-PHASES.md` G4 ("Leakage audit report produced for one full fold of each regime").
+`generate_pseudolabels` (M14) returns a bare `pd.DataFrame` — no contract number; guard checks its
+`district`/`season` columns against the fold.
+
+**Scope boundary.** T-055 = `src/pact/splits/leakage.py` (the 4 guards + `AuditReport` +
+`leakage_audit`) and its unit tests `tests/unit/splits/test_leakage.py` (one passing + one violating
+fixture per guard). **Not** in T-055: `tests/test_leakage.py` — the cross-cutting CI suite over all
+five leaks with real M10/M07 artifacts (T-056); the G4 gate evaluation itself (end of P4); wiring
+`leakage_audit` into a gate script.
+
+**Plan**
+- Files created:
+  - `src/pact/splits/leakage.py` —
+    - `class LeakageError` is reused from `pact.core.exceptions` (already exists) — guards raise it.
+    - `@dataclass(frozen=True) class AuditReport:` `regime: str`, `fold_id: int`, `passed: bool`,
+      `checks: dict[str, str]` (check name → `"pass"` or the failure message). Small, JSON-able —
+      no contract, it is a P4-gate diagnostic, decision logged below.
+    - `assert_no_parcel_overlap(folds: list[Fold], bags: pd.DataFrame) -> None` — within each fold,
+      train/val/test parcel sets pairwise disjoint (C-07); across folds, **test** parcel sets
+      pairwise disjoint (G4 "no parcel appears in two folds"). Needs `bags` to resolve
+      `bag_id → parcel_ids` — `Fold` carries only `train_parcel_ids`, so the artifact is required
+      (same shape as the other guards, which each take `(artifact, fold)`).
+    - `assert_no_group_split(folds: list[Fold]) -> None` — from `Fold.group_assignment`: within each
+      fold the train/val/test group-sets are pairwise disjoint; across folds no `group_id` in two
+      folds' test sets. Folds-only, no extra artifact.
+    - `assert_neighbourhoods_within_fold(neigh: Mapping[str, Neighbourhood], fold: Fold) -> None` —
+      every `nb.neighbour_ids ⊆ set(fold.train_parcel_ids)` (C-08). Duck-typed on `.neighbour_ids`;
+      `Neighbourhood` imported only under `TYPE_CHECKING` (no runtime `splits → references` coupling).
+    - `assert_pseudolabels_in_domain(pl: pd.DataFrame, fold: Fold) -> None` — `set(pl["district"]) ⊆
+      set(fold.train_districts)` and `set(pl["season"]) ⊆ set(fold.train_seasons)`. `KeyError`-safe:
+      raise `LeakageError` (not bare KeyError) if the columns are absent.
+    - `leakage_audit(fold: Fold, artifacts: dict) -> AuditReport` — runs each guard whose artifact is
+      present in `artifacts` (`"folds"`, `"bags"`, `"neighbourhoods"`, `"pseudolabels"`), catches
+      `LeakageError`, records per-check pass/detail, `passed = all pass`. `group_split` always runs
+      (folds-only; falls back to `[fold]` if `"folds"` absent).
+  - `tests/unit/splits/test_leakage.py` — per guard: a clean fixture that passes, a violating fixture
+    that must `pytest.raises(LeakageError)`. Plus one `leakage_audit` test: clean artifacts →
+    `passed is True`; one poisoned artifact → `passed is False` and the offending check names the leak.
+- Files modified: none. (`src/pact/splits/__init__.py` is empty and stays empty — consumers import
+  from `pact.splits.leakage` directly, matching how `regimes`/`blocks` are imported today.)
+- Public API added: `AuditReport`, `assert_no_parcel_overlap`, `assert_no_group_split`,
+  `assert_neighbourhoods_within_fold`, `assert_pseudolabels_in_domain`, `leakage_audit`.
+- Contracts touched: reads C-07, C-08 (no writes). `AuditReport` is a new in-memory type, no contract.
+- Tests to add: `test_leakage.py` as above — ~10 cases, each guard's violating fixture is the DoD
+  demonstration.
+- Risks / what could break: none expected — new module, no existing caller. `make_splits` already
+  enforces the within-fold invariants in `_build_fold`; these guards are the standalone audit-time
+  re-check (deliberate redundancy, per ADR-0018).
+- Defaults assumed: **`assert_no_parcel_overlap` takes `(folds, bags)` not `(folds)`** — the spec
+  sketch in `02-MODULES.md` shows `(folds)` but `Fold` does not carry per-split parcel ids, only
+  `train_parcel_ids`; resolving test/val parcels needs the bag frame. Concretizing a `...`-body spec
+  signature, not a contract change. `AuditReport` shape is unspecified anywhere — chosen minimal
+  (`regime/fold_id/passed/checks`); no `08-OPEN-QUESTIONS.md` item covers it.
+
+**Actual**
+- What was built: `src/pact/splits/leakage.py` — `AuditReport` (frozen dataclass:
+  `regime/fold_id/passed/checks`), the four guards, `leakage_audit`. Guards raise
+  `pact.core.exceptions.LeakageError` (already existed — no new exception type). Each guard checks
+  the within-fold invariant and, where applicable, the cross-fold one ("not tested in two folds").
+  `leakage_audit` always runs `group_split`, plus `parcel_overlap` /
+  `neighbourhoods_within_fold` / `pseudolabels_in_domain` when their artifact is in the `artifacts`
+  dict; catches `LeakageError` per check; `passed = all passed`. `tests/unit/splits/test_leakage.py`
+  — 15 cases: one clean + one violating fixture per guard (`pytest.raises(LeakageError)`) plus three
+  `leakage_audit` cases.
+- Deviations from plan:
+  - `assert_no_parcel_overlap(folds, bags)` — took the `bags` param as planned (spec sketch showed
+    `(folds)` only; `Fold` has no test/val parcel ids). Logged as a default above.
+  - `assert_neighbourhoods_within_fold` — typed `neigh` as `Mapping[str, Neighbourhood]` with
+    `Neighbourhood` imported only under `TYPE_CHECKING`; runtime duck-types on `.neighbour_ids`. The
+    import-rule test does not forbid `splits → references` (references imports nothing from splits,
+    no cycle), but type-only keeps zero coupling.
+  - Added `test_pseudolabels_in_domain_raises_when_columns_missing` beyond the plan — the guard
+    raises `LeakageError` (not a bare `KeyError`) when `district`/`season` are absent; that path
+    needs its own check.
+- Decisions taken: `AuditReport` shape minimal (`regime/fold_id/passed/checks: dict[str,str]`) — a
+  P4-gate diagnostic, not a persisted contract, nothing in the docs specifies it.
+- Defaults assumed: as recorded under Plan. No `08-OPEN-QUESTIONS.md` item applies; nothing BLOCKING.
+- New ADRs proposed: none.
+- Follow-ups filed: none.
+- Verification: universal checklist + P4 leakage checklist. The guards compute nothing from outside
+  a fold — they *check* fold boundaries, so cannot themselves leak. Full suite **642 pass** (was
+  627; +15). `ruff check` / `ruff format` clean; `mypy src/pact/splits/leakage.py` clean;
+  import-rule tests pass (14). **Falsifiability demonstrated:** neutering
+  `assert_neighbourhoods_within_fold` to an early `return` → `test_neighbourhoods_within_fold_raises_
+  on_test_peer` and `test_leakage_audit_flags_one_poisoned_artifact` fail (2 failed, 13 passed);
+  restored after. The cross-cutting real-artifact suite is T-056.
+
 ### T-054 — Blocking and grouping (`spatial_blocks`, `group_overlapping_windows`) · M12 · deps T-053 (DONE)
 **Status:** DONE
 **Started:** 2026-09-06   **Completed:** 2026-09-06
@@ -1048,7 +1145,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-053 Split regimes | DONE | `splits/regimes.py`: `Fold`, `make_splits`, R1–R5, `write_folds`/`load_folds` (C-07). Ambala/2024 exclusion built in. 616 pass. Code + synthetic-fixture tested (no real bags.parquet). G4-crit-8 normalization gap confirmed real → amendment proposed for pre-T-057 decision. |
 | T-054 Blocking and grouping | DONE | `splits/blocks.py`: `spatial_blocks` (C-12 `block_id`), `group_overlapping_windows` (scipy `DisjointSet`). `make_splits` consolidates `group_id` before splitting so cross-record overlapping windows never split across folds. 627 pass. See Task log. |
-| T-055 Leakage guards | TODO | Must fail on violating fixtures |
+| T-055 Leakage guards | DONE | `splits/leakage.py`: `AuditReport` + 4 `assert_*` guards + `leakage_audit`. Every guard has a violating fixture it catches (`pytest.raises(LeakageError)`); falsifiability demonstrated. 642 pass. See Task log. |
 | T-056 Leakage test suite | TODO | |
 | T-057 Tokenization | TODO | Lever L1 — no interpolation |
 | T-058 Bag dataset | TODO | |
