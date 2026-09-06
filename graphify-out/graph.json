@@ -7839,6 +7839,118 @@
       "_origin": "ast"
     },
     {
+      "id": "tests_test_leakage",
+      "label": "test_leakage.py",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_fold",
+      "label": "_fold()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L42",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_bags",
+      "label": "_bags()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L64",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_py_dataframe",
+      "label": "DataFrame",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_nb",
+      "label": "_Nb",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L68",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_py_namedtuple",
+      "label": "NamedTuple",
+      "file_type": "code",
+      "source_file": "",
+      "source_location": "",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_test_leak_parcel_in_two_folds",
+      "label": "test_leak_parcel_in_two_folds()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L75",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_test_leak_overlapping_windows_group_split",
+      "label": "test_leak_overlapping_windows_group_split()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L102",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_test_leak_neighbourhood_crosses_fold",
+      "label": "test_leak_neighbourhood_crosses_fold()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L113",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_test_leak_mask_fit_on_all_data",
+      "label": "test_leak_mask_fit_on_all_data()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L122",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_test_leak_pseudolabels_from_held_out_domain",
+      "label": "test_leak_pseudolabels_from_held_out_domain()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L141",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "label": "test_every_documented_leak_has_a_failing_fixture()",
+      "file_type": "code",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L150",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_rationale_1",
+      "label": "Cross-cutting leakage suite — T-056, ADR-0018. Always runs in CI.  One deliberat",
+      "file_type": "rationale",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L1",
+      "_origin": "ast"
+    },
+    {
+      "id": "tests_test_leakage_rationale_151",
+      "label": "A guard that never fails is not a guard (ADR-0018).",
+      "file_type": "rationale",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L151",
+      "_origin": "ast"
+    },
+    {
       "id": "tests_unit_init",
       "label": "__init__.py",
       "file_type": "code",
@@ -40779,6 +40891,401 @@
       "_origin": "ast"
     },
     {
+      "source": "tests_test_leakage",
+      "target": "inspect",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L21",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pathlib",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L22",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "typing",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L23",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "geopandas",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L25",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pandas",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L26",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pytest",
+      "relation": "imports",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L27",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "shapely_geometry",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L28",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pact_core_exceptions",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L30",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pact_parcels_cropmask",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L31",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pact_phenology_curvefit",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L32",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pact_splits_leakage",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L33",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "pact_splits_regimes",
+      "relation": "imports_from",
+      "context": "import",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L39",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_fold",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L42",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_bags",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L64",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_bags",
+      "target": "tests_test_leakage_py_dataframe",
+      "relation": "references",
+      "context": "return_type",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L64",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_nb",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L68",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_nb",
+      "target": "tests_test_leakage_py_namedtuple",
+      "relation": "inherits",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L68",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_test_leak_parcel_in_two_folds",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L75",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_test_leak_overlapping_windows_group_split",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L102",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_test_leak_neighbourhood_crosses_fold",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L113",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_test_leak_mask_fit_on_all_data",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L122",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_test_leak_pseudolabels_from_held_out_domain",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L141",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage",
+      "target": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L150",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_bags",
+      "target": "tests_test_leakage_py_dataframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L65",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_parcel_in_two_folds",
+      "target": "tests_test_leakage_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L76",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_parcel_in_two_folds",
+      "target": "tests_test_leakage_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L84",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_overlapping_windows_group_split",
+      "target": "tests_test_leakage_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L105",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_neighbourhood_crosses_fold",
+      "target": "tests_test_leakage_nb",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L114",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_neighbourhood_crosses_fold",
+      "target": "tests_test_leakage_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L116",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_pseudolabels_from_held_out_domain",
+      "target": "tests_test_leakage_py_dataframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L142",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_pseudolabels_from_held_out_domain",
+      "target": "tests_test_leakage_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L144",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "tests_test_leakage_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L154",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "tests_test_leakage_bags",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L155",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "tests_test_leakage_nb",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L161",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "tests_test_leakage_py_dataframe",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L164",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_rationale_1",
+      "target": "tests_test_leakage",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L1",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_rationale_151",
+      "target": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "relation": "rationale_for",
+      "confidence": "EXTRACTED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L151",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
       "source": "tests_unit_acquisition_test_download",
       "target": "hashlib",
       "relation": "imports",
@@ -69653,6 +70160,36 @@
       "_origin": "ast"
     },
     {
+      "source": "tests_test_leakage_nb",
+      "target": "src_pact_core_exceptions_leakageerror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L30",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_nb",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L30",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_nb",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "uses",
+      "confidence": "INFERRED",
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L39",
+      "weight": 0.8,
+      "_origin": "ast"
+    },
+    {
       "source": "tests_unit_acquisition_test_download_fakeresponse",
       "target": "src_pact_core_exceptions_pacterror",
       "relation": "uses",
@@ -72563,6 +73100,210 @@
       "confidence_score": 0.8,
       "source_file": "src/pact/splits/regimes.py",
       "source_location": "L405",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_fold",
+      "target": "src_pact_splits_regimes_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L61",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_parcel_in_two_folds",
+      "target": "src_pact_core_exceptions_leakageerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L95",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_parcel_in_two_folds",
+      "target": "src_pact_splits_leakage_assert_no_parcel_overlap",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L96",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_overlapping_windows_group_split",
+      "target": "src_pact_core_exceptions_leakageerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L106",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_overlapping_windows_group_split",
+      "target": "src_pact_splits_leakage_assert_no_group_split",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L107",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_neighbourhood_crosses_fold",
+      "target": "src_pact_core_exceptions_leakageerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L115",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_neighbourhood_crosses_fold",
+      "target": "src_pact_splits_leakage_assert_neighbourhoods_within_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L116",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_mask_fit_on_all_data",
+      "target": "src_pact_core_exceptions_pacterror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L129",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_mask_fit_on_all_data",
+      "target": "src_pact_parcels_cropmask_fit_wheat_classifier",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L130",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_mask_fit_on_all_data",
+      "target": "src_pact_phenology_curvefit_fit_double_logistic",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L135",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_pseudolabels_from_held_out_domain",
+      "target": "src_pact_core_exceptions_leakageerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L143",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_leak_pseudolabels_from_held_out_domain",
+      "target": "src_pact_splits_leakage_assert_pseudolabels_in_domain",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L144",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "src_pact_splits_leakage_assert_no_parcel_overlap",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L153",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "src_pact_splits_leakage_assert_no_group_split",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L157",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "src_pact_splits_leakage_assert_neighbourhoods_within_fold",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L160",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "src_pact_splits_leakage_assert_pseudolabels_in_domain",
+      "relation": "calls",
+      "context": "call",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L163",
+      "weight": 1.0,
+      "_origin": "ast"
+    },
+    {
+      "source": "tests_test_leakage_test_every_documented_leak_has_a_failing_fixture",
+      "target": "src_pact_core_exceptions_leakageerror",
+      "relation": "indirect_call",
+      "context": "argument",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "source_file": "tests/test_leakage.py",
+      "source_location": "L168",
       "weight": 1.0,
       "_origin": "ast"
     },
