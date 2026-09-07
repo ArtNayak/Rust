@@ -64,6 +64,7 @@ actually fixes this for large ones.
 
 from __future__ import annotations
 
+import os
 import warnings
 from pathlib import Path
 from typing import cast
@@ -243,7 +244,7 @@ def seasonal_composite(scenes: list[Path], cfg: DictConfig) -> Path:
     # Write to a sibling .tmp then rename on success (OBS-027) -- same reason
     # as chain.py's writer: a killed process must never leave a corrupt file
     # at the path a caller's existence-check would trust.
-    tmp_path = out_path.with_name(out_path.name + ".tmp")
+    tmp_path = out_path.with_name(f"{out_path.name}.{os.getpid()}.tmp")  # see optical chain.py
     with rasterio.open(
         tmp_path,
         "w",
@@ -353,7 +354,7 @@ def phenophase_composite(windows: dict[str, list[Path]], cfg: DictConfig) -> Pat
         get_paths(cfg).interim / "sentinel2_composite" / f"pheno_{hash_dataset(all_inputs)}.tif"
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = out_path.with_name(out_path.name + ".tmp")
+    tmp_path = out_path.with_name(f"{out_path.name}.{os.getpid()}.tmp")  # see optical chain.py
     with rasterio.open(
         tmp_path,
         "w",

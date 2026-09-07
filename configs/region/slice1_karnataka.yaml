@@ -25,11 +25,16 @@ provisional: true
 
 districts:
   - Dharwad     # 27 pos / 23 mod+
-  - Belgaum     # 22 / 22   (needs wheat-mask labels — see prereq 2)
   - Bagalkot    # 11 / 10
   - Gadag       #  4 /  2
+  # Belgaum (22 pos) deferred to slice 1b — its wheat-mask labels only exist
+  # for 2021 (WorldCereal); needs the claude_visual_review pass first.
 
-seasons: [2017, 2019, 2020, 2021, 2023, 2024]   # union of the four districts' positive seasons
+# Recent seasons only for the first pass: pre-2023 S2 is the N0500 reprocessed
+# vintage (offline / tape-staged on CDSE → ~20 min/scene download-retry loop);
+# 2023-24 products are online and fast. Older seasons added in slice 1b once
+# the recent-season bags.parquet + Gate G4 land.
+seasons: [2023, 2024]
 
 season_window:
   start_month_day: "11-01"

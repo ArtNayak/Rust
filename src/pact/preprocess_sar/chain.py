@@ -255,7 +255,7 @@ def _write_interim_geotiff(path: Path, bands: dict[str, xr.DataArray], dst_crs: 
     # GRD footprint at 10 m is ~10 GB), BigTIFF (a full GRD scene exceeds the
     # 4 GB classic-TIFF cap), and a .tmp-then-rename so a killed process never
     # leaves a corrupt file where `process_batch`'s existence-check trusts it.
-    tmp_path = path.with_name(path.name + ".tmp")
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # see optical chain.py
     with rasterio.open(
         tmp_path,
         "w",

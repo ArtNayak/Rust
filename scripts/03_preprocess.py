@@ -307,7 +307,12 @@ def stage_composite(cfg_opt) -> None:
     # this fresh process no rioxarray handle holds them: Windows WinError 32
     # on in-run cleanup) and extracted .SAFE dirs (~1 GB each). Anything still
     # needed gets re-downloaded/reprocessed (status still null).
-    for stale in (get_paths(cfg_opt).interim / "sentinel2").glob("*.tif"):
+    # "*.tif*" not "*.tif" — also sweeps a "*.tif.tmp" / "*.clip.tif" an
+    # interrupted or AV-locked write left behind. A surviving stale ".tif.tmp"
+    # is what makes GDAL's next `open(tmp, "w")` hit "Deleting ... failed:
+    # Permission denied" (Windows Defender briefly locks a just-written file)
+    # and quarantine an otherwise-good scene.
+    for stale in (get_paths(cfg_opt).interim / "sentinel2").glob("*.tif*"):
         stale.unlink(missing_ok=True)
     for safe in (get_paths(cfg_opt).raw / "optical").glob("*.SAFE"):
         shutil.rmtree(safe, ignore_errors=True)

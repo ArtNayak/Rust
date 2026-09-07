@@ -231,7 +231,11 @@ def _write_interim_geotiff(
     # mid-write (OBS-027: a background pilot run stopped abruptly, e.g. by a
     # session compaction) must never leave a corrupt file sitting at `path`,
     # since pilot_district.py's resume logic trusts `path.exists()` alone.
-    tmp_path = path.with_name(path.name + ".tmp")
+    # pid-suffixed: a stale ".tmp" from a crashed prior run of a *different*
+    # process must not collide (GDAL would try to delete it and hit a Windows
+    # Defender lock → "Deleting ... failed: Permission denied"). Same-process
+    # retries are safe — the sweep clears the dir at stage start.
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     with rasterio.open(
         tmp_path,
         "w",
