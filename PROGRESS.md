@@ -1036,6 +1036,85 @@ G5 criterion) and the per-fold reruns. Same as the T-107/T-113 pilot.
 - **Next:** `stage_composite` → `04_build_parcels` (mask/segment/parcels) → `05_build_featurestore`
   (GEE obs → anchor → references → write → validate) → `build_bags` → write `06_build_splits.py`.
 
+### T-118 — `06_build_splits.py` + `splits/build.py` (closes OBS-032) · M12
+**Status:** IN_PROGRESS · filed 2026-09-08 (operator-directed: build now, real end-to-end pass after T-117)
+
+**Design (operator-confirmed).** Per-fold **overlay parquets** keyed on `obs_id` (option b — not a
+25× per-fold feature store). `BagDataset` merge is **total or it raises**: a base-store `obs_id` with
+no overlay row raises `PactError`, never passes through unmerged; a stray overlay `obs_id` also raises.
+
+**`splits/build.py` contains ZERO new leakage-sensitive logic** — it is pure sequencing of
+already-DONE, already-unit-tested library functions (`make_splits`/`write_folds` T-053,
+`build_neighbourhoods` T-050, `peer_reference`/`peer_residual` T-051, `fit_normalizer`/
+`write_normalizer` T-115, `leakage_audit` T-055). Nothing is fitted or computed inline; the module
+just calls, in order, and serialises the outputs. To be stated verbatim in the M12 amendment.
+
+**Plan**
+- NEW `src/pact/splits/build.py`:
+  - `build_all_splits(bags, obs, parcels, cfg, regimes=None) -> dict[str, list[AuditReport]]` —
+    for each regime: `make_splits` → `write_folds`; per fold: `fit_normalizer`+`write_normalizer`
+    (control 6); `build_neighbourhoods(train_mask=fold.train_parcel_ids)` → serialise C-08 →
+    `peer_reference`+`peer_residual` → write the fold overlay (control 3); `leakage_audit(fold,
+    {folds, bags, neighbourhoods})` → per-regime `leakage_audit.json` (G4 crit-9).
+  - `merge_fold_overlay(obs, overlay) -> pd.DataFrame` — inner-semantics but **`set(obs.obs_id) ==
+    set(overlay.obs_id)` asserted both ways**; overlay's `peer_resid_*` columns overwrite base;
+    raises `PactError(reason_code="overlay_obs_mismatch")` otherwise.
+  - `write_fold_overlay` / `load_fold_overlay`, `write_neighbourhoods` (C-08 serialiser — no such
+    writer exists yet, `build_neighbourhoods` only returns the dict).
+- NEW `scripts/06_build_splits.py` — thin CLI (`--region`, `--regime {R1..R5,all}`); loads
+  `bags.parquet` + feature store + `parcels.parquet`, calls `build_all_splits`, prints the audit
+  table. No logic (`01-ARCHITECTURE.md` §6).
+- MOD `src/pact/datasets/bagset.py` — `BagDataset.__init__(..., overlay: pd.DataFrame | None = None)`;
+  if given → `merge_fold_overlay(obs, overlay)` before grouping. `None` is the **explicit** single-fold
+  / synthetic opt-out (documented). No other behaviour change.
+- **Scope boundary — what `build.py` does NOT do:** the per-fold **wheat-mask refit** is
+  `04_build_parcels`'s job (already LODO-refit — control 4). Per-parcel **phenology** double-logistic
+  fits are within-parcel → fold-independent by construction (control 5, first clause) → not in the
+  overlay. The **district-modal phenology fallback**'s train-pool restriction is a `ponytail:` deferred
+  item: phenology-fallback-under-district-holdout is genuinely unsolved (a held-out district under
+  R2/R4 has no train peers to build a district modal from). Recorded, not hidden; revisited when
+  T-117's real wheat-filtered fallback rate is known.
+- Contracts: **new C-17 — Fold observation overlay** (`data/processed/splits/{regime}/fold_{k}/
+  obs_overlay.parquet`, PK `obs_id`, + the 4 `peer_resid_*` cols, one row per feature-store row).
+  Per-regime `leakage_audit.json` noted under M12. C-08 writer added (path already declared).
+- Tests: `tests/unit/splits/test_build.py` — synthetic obs+bags+parcels (all CLEAN-anchored, no
+  fallback): all 5 regimes generate; per-fold `normalizer.json` written and differs across folds;
+  overlay parquet has the `peer_resid_*` cols and every `obs_id`; `leakage_audit` passes;
+  `merge_fold_overlay` raises on a dropped and on an added `obs_id` (falsifiability). Extend
+  `test_bagset.py` — overlay merge applied; missing-overlay-row raises.
+- Docs: `02-MODULES.md` M12 (`build.py` API + the zero-new-logic statement), `01-ARCHITECTURE.md`
+  tree, `05-DATA-CONTRACTS.md` C-17.
+- Risks: `build_neighbourhoods` cost × 5 regimes × 5 folds on the real store (moderate — it's a
+  k-NN over centroids, not a fit). The synthetic test proves wiring only — **explicitly NOT G4
+  evidence**; the real end-to-end pass (T-117 bags) produces that.
+
+**Actual (2026-09-08) — DONE (synthetic; real end-to-end pending T-117 bags)**
+- `src/pact/splits/build.py` (NEW): `build_all_splits(bags, obs, parcels, cfg, paths, regimes=None)`,
+  `merge_fold_overlay` (total-or-raises, `reason_code="overlay_obs_mismatch"`), `write_fold_overlay` /
+  `load_fold_overlay` / `write_neighbourhoods` (C-08 serialiser — none existed). A regime `make_splits`
+  can't form (R5 with empty `r5_test_regions`; too few districts) → `[]`, logged, not fatal.
+- `scripts/06_build_splits.py` (NEW): thin CLI, `--region` / `--regime {r1_random…r5_hardtransfer,all}`.
+- `src/pact/datasets/bagset.py`: `BagDataset.__init__(..., overlay=None)` → `merge_fold_overlay` if
+  given; `None` is the documented single-fold opt-out. Top-level `from pact.splits.build import
+  merge_fold_overlay` (import-rules 14 pass — M11→M12 is downward).
+- Contracts: **C-17** (`05-DATA-CONTRACTS.md`) — fold obs overlay parquet, PK `obs_id`, 4
+  `peer_resid_*` cols, total-merge invariant. `leakage_audit.json` noted as a G4 diagnostic (not a
+  cross-module contract). C-08 writer added (path was declared, no writer).
+- Docs: `02-MODULES.md` M12 (`build.py` API + **the verbatim "CONTAINS ZERO NEW LEAKAGE-SENSITIVE
+  LOGIC"** statement + the "what it does NOT recompute" scope box), `01-ARCHITECTURE.md` tree.
+- Tests: `tests/unit/splits/test_build.py` (5, module-scoped fixture) — all 5 regimes attempted, R5
+  → `[]`; per-fold `normalizer.json` written and `center` differs across folds; overlay parquet has
+  every `obs_id` + the 4 resid cols; `leakage_audit` PASS every fold; `merge_fold_overlay` raises on
+  a dropped and on a stray `obs_id`. `test_bagset.py` +4 — overlay merges / overwrites stale resid,
+  missing-base-row raises, stray-overlay-row raises, `overlay=None` opt-out.
+- Verification: `ruff`/`format`/`mypy` clean; `test_import_rules` 14 pass; full suite (below).
+  **This is orchestration-only evidence — NOT Gate G4.** G4 crit-8/9 wait on the real slice-1 bags
+  (T-117): then `06_build_splits.py --region slice1_karnataka` produces the per-regime
+  `leakage_audit.json` that IS the G4 evidence.
+- Deviations from plan: `build_all_splits` gained a `try/except PactError` around `make_splits` so an
+  un-formable regime (R5 today) is recorded as `[]` rather than aborting the whole build. Small
+  robustness wrap, no leakage logic. Recorded here.
+
 ---
 
 ### T-114 — Agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence)
@@ -5097,7 +5176,7 @@ Same simpler Haryana methodology. Real result: **199/200 labelled (69 wheat, 130
 **Gadag/2023's background pipeline was found stopped with no completion record on resume (2026-08-31)** — the harness reported the earlier run (started before a session compaction) as stopped with no transcript marker, cause unknown (UI stop, timeout, or the prior process exiting). Diagnosis before resuming, per operator's standing instruction: 3 of 4 scenes' interim GeoTIFFs were valid (>98% finite pixels, matching every prior scene this session), but the 4th (`...T43PET_20240430...`) had the right dimensions/band count yet **100% NaN in every sampled band** — a real, silent corruption: the writer had been killed mid-write, after `rasterio` allocated the file but before any real data was written, and nothing detected it. This exposed OBS-027 (below) — fixed at the root (atomic write across all three GeoTIFF writers) before resuming, not just deleted-and-retried. Corrupt interim file and 3 stray raw leftovers (2 matching, 1 unrelated stale `.zip` from a different tile) deleted; resumed cleanly.
 
 | OBS-033 | T-057 (2026-09-07) | `pad_and_mask` raises `sequence_exceeds_max_len` when a `TokenSequence` has more than `max_len` (128, ADR-0015) tokens — it never truncates. But met features are district-scale **daily** (C-05), so one parcel-season's combined SAR+optical+met token stream can plausibly exceed 128 over the ADR-0007 analysis window (~120 met days alone). No ADR or DoD specifies a truncation/windowing policy, so `tokenize_parcel` + `pad_and_mask` deliberately don't invent one. | Medium (a real end-to-end `BagDataset` over the true feature store will hit the raise for dense-met parcels until a policy exists; synthetic-fixture tests don't) | Open — T-058 (`BagDataset`) or T-059 (`temporal_subsample`) must decide: per-modality `max_len`, a met-stream windowing/downsample before tokenization, or a global keep-latest-N with a recorded rationale. Whichever task first runs tokenization against real C-05 rows owns the decision; not resolvable now (nothing real to size it against). **Classified 2026-09-07 (G4 eval): deferred past G4 — a modelling-capacity / truncation-policy question, NOT a leakage question, so it does not bear on Gate G4; MUST be resolved before P5/P6 trains on real tokenized sequences.** |
-| OBS-032 | T-115 (2026-09-07) | `scripts/06_build_splits.py` is declared in `01-ARCHITECTURE.md` §4 but does not exist. Nothing wires the M12 pipeline end to end for a real run: `make_splits` → `write_folds` → (per fold) `fit_normalizer` → `write_normalizer`, then `build_neighbourhoods` etc. T-053–T-056 + T-115 are all code-plus-synthetic-fixture-tested; none produced a real `data/processed/splits/` tree because there is no real `bags.parquet` (OBS-004) or feature store yet. `fit_normalizer`/`apply_normalizer` are unit-proven but have never run against a real C-05 frame. | Medium (blocks Gate G4's "leakage audit report produced for one full fold of each regime" and "normalization refit per fold demonstrated end-to-end" — both need a real run) | **In progress 2026-09-07** — G4-evidence rerun authorized (operator, option 3): build `scripts/06_build_splits.py` wiring the full per-fold chain (`make_splits → write_folds →` per fold {wheat-mask refit → phenology anchor → peer references → `fit_normalizer` → `write_normalizer`}), run it against the **GEE pilot feature store** (Ambala+Sirsa, full parcel set, all 5 regimes), produce per-regime `leakage_audit` reports. Provisional (G2/G3 caveat class). CDSE/SNAP moved to a pre-P5 / G5 criterion. |
+| OBS-032 | T-115 (2026-09-07) | `scripts/06_build_splits.py` is declared in `01-ARCHITECTURE.md` §4 but does not exist. Nothing wires the M12 pipeline end to end for a real run: `make_splits` → `write_folds` → (per fold) `fit_normalizer` → `write_normalizer`, then `build_neighbourhoods` etc. T-053–T-056 + T-115 are all code-plus-synthetic-fixture-tested; none produced a real `data/processed/splits/` tree because there is no real `bags.parquet` (OBS-004) or feature store yet. `fit_normalizer`/`apply_normalizer` are unit-proven but have never run against a real C-05 frame. | Medium (blocks Gate G4's "leakage audit report produced for one full fold of each regime" and "normalization refit per fold demonstrated end-to-end" — both need a real run) | **CODE DONE 2026-09-08 (T-118)** — `scripts/06_build_splits.py` + `src/pact/splits/build.py` written and synthetic-fixture-tested (`build_all_splits` sequences make_splits/write_folds → per-fold fit_normalizer/write + train-masked peer-residual overlay C-17 + leakage_audit → per-regime `leakage_audit.json`). `BagDataset` gains an `overlay` param (total-merge or raise). ZERO new leakage logic — pure sequencing of DONE functions (verbatim in M12). **Still open:** the *real* end-to-end run + the per-regime audit reports that ARE Gate G4 evidence — waits on T-117's real `slice1_karnataka_bags.parquet`. |
 | OBS-031 | T-114 investigation (2026-09-06) | `CurveFit.s_stderr` (from `scipy.optimize.curve_fit`'s covariance matrix, index `[2,2]`) is carried straight into C-05/C-06 as `sowing_uncertainty_days` by `estimate_sowing_date`. On the T-113 pilot's real S2 fits it is finite but frequently absurd — median ≈3.8 d, but 75th pct ≈15 d, 90th pct ≈513 d, 95th pct ≈1e5, 99th pct ≈3e8, max ≈6e9 — from near-singular Jacobians where the green-up parameter `s` is poorly constrained. `estimate_sowing_date` guards only against **non-finite** `s_stderr` (`reason_code="uncertainty_not_estimable"`), so a value of 5e9 passes. The per-fit uncertainty that ADR-0007 says is "returned and carried forward" is therefore meaningless for a large minority of parcels. | Medium (no wrong sowing *dates* from this alone — T-114's agronomic-window gate catches the subset whose `s` is so unconstrained the date is also implausible; but any downstream use of `sowing_uncertainty_days` as a weight or a `tau` error bar is corrupted) | Open — real fix: a finite sanity bound on `s_stderr` (reject / cap, with a recorded reason) or a more robust uncertainty (profile-likelihood or a small bootstrap over the series). Separate task, before the P4 CDSE/SNAP rerun's uncertainties are consumed by any model input or stratification. Not in T-114's scope (T-114 is the date gate only). |
 | OBS-030 | T-051 (2026-09-05) | `groundtruth/bags.py`'s `build_bags` computes `prevalence_stratum` with its own private `_prevalence_strata` helper (a median split on (district,season) rust-positive rate) instead of calling the real owner, `references.peer.prevalence_stratum` (M10, T-051) — `bags.py`'s own docstring already called this "superseded once T-051 lands," but T-051 landing doesn't actually let `bags.py` call it: M02 (`groundtruth`, Phase P1, fold-agnostic) importing M10 (`references`, Phase P3, fold-aware) would go **upward** against `01-ARCHITECTURE.md` §6's "import direction is strictly downward through the module map" (the automated `test_import_rules.py` doesn't happen to catch this specific pair, but the written rule is unambiguous). Deeper reason it can't be a simple call-site swap even ignoring the import direction: `build_bags` runs in Phase P1, before parcels/phenology/folds exist — M10's own dependencies aren't built yet at that point in the pipeline. The two implementations currently compute the identical algorithm on equivalent data (`bags.py` on C-01's `rust_type`, `peer.py` on C-02's `is_positive` — the same thing for a one-record-one-bag build), so no numbers are wrong today, only duplicated logic. | Low (no wrong numbers currently; a real design constraint, not an oversight) | Open — real fix is a **future bag-rebuild pass**, after real parcels/phenology/folds exist (post-Gate-G2/G3, same "this table is expected to be rebuilt then" the module docstring already says for `tau_start`/`tau_end`), calling the real `references.peer.prevalence_stratum` at that point instead of `_prevalence_strata`. No task currently owns that rebuild pass; whichever task first re-runs `build_bags` against real P3+ artifacts should wire it then, not before. |
 | OBS-029 | T-107 pilot SAR run (2026-09-03) | The `preprocess_sar` chain's terrain flattening (T-028: a **GCP + cosine approximation** of Small 2011, operator-approved scope fork — *not* full orbit-based Range-Doppler simulation) produces γ⁰ that fails `terrain_flatten`'s `gamma0_implausible` gate (>`_MAX_OUT_OF_RANGE_FRACTION` of finite pixels outside `[-35, 5]` dB) on **descending-orbit** S1A scenes over the flat Punjab/Haryana AOI, while **ascending-orbit** scenes on the same AOI pass with textbook γ⁰ (VV p1/p50/p99 = −18.9/−11.1/−3.5 dB). First seen T-107: `S1A…20231102T010038` (asc) → done; `S1A…20231212T130406` (desc) → quarantined. Likely an asymmetry in `_local_incidence_geometry`'s handling of the look direction for the descending pass, or a genuine limit of the cosine approximation there. | Medium (halves usable S1 coverage for any flat-AOI district if unaddressed; the ascending scenes are enough for G2 criterion 3, but a real feature-store run — M08 zonal SAR stats — wants both passes) | Open — not fixed in T-107 (fix = real Range-Doppler terrain correction, out of scope for T-107 and for T-028 as scoped). Whoever does the real SAR run (or a T-028 follow-up) should instrument `_local_incidence_geometry` on one descending scene, compare `cos_lia`/`theta_i` against a known-good reference (e.g. GEE `ee.Terrain` or SNAP), and decide between fixing the approximation vs. restricting the study to ascending passes and recording that. |

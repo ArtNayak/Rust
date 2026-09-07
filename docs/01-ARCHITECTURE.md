@@ -231,7 +231,8 @@ pact/
 │   │   ├── regimes.py
 │   │   ├── blocks.py
 │   │   ├── leakage.py
-│   │   └── normalize.py        # amendment 2026-09-07 (T-115): per-fold feature-normalization stats (ADR-0018 control 6)
+│   │   ├── normalize.py        # amendment 2026-09-07 (T-115): per-fold feature-normalization stats (ADR-0018 control 6)
+│   │   └── build.py            # amendment 2026-09-08 (T-118, closes OBS-032): split-build orchestrator (06_build_splits.py's logic)
 │   ├── models/                    # M13
 │   │   ├── __init__.py
 │   │   ├── pact/

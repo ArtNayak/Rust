@@ -773,7 +773,28 @@ def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg) -> Normalizer: ...
 def apply_normalizer(obs: pd.DataFrame, norm: Normalizer) -> pd.DataFrame: ...
     # (obs[col] - center[col]) / scale[col] for covered columns; all others pass through untouched;
     # NaN in -> NaN out (R7, never imputed).
+
+# build.py  (T-118, closes OBS-032) — the split-build ORCHESTRATOR.
+# CONTAINS ZERO NEW LEAKAGE-SENSITIVE LOGIC. Pure sequencing of the
+# already-DONE, already-unit-tested functions above + make_splits/write_folds
+# (T-053), build_neighbourhoods (T-050), peer_reference/peer_residual (T-051),
+# leakage_audit (T-055). Nothing is fitted or computed inline — it calls,
+# serialises, and audits. scripts/06_build_splits.py is the thin CLI.
+def build_all_splits(bags, obs, parcels, cfg, paths, regimes=None
+                     ) -> dict[str, list[AuditReport]]: ...
+    # per regime: make_splits -> write_folds; per fold: fit_normalizer+write (C-16),
+    # build_neighbourhoods(train_mask) -> C-08 + peer residual overlay (C-17),
+    # leakage_audit -> splits/{regime}/leakage_audit.json. A regime make_splits
+    # can't form (R5 with no hills; too few districts) -> [] , not fatal.
+def merge_fold_overlay(obs: pd.DataFrame, overlay: pd.DataFrame) -> pd.DataFrame: ...
+    # C-17 peer_resid_* columns replace the base frame's. TOTAL OR RAISES:
+    # set(obs.obs_id) == set(overlay.obs_id) both ways, else PactError
+    # (reason_code="overlay_obs_mismatch") — an unmerged row would carry the
+    # wrong fold-agnostic residual into training.
+def write_fold_overlay / load_fold_overlay / write_neighbourhoods(...): ...  # serialisers, no compute
 ```
+
+**`build.py` scope — what it does NOT recompute per fold.** The per-fold wheat-mask refit is `04_build_parcels`'s job (already LODO-refit — control 4). Per-parcel phenology double-logistic fits are within-parcel → fold-independent by construction (control 5, first clause); `self_resid_ndvi` is within-parcel. So only `peer_resid_*` is fold-dependent and only it lands in the C-17 overlay. **Deferred (`ponytail:`):** the district-modal phenology *fallback*'s train-pool restriction — phenology-fallback-under-district-holdout is genuinely unsolved (a held-out district under R2/R4 has no train peers for a district modal). Revisited when T-117's real wheat-filtered fallback rate is known.
 
 **Column scope (frozen 2026-09-07, operator-approved).** `NORMALIZED_FEATURES` covers the 42 continuous-magnitude feature columns (SAR 9 / optical 24 / met 9): SAR `gamma0_vv_db`, `gamma0_vh_db`, `vh_vv_ratio`, `rvi`, `dpsvi`, `gamma0_vv_std_db`, `gamma0_vh_std_db`, `gamma0_vv_p90_p10_db`, `local_incidence_angle_deg`; all 10 optical bands + all 10 indices + `ndvi_std`, `ndre_std`, `ndvi_p90_p10`, `cloud_proximity_px`; all 9 met features. **Excluded, by category:** `tau_gdd` and every positional/time column (τ drives Fourier PE and the GDD-equivalent attention windows — L2 — and must stay in physical GDD units); `pass_direction_code`, `relative_orbit` (nominal codes, not magnitudes — treated as categoricals in tokenization, an M11 concern); `layover_shadow_frac`, `valid_pixel_frac` (already [0,1]-bounded by definition); `peer_resid_*`, `self_resid_*` (already per-fold and already relative — ADR-0013; the residual's zero point is load-bearing and re-centering would move it. If mixed magnitudes later hurt the embedding the upgrade path is scale-only, no centering — not full standardization).
 

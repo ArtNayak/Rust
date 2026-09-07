@@ -15,8 +15,13 @@ parcels are kept whether the dataset is built for training or evaluation
 eval").
 
 No statistic is fitted here. `tokenize_parcel` *applies* the fold's
-`Normalizer` (M12, C-16), which is injected — there is no `06_build_splits.py`
-disk-load path yet (OBS-032).
+`Normalizer` (M12, C-16), which is injected. When a fold `overlay` (C-17,
+`06_build_splits.py`) is passed, its per-fold `peer_resid_*` columns are
+merged into `obs` by `splits.build.merge_fold_overlay` **before** grouping —
+the merge is total or it raises (a base row with no overlay is a build
+error, never a silent fold-agnostic residual leaking into training). Pass
+`overlay=None` only for the deliberately single-fold case (the provisional
+pilot, or a synthetic fixture).
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from torch.utils.data import Dataset
 
 from pact.core.exceptions import MissingDataError, PactError
 from pact.datasets.tokenize import TokenSequence, tokenize_parcel
+from pact.splits.build import merge_fold_overlay
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -108,6 +114,7 @@ class BagDataset(Dataset[BagSample]):
         split: str,
         normalizer: Normalizer,
         cfg: DictConfig,
+        overlay: pd.DataFrame | None = None,
     ) -> None:
         if split not in _SPLITS:
             raise PactError(
@@ -134,6 +141,8 @@ class BagDataset(Dataset[BagSample]):
             )
         self._bag_ids = bag_ids
         self._bags = indexed.loc[bag_ids]
+        if overlay is not None:
+            obs = merge_fold_overlay(obs, overlay)
         self._obs_by_parcel = {str(pid): g for pid, g in obs.groupby("parcel_id")}
 
     def __len__(self) -> int:

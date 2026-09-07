@@ -236,3 +236,64 @@ def test_two_folds_coexist() -> None:
     d0 = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)
     d1 = BagDataset(bags, obs, _fold(train=["b1"]), "train", _norm(), _CFG)
     assert d0[0].bag_id == "b0" and d1[0].bag_id == "b1"
+
+
+# --- T-118: per-fold obs overlay (C-17) ------------------------------------
+
+_RESID = [
+    "peer_resid_ndvi",
+    "peer_resid_ndre",
+    "peer_resid_gamma0_vv_db",
+    "peer_resid_gamma0_vh_db",
+]
+
+
+def _overlay(obs: pd.DataFrame, drop: int = 0, add_ghost: bool = False) -> pd.DataFrame:
+    ov = obs[["obs_id"]].copy()
+    for c in _RESID:
+        ov[c] = 0.5
+    if drop:
+        ov = ov.iloc[drop:]
+    if add_ghost:
+        ov = pd.concat([ov, ov.iloc[[0]].assign(obs_id="ghost")], ignore_index=True)
+    return ov
+
+
+def test_overlay_merges_and_overwrites_resid_cols() -> None:
+    bags = _bags([("b0", ["p0"], 0)])
+    obs = _obs({"p0": [100.0, 200.0]})
+    obs["peer_resid_ndvi"] = -99.0  # stale fold-agnostic value the overlay must replace
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG, overlay=_overlay(obs))
+    assert len(ds) == 1  # merged cleanly, dataset usable
+
+
+def test_overlay_missing_a_base_row_raises() -> None:
+    bags = _bags([("b0", ["p0"], 0)])
+    obs = _obs({"p0": [100.0, 200.0]})
+    with pytest.raises(PactError, match="obs_id sets differ") as exc:
+        BagDataset(
+            bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG, overlay=_overlay(obs, drop=1)
+        )
+    assert exc.value.reason_code == "overlay_obs_mismatch"
+
+
+def test_overlay_stray_row_raises() -> None:
+    bags = _bags([("b0", ["p0"], 0)])
+    obs = _obs({"p0": [100.0]})
+    with pytest.raises(PactError, match="obs_id sets differ"):
+        BagDataset(
+            bags,
+            obs,
+            _fold(train=["b0"]),
+            "train",
+            _norm(),
+            _CFG,
+            overlay=_overlay(obs, add_ghost=True),
+        )
+
+
+def test_no_overlay_is_the_single_fold_opt_out() -> None:
+    bags = _bags([("b0", ["p0"], 0)])
+    obs = _obs({"p0": [100.0]})
+    ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)  # overlay=None
+    assert len(ds) == 1

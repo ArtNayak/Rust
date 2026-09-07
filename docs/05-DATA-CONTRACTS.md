@@ -405,6 +405,26 @@ Per-fold feature-normalization statistics — ADR-0018 control 6 ("feature norma
 
 ---
 
+## C-17 — `FoldObservationOverlay` (added T-118, 2026-09-08)
+
+Module M12 (`splits/build.py`). Format: Parquet. Path: `data/processed/splits/{regime}/fold_{k}/obs_overlay.parquet`.
+
+The fold-dependent observation columns, kept out of the fold-agnostic C-05 feature store and merged back per fold by `datasets.BagDataset` via `merge_fold_overlay`. Only the **peer** residuals are fold-dependent — they are computed against `build_neighbourhoods`' train-mask-restricted peers (ADR-0013, control 3). Per-parcel phenology fits and `self_resid_ndvi` are within-parcel (fold-independent) and stay in C-05.
+
+| Column | Type | Description |
+|---|---|---|
+| `obs_id` | str | **PK.** Matches C-05 `obs_id` exactly — one overlay row per feature-store row |
+| `peer_resid_ndvi` | float | `ndvi` minus this fold's peer reference; NaN where the parcel had no train peers with an in-window observation (C-05's residual-NaN rule) |
+| `peer_resid_ndre` | float | as above for `ndre1` |
+| `peer_resid_gamma0_vv_db` | float | as above for `gamma0_vv_db` |
+| `peer_resid_gamma0_vh_db` | float | as above for `gamma0_vh_db` |
+
+**Invariants.** `set(obs_overlay['obs_id']) == set(C-05 feature-store['obs_id'])` for the same (region, seasons) slice — the merge is **total or `merge_fold_overlay` raises** `PactError(reason_code="overlay_obs_mismatch")`. One directory per (regime, fold), alongside `normalizer.json` (C-16). Regenerated whenever the fold definition changes.
+
+Sibling artifact — **`data/processed/splits/{regime}/leakage_audit.json`**: the `list[AuditReport]` (regime / fold_id / passed / checks) `leakage_audit` produced for every fold of the regime. Not a cross-module contract — a Gate-G4 diagnostic (`03-PHASES.md` G4 criterion 9).
+
+---
+
 ## Contract change procedure
 
 1. Update the contract in this file.
