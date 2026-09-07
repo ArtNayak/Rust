@@ -20,6 +20,8 @@ Separately, several of this pipeline's steps are *fitted statistics that feel li
 | **R4** | **Unseen district × unseen season** | **HEADLINE** |
 | R5 | Train plains → test hills / brown-rust belt | Deployment-difficulty upper bound |
 
+*(Role column amended 2026-09-07, ADR-0032: the label-scarce corpus supports R2 and R3 as the headline regimes; R4 and R5 are exploratory. The five regimes and all seven leakage controls are unchanged — only which regime carries the headline claim.)*
+
 **Seven leakage controls, all mandatory, all with a failing-fixture test:**
 
 1. No parcel in more than one fold.
@@ -242,3 +244,30 @@ Fallback B's enacted design requires: headline regime R4 (unseen district × uns
 **Consequences.** The paper's headline is now "a controlled attribution of where a phenology-anchored cross-modal transformer's performance on this task comes from, lever by lever, with honest CIs" — `00-PROJECT-BRIEF.md` §9's own framing of fallback C ("weakest, still valid"). Downstream: every Phase 5–9 task that reads "the primary hypothesis" reads `06-EXPERIMENT-PROTOCOL.md` §1/§2 as amended 2026-09-07. Gate G7 ("PACT beats B6 on validation") is recast as "the additive sequence and leave-one-out ablations are computed on validation folds with their interaction term" — beating B6 is no longer a gate condition. Gate G4's real-bag evidence requirement is scoped to what R2/R3 over the five-district footprint needs, not R4/R5 over a national set.
 
 **Verification.** `06-EXPERIMENT-PROTOCOL.md` §12's amendment ledger records this with date and "results observed: No" (R8 — Phase 5 has not started). `PROGRESS.md` "T-106 addendum" records the real bag numbers that triggered it. A later reviewer can confirm the escalation was forced (not chosen to flatter a result) from the `build_bags`-on-real-parcels output showing 1 bag and the corpus's ≤116 nationwide moderate+ positive ceiling.
+
+---
+
+## ADR-0032 — Fallback B re-instated (lighter) after the T-116 corpus recovery
+
+**Status:** Accepted · **Affects:** M11, M12, M13, M15, M16, M18 · **Supersedes:** ADR-0031 (the fallback-C escalation is reverted). ADR-0029 (fallback B, 2026-08-18) is back in force with the parameter changes recorded here. ADR-0021 unchanged.
+
+**Date:** 2026-09-07
+
+**Context.** ADR-0031 (2026-09-07) escalated to fallback C because the geolocatable positive-bag population was ~1 per district and fallback B's R4 x 5-fold x 5-fraction design could not be populated. Task **T-116** then fixed the label pipeline at source (multi-district prose explode, district-name aliases, last-token geocoding, per-row table severity): the corpus went from 264 to 372 positive observations, and **positives at district precision from 37 to 150 (109 moderate-or-severe), across 80 districts, 117 (district, season) cells, and 8 seasons** (`PROGRESS.md` "Corpus review" + "T-116"). The strict matched-negative pool is still 0 — that is ADR-0012's structural window, which T-116 confirmed is not an extraction gap (tripling the corpus did not move it). So Gate G1 still fails on the matched-negative criterion, and fallback B is still the right response — but it is now **well-grounded** rather than un-constructible.
+
+**Decision.** Re-instate fallback **B** (label efficiency) as the primary claim, with parameters lightened to what the recovered corpus actually supports:
+
+- **Headline regimes: R2 (GroupKFold by district) and R3 (leave-one-season-out)** — spatial and temporal generalization reported separately. **R4 (unseen district x unseen season simultaneously) and R5 are exploratory**, reported with wide CIs where their fold cells are non-empty. Rationale: 117 (district, season) cells across 80 districts gives R2/R3 solid 5-fold splits (~20-30 test bags/fold, ~120-150 pooled); R4's simultaneous holdout leaves per-fold test cells in the single digits.
+- **Label fractions: {100, 50, 25}%** (was {100, 75, 50, 25, 10}). 25% of a ~120-bag training fold is ~30 bags — the smallest level that still trains a transformer and gives a stable balanced-accuracy estimate.
+- **Non-inferiority margin: 2 percentage points**, one-sided paired bootstrap over spatial blocks — unchanged from ADR-0029.
+- **Negatives: the relaxed pool + a mandatory covariate-balance report** (sowing window, orbit, district, season). The strict matched pool is abandoned as structurally empty — this is ADR-0012's own "relaxed-pool fallback ... where strict matching is not possible" clause, invoked explicitly, not a control being weakened to hit a number (R10): the balance report makes the residual imbalance visible rather than hidden.
+- **H10 (head-to-head >=5 pts) and the lever ablations (H2-H9) revert to secondary** (their ADR-0029 status), computed on the same B6/B9 runs.
+
+**Alternatives rejected.**
+- *Stay on fallback C* — C is the weakest rung and was only reached because B looked un-constructible; T-116 removed that reason. The operator chose B with the recovered numbers in hand.
+- *Keep B's original R4 / 5-fraction design* — the recovered corpus supports R2/R3 well but not a 5-fold R4 x 5-fraction matrix at a 2-pt margin; claiming it would produce underpowered cells reported as pre-registered tests.
+- *Chase the strict matched pool further* — T-116 established it is structural (ADR-0012 window vs newsletter cadence), not fixable without loosening a frozen control (R10).
+
+**Consequences.** The headline claim is "PACT is more label-efficient than B6, under spatial holdout (R2) and under temporal holdout (R3)". Gate G7 reverts to a PACT-vs-B6 validation comparison (label-efficiency curves on validation folds). The next data-engineering step is a feature-store + bags build for the ~20 districts that carry the positives (Karnataka N-belt, Maharashtra sugar belt, Punjab, HP, Rajasthan, MP scatter, Haryana) across the 8 seasons — bounded, and aimed by the corpus review rather than guessed.
+
+**Verification.** `06-EXPERIMENT-PROTOCOL.md` §12 ledger records this with date and "results observed: No" (R8 — Phase 5 not started). `PROGRESS.md` "Corpus review" + "T-116" carry the real numbers (150 district-precision positives, 109 moderate+, 80 districts) a later reviewer can reproduce from `scripts/01_build_groundtruth.py` + a geocode pass.

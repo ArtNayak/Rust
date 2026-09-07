@@ -218,11 +218,13 @@ def normalize_severity_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
     `severity_level == 0 iff rust_type == "none"`, and there is no severity
     text to parse for an explicit no-rust report. Every other row's
     `severity_raw` is parsed via `parse_modified_cobb` then classified via
-    `normalize_severity`. An unmapped term (or missing severity text on a
-    positive record) is a **record-level** failure, not a stage failure
-    (ADR-0028): that row is quarantined, not raised, so one bad string from
-    a real corpus run can't abort the whole pipeline the way a bare
-    `normalize_severity` call would.
+    `normalize_severity`. An unmapped term, missing severity text on a
+    positive record, or a **positive record whose severity resolves to zero**
+    (`reason_code="contradictory_zero_severity"` — C-01 requires
+    `severity_level == 0 iff rust_type == "none"`) is a **record-level**
+    failure, not a stage failure (ADR-0028): that row is quarantined, not
+    raised, so one bad string from a real corpus run can't abort the whole
+    pipeline the way a bare `normalize_severity` call would.
 
     Args:
         df: Records with `rust_type` and `severity_raw` columns (C-01
@@ -268,6 +270,21 @@ def normalize_severity_table(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
             host_responses.append(host_response)
             keep.append(False)
             reasons.append(exc.reason_code)
+            continue
+
+        if level == SeverityLevel.ABSENT:
+            # A rust type was named (row["rust_type"] != "none" — checked
+            # above) but the severity text resolves to zero ("0", "0S",
+            # "nil"). C-01's invariant is `severity_level == 0 iff
+            # rust_type == "none"`; a positive-with-zero-severity record is
+            # contradictory, not informative — quarantine, don't keep
+            # (ADR-0028, same as an unmapped term).
+            levels.append(int(SeverityLevel.ABSENT))
+            confidences.append(0.0)
+            cobb_pcts.append(cobb_pct)
+            host_responses.append(host_response)
+            keep.append(False)
+            reasons.append("contradictory_zero_severity")
             continue
 
         levels.append(int(level))

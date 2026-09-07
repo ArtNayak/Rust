@@ -213,6 +213,23 @@ def test_normalize_severity_table_missing_severity_text_on_positive_is_quarantin
     assert quarantined.iloc[0]["reason_code"] == "missing_severity_input"
 
 
+def test_normalize_severity_table_positive_with_zero_severity_is_quarantined() -> None:
+    """T-116: a rust type named but severity resolves to 0 ("0", "0S",
+    "nil") contradicts C-01's `severity_level == 0 iff rust_type == "none"`."""
+    df = pd.DataFrame(
+        [
+            {"rust_type": "brown", "severity_raw": "0"},
+            {"rust_type": "yellow", "severity_raw": "nil"},
+        ]
+    )
+    usable, quarantined = normalize_severity_table(df)
+    assert len(usable) == 0
+    assert list(quarantined["reason_code"]) == [
+        "contradictory_zero_severity",
+        "contradictory_zero_severity",
+    ]
+
+
 def test_normalize_severity_table_empty_input() -> None:
     df = pd.DataFrame(columns=["rust_type", "severity_raw"])
     usable, quarantined = normalize_severity_table(df)

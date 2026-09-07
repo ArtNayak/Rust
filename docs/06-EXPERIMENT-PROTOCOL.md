@@ -4,23 +4,21 @@
 
 ---
 
-## 1. Primary result
+## 1. Primary hypothesis
 
-**Escalated 2026-09-07 (Gate G1 fallback C, `00-PROJECT-BRIEF.md` §9; ADR-0031; see `PROGRESS.md` "T-106 addendum" + "G4 evaluation").** Fallback B (label efficiency, ADR-0029, enacted 2026-08-18) is **not executable on this corpus**: the Gate G4 work established that `build_bags` against real parcels yields 1 bag in the pilot footprint, and the nationwide corpus carries ~1 geolocatable rust observation per district (≤116 moderate+ positives total, before parcel intersection; 0 strict matched negatives). B's headline design — regime R4 (unseen district × unseen season) at 5 folds, label fractions to 10%, a 2-pt non-inferiority test needing *more* power than the demoted 5-pt superiority test, §6's ≥600-pooled-bag target — cannot be populated. The reframe changed the claim's wording, not its binding constraint (geolocated positive bags spanning multiple districts and seasons). Per the fallback ladder's ordering, the project escalates to **C**.
+**Re-instated 2026-09-07 (Gate G1 fallback B, lighter parameters; `00-PROJECT-BRIEF.md` §9; ADR-0032, supersedes ADR-0031; see `PROGRESS.md` "Corpus review" + "T-116").** ADR-0031 had escalated to fallback C because the geolocatable positive-bag population looked un-constructible (~1 per district). Task T-116 fixed the label pipeline at source: the corpus now carries **150 positive observations at district precision (109 moderate-or-severe), across 80 districts, 117 (district, season) cells, 8 seasons.** That is enough for a real label-efficiency study under spatial and temporal holdout, so fallback B is back — with its design lightened to what the recovered corpus supports (R2/R3 not R4; three label fractions not five). Strict matched negatives remain 0 (ADR-0012's structural window — T-116 confirmed this is not an extraction gap); the relaxed pool + a covariate-balance report is the negative design.
 
-> **Primary result (fallback C).** A controlled, lever-by-lever attribution of where PACT's (B9) balanced accuracy on wheat-rust detection comes from, on the same data / folds / seeds / tuning budget as the re-implemented benchmark (B6), reported with honest confidence intervals and minimum-detectable-effect labelling. The primary family is: the leave-one-out ablations **A1–A11** (hypotheses **H2–H7**), the **additive sequence** B6→+L1→…→+L6→B9 with the **interaction term**, the **revisit-decimation study** (**H8**), and the **shortcut audit** (**H9**).
+> **H1 (label efficiency).** PACT (B9), trained on a fraction of the training label budget, reaches the re-implemented benchmark's (B6) full-label-budget balanced accuracy — non-inferior within 2 percentage points — using fewer labelled bags than B6, on the same data, splits, seeds, and tuning budget. Demonstrated **separately under spatial holdout (R2) and temporal holdout (R3)**.
 
-**Evaluation regimes for the primary family:** **R2 (GroupKFold by district)** and **R3 (leave-one-season-out)**. R1 appears only with the standing "leakage-demonstration only" caveat. **R4 and R5 are reported as *exploratory*** — with wide CIs where their fold cells are non-empty over the realized footprint, and omitted with a recorded reason where they are not. No unseen-district / unseen-region generalization claim is made as a headline.
+**Label fractions tested:** **100%, 50%, 25%** of the training folds' labelled bags, sampled deterministically (`seed=42`), stratified by severity band and district. Both B6 and PACT are trained at every fraction; §7's fairness protocol applies at every fraction. *(Was {100,75,50,25,10}% under ADR-0029 — 25% of a ~120-bag training fold is ~30 bags, the smallest level that still trains the model and gives a stable estimate; 10% would be ~12.)*
 
-**Success reading.** There is no single pass/fail threshold. The primary deliverable is the ablation table + additive curve + interaction term + decimation slopes + shortcut-audit verdict, each metric difference reported with its CI and its MDE. A lever whose delta's CI contains zero at the realized power is reported as **"underpowered for this lever"**, never "no effect" (§6). The shortcut audit (H9 / Gate G8) still gates whether *any* headline attribution is written up at all.
+**Headline regimes: R2 (GroupKFold by district) and R3 (leave-one-season-out)**, reported separately. **R4 (unseen district × unseen season) and R5 are exploratory** — reported with wide CIs where their fold cells are non-empty over the realized footprint, omitted with a recorded reason where they are not. *(R4's simultaneous holdout leaves single-digit test cells per fold at this corpus size; R2/R3 give ~20–30 test bags/fold, ~120–150 pooled.)*
 
-**Demoted to exploratory (reported only if the realized bag count supports them, always with MDE stated, never headline):**
-- **H1 (label efficiency)** — *(was primary 2026-08-18 → 2026-09-07)* PACT reaches B6's full-label-budget balanced accuracy at a smaller label fraction. Non-inferiority margin 2 pts, one-sided paired bootstrap over spatial blocks, fractions {100, 75, 50, 25, 10}% (spec retained from ADR-0029 for if it becomes runnable).
-- **H10 (head-to-head superiority)** — *(was primary until 2026-08-18)* PACT > B6 by ≥5 pts at the full label budget, two-sided paired bootstrap + McNemar.
+**Success threshold:** the smallest tested fraction *f* at which PACT's balanced accuracy is **non-inferior** to B6's **100%-label** balanced accuracy — margin 2 percentage points, one-sided paired bootstrap over spatial blocks (§6, one-sided/margin form), under R2 and under R3. Report *f* for each. If no tested fraction reaches non-inferiority under a regime, report the full label-efficiency curve (accuracy vs. fraction, both models) for that regime — "underpowered is a result, never silently 'no difference'" (§6).
 
-## 2. Hypothesis family
+**Margin rationale.** 2 points is less than half the original ≥5-point superiority threshold — label efficiency means PACT gets *close* to B6's ceiling on fewer labels, not that it beats B6 outright. No `08-OPEN-QUESTIONS.md` default names this figure — judgement call, ADR-0029/ADR-0032.
 
-**Restructured 2026-09-07 (ADR-0031).** H2–H9 are the **primary family** (§1). H1 and H10 are **exploratory** (§1). The Holm–Bonferroni correction family (§6) is `{A1–A11, SC1–SC4, H8}` — now the primary family, not a secondary one.
+## 2. Secondary hypotheses
 
 | ID | Hypothesis | Test |
 |---|---|---|
@@ -32,10 +30,11 @@
 | H7 (L6) | Structured MAE beats vanilla MAE, and both beat no pretraining | A6, A7 vs full |
 | **H8** | PACT's accuracy degrades more slowly than B6's as revisit density drops | Decimation slope comparison, CIs |
 | **H9** | PACT's advantage is not attributable to shortcut features | SC1–SC4 margin test |
-| H1 | *(exploratory since 2026-09-07 — see §1; was primary 2026-08-18→2026-09-07)* PACT reaches B6's full-label-budget balanced accuracy at a smaller label fraction | One-sided paired bootstrap over spatial blocks, 2-pt margin, fractions {100,75,50,25,10}%, ≥5 seeds — runnable only if the realized bag count supports R4 |
-| H10 | *(exploratory since 2026-09-07; secondary 2026-08-18→2026-09-07; primary until 2026-08-18 — see §1)* PACT (B9) achieves a higher balanced accuracy than B6 at the **full** label budget | Paired bootstrap + McNemar, two-sided, ≥5-point threshold, ≥5 seeds |
+| H10 | *(original primary claim, demoted 2026-08-18)* PACT (B9) achieves a higher balanced accuracy than B6 at the **full** label budget | Paired bootstrap + McNemar, two-sided, ≥5-point threshold, ≥5 seeds |
 
-H8 and H9 anchor the primary family: H8 is a claim about the architecture rather than the dataset and is the most transferable of the set; H9 is a validity precondition for every attribution in §1. H1 and H10 both ride on the same B6/B9 runs the ablation family already needs — they cost nothing extra to compute and are reported *if* the realized footprint gives them non-trivial power, with the MDE always stated.
+H8 and H9 are elevated: H8 is a claim about the architecture rather than the dataset; H9 is a validity precondition for everything else. H10 rides on H1's own 100%-fraction run — reported as a bonus finding if it holds, with its MDE. The Holm–Bonferroni family (§6) is `{A1–A11, SC1–SC4, H8}`.
+
+*(2026-09-07, ADR-0032: reverted the ADR-0031 restructure that made H2–H9 primary and H1 exploratory. H1 is primary again, H2–H10 secondary.)*
 
 ## 3. Models
 
@@ -60,9 +59,9 @@ H8 and H9 anchor the primary family: H8 is a claim about the architecture rather
 | ID | Construction | Role |
 |---|---|---|
 | R1 | Stratified random over bags | **Leakage demonstration only** — never a headline number |
-| **R2** | **GroupKFold by district** | **HEADLINE** for the ablation family (spatial generalization) — *(promoted 2026-09-07, ADR-0031)* |
-| **R3** | **Leave-one-season-out** | **HEADLINE** for the ablation family (temporal generalization) — *(promoted 2026-09-07, ADR-0031)* |
-| R4 | Unseen district × unseen season | **Exploratory** since 2026-09-07 (was HEADLINE) — reported with wide CIs where fold cells are non-empty over the realized footprint, else omitted with a recorded reason |
+| **R2** | **GroupKFold by district** | **HEADLINE** — spatial generalization; H1 tested here *(2026-09-07, ADR-0032)* |
+| **R3** | **Leave-one-season-out** | **HEADLINE** — temporal generalization; H1 tested here *(2026-09-07, ADR-0032)* |
+| R4 | Unseen district × unseen season | **Exploratory** since 2026-09-07 (was the sole headline) — reported with wide CIs where fold cells are non-empty over the realized footprint, else omitted with a recorded reason. Single-digit test cells per fold at the current corpus size. |
 | R5 | Train plains → test hills / brown-rust belt | Exploratory — deployment-difficulty upper bound |
 
 **Folds:** 5 per regime, generated deterministically from `seed=42`. Fold definitions written to disk and hashed before any training.
@@ -192,6 +191,7 @@ Any change after `benchmark-locked` is recorded here with date, reason, and whet
 |---|---|---|---|
 | 2026-08-18 | §1 primary hypothesis reframed from head-to-head superiority (PACT > B6 by ≥5 pts) to label efficiency (PACT reaches B6's 100%-label balanced accuracy at a smaller label fraction, 2-pt non-inferiority margin, one-sided paired bootstrap). Original claim demoted to secondary **H10** (§2), unchanged in substance. | Gate G1 fallback B (`00-PROJECT-BRIEF.md` §9), invoked after fallback A (broaden geography, T-105) was genuinely executed and confirmed structurally unable to close the label-budget gap (0 matched negatives, unchanged). See ADR-0029, `PROGRESS.md` T-105/T-106. | **No** — Phase 5 (B6 training, Gate G5) has not started; no model result of any kind has been observed. |
 | 2026-09-07 | §1 primary result **escalated from label efficiency (fallback B) to ablation-primary (fallback C)**: the primary family is now the leave-one-out ablations A1–A11 (H2–H7), the additive B6→B9 sequence + interaction term, the decimation study (H8), and the shortcut audit (H9), evaluated on R2/R3; R4/R5 become exploratory. H1 (label efficiency) and H10 (head-to-head) both demoted to exploratory — computed on the same runs, reported only if the realized bag count gives them power, always with MDE. §2 retitled "Hypothesis family" and restructured. | Gate G4 established that fallback B is un-constructible on this corpus: `build_bags` on real parcels → 1 bag in the pilot footprint; ≤116 moderate+ positives nationwide before parcel intersection; 0 strict matched negatives; R4 × 5-fold × 5-fraction at a 2-pt margin cannot be populated. See ADR-0031, `PROGRESS.md` "T-106 addendum" + "G4 evaluation". | **No** — Phase 5 has not started; no model result of any kind has been observed. |
+| 2026-09-07 (later) | **Fallback C reverted; fallback B re-instated with lighter parameters** (ADR-0032, supersedes ADR-0031). §1 primary = H1 label efficiency again; §2 back to "Secondary hypotheses" with H2–H10 secondary. **Headline regimes R2 and R3 (not R4)**, tested separately; R4/R5 exploratory. **Label fractions {100, 50, 25}%** (was {100,75,50,25,10}). 2-pt non-inferiority margin unchanged. Negatives: relaxed pool + covariate-balance report (strict matched abandoned as structurally empty — ADR-0012's own relaxed-pool clause). | Task T-116 fixed the label pipeline at source (multi-district prose explode, district aliases, last-token geocoding, table-column severity): positives at district precision 37 → **150** (109 moderate+), across **80 districts / 117 (district,season) cells / 8 seasons** — enough for a real label-efficiency study under R2 and R3. Strict matched negatives still 0 (structural, confirmed). See ADR-0032, `PROGRESS.md` "Corpus review" + "T-116". | **No** — Phase 5 has not started; no model result of any kind has been observed. |
 
 ---
 
@@ -200,8 +200,8 @@ Any change after `benchmark-locked` is recorded here with date, reason, and whet
 - [ ] Analysis unit, bag definition, and severity mapping frozen and documented
 - [ ] Split regimes and fold assignments generated, written to disk, and hashed
 - [ ] Negative-sampling matching criteria fixed; balance report produced
-- [ ] Primary metric declared: balanced accuracy, reported on R2/R3 for the primary family
-- [ ] Primary result declared: lever-by-lever ablation attribution (A1–A11 / H2–H9), additive sequence + interaction term, decimation slopes, shortcut-audit verdict — each difference with CI + MDE, no single pass/fail threshold (escalated to fallback C 2026-09-07, §1, ADR-0031). H1 (label efficiency) and H10 (head-to-head ≥5 pts) both exploratory, reported with MDE only if the realized bag count supports them.
+- [ ] Primary metric declared: balanced accuracy under R2 and under R3
+- [ ] Primary hypothesis and success threshold declared: label efficiency — non-inferior to B6's 100%-label balanced accuracy within 2 pts at the smallest tested fraction, fractions {100,50,25}%, one-sided paired bootstrap, separately under R2 and R3 (fallback B re-instated lighter 2026-09-07, §1, ADR-0032). Lever ablations H2–H9 and head-to-head H10 secondary.
 - [ ] Hyperparameter search budget declared and identical for B6 and B9
 - [ ] Number of seeds declared: ≥5
 - [ ] Multiple-comparison correction declared: Holm–Bonferroni over {A1–A11, SC1–SC4, H8}

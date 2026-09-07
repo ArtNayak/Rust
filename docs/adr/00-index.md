@@ -37,7 +37,8 @@ ADRs are grouped into four files. Each ADR has a stable anchor; grep by ID.
 | ADR-0021 | Pre-registration, block-level paired bootstrap, mandatory MDE reporting | `04-experiment.md` |
 | ADR-0027 | Shortcut audit gates the headline result | `04-experiment.md` |
 | ADR-0029 | Primary claim reframed to label efficiency (Gate G1 fallback B) | `04-experiment.md` |
-| ADR-0031 | Primary claim escalated to ablation-primary (Gate G1 fallback C; supersedes ADR-0029's rung choice) | `04-experiment.md` |
+| ADR-0031 | Primary claim escalated to ablation-primary (Gate G1 fallback C) — *superseded by ADR-0032* | `04-experiment.md` |
+| ADR-0032 | Fallback B re-instated (lighter: R2/R3 headline, {100,50,25}% fractions) after the T-116 corpus recovery; supersedes ADR-0031 | `04-experiment.md` |
 
 ## Template for new ADRs
 
