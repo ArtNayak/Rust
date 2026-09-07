@@ -1,0 +1,48 @@
+# Slice 1 of the fallback-B feature-store build (ADR-0032) — Karnataka
+# northern wheat belt. Filed 2026-09-08.
+#
+# Chosen first: densest positive cluster in the recovered corpus
+# (Dharwad 27, Belgaum 22, Bagalkot 11, Gadag 4 = 64 of 150 district-
+# precision positives, 57 moderate+), single state (one contiguous AOI,
+# simpler MGRS footprint), and Dharwad/Bagalkot/Gadag already have T-038
+# wheat-mask visual-review labels for every season. WorldCereal 2021
+# crop-type rasters cover all four (data/processed/parcels/
+# wheat_mask_labels_worldcereal/season=2021).
+#
+# Same "real but provisional" posture as the T-107/T-113 Punjab-Haryana
+# pilot: every artifact is superseded by the CDSE/SNAP production build
+# (Gate G5 criterion) and by the per-fold reruns in 06_build_splits.py.
+#
+# PREREQUISITES (operator, before 03_preprocess can run):
+#   1. Google Earth Engine project auth  (`earthengine authenticate` +
+#      a project id in configs/data or GEE_PROJECT) — currently unset.
+#   2. Belgaum wheat-mask training labels — T-038 labelled 5 districts
+#      (Ambala, Sirsa, Dharwad, Bagalkot, Gadag); Belgaum needs either the
+#      same claude_visual_review pass or the WorldCereal 2021 raster path
+#      (assemble_worldcereal_raster_labels, already wired) extended to it.
+name: slice1_karnataka
+provisional: true
+
+districts:
+  - Dharwad     # 27 pos / 23 mod+
+  - Belgaum     # 22 / 22   (needs wheat-mask labels — see prereq 2)
+  - Bagalkot    # 11 / 10
+  - Gadag       #  4 /  2
+
+seasons: [2017, 2019, 2020, 2021, 2023, 2024]   # union of the four districts' positive seasons
+
+season_window:
+  start_month_day: "11-01"
+  end_month_day: "04-30"
+
+# Decimation — same rationale as pilot_ph.yaml: a seasonal median needs a
+# handful of clear passes, not the whole revisit stack, and the full STAC
+# inventory for four districts x six seasons will not fit local disk.
+max_optical_per_tile: 1
+max_sar_per_season: 4
+sar_process_limit: 4
+
+# GEE reduceRegions inline-polygon cap (no GCS bucket on this project) —
+# sample this many parcels per district-season for the provisional store.
+parcel_sample_n: 3000
+parcel_sample_seed: 42

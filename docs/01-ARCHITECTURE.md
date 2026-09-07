@@ -113,9 +113,11 @@ pact/
 │   ├── paths/
 │   │   └── default.yaml
 │   ├── region/
-│   │   ├── primary.yaml           # Punjab/Haryana districts
-│   │   ├── hills.yaml
-│   │   └── brownrust.yaml
+│   │   ├── primary.yaml           # data-driven study region (19 districts, T-116/ADR-0032)
+│   │   ├── pilot_ph.yaml          # T-107/T-113 Punjab-Haryana pilot (provisional)
+│   │   ├── slice1_karnataka.yaml  # fallback-B build, slice 1 (provisional)
+│   │   ├── hills.yaml             # (planned — not yet created)
+│   │   └── brownrust.yaml         # (planned — not yet created)
 │   ├── data/
 │   │   ├── sentinel1.yaml
 │   │   ├── sentinel2.yaml

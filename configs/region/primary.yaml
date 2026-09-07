@@ -1,34 +1,55 @@
-# Q2's data-driven district ranking (08-OPEN-QUESTIONS.md), executed T-105
-# (Gate G1 fallback A, 00-PROJECT-BRIEF.md §9). Ranked on criterion (a) —
-# rust-observation count in the full geocoded corpus — only; (b) Sentinel-1
-# acquisition density and (c) wheat area fraction have no data source yet
-# (M03 SceneInventory: T-022+; wheat mask: T-038/T-039 — both P2, not
-# started) and are recorded as None in rank_districts()'s output, not
-# fabricated.
+# Data-driven study region — rebuilt 2026-09-08 from the recovered corpus
+# (T-116) after the fallback-B re-instatement (ADR-0032).
 #
-# This is the widest region fallback A can define with real names: of the
-# corpus's 130 ranked `district` values, only 9 are names T-014's boundary
-# layer actually recognizes — the rest are free-text extraction artifacts
-# (multi-clause sentences, dates), a known extract.py limitation (see
-# PROGRESS.md OBS-006/OBS-011), out of T-105's scope to fix. The ranking
-# itself (full 130 rows) is recorded in PROGRESS.md T-105, not just this
-# filtered list.
+# Ranked on rust-observation count at DISTRICT geocode precision, rolled up
+# to the canonical boundary polygon (T-116's multi-district explode +
+# _DISTRICT_ALIASES + last-token geocoding; village / "ARS," / tehsil
+# prefixes resolved to their parent district).
 #
-# Widening does not change Gate G1's outcome: build_matched_negatives (T-018)
-# has no region filter — it already searches the full, unrestricted corpus.
-# That unrestricted run is the ceiling for any subset, including this one,
-# and it returns 0 matched strict negatives (PROGRESS.md T-105 "G1
-# re-evaluation"). The ranking is exhausted without ever reaching the
-# target; see PROGRESS.md's Blocked entry for the resulting fallback B/C
-# decision.
+# Full corpus at district precision: 150 positives (109 moderate-or-severe),
+# 42 canonical districts, 8 seasons (2017-2025). The 19 districts below each
+# carry >= 2 positive observations and together cover 127/150 positives
+# (97 moderate+). The 1-per-district tail (MP/Gujarat/Bihar/UP/J&K/WB) is
+# added only when a district shares MGRS tiles with a listed one.
+#
+# Per-district (positives / moderate+ / seasons-present) is in
+# configs/region/primary_districts.md and PROGRESS.md "Build target".
+#
+# The build runs PER STATE-SLICE (03_preprocess / 04_build_parcels key AOIs
+# by bare district name and need per-season wheat-mask training labels);
+# see configs/region/slice1_karnataka.yaml. This file is the full target of
+# record, consumed as a flat list by tooling that just needs the names.
 name: primary
+
 districts:
-  - Bagalkot   # rank 2, 5 rust observations
-  - Dharwad    # rank 3, 4 rust observations
-  - Gadag      # rank 7, 2 rust observations
-  - Ambala     # rank 20, 1 rust observation
-  - Belgaum    # rank 36, 1 rust observation
-  - Nadia      # rank 89, 1 rust observation
-  - Patan      # rank 98, 1 rust observation
-  - Satara     # rank 111, 1 rust observation
-  - Sirsa      # rank 117, 1 rust observation
+  # Karnataka
+  - Dharwad
+  - Belgaum
+  - Bagalkot
+  - Gadag
+  # Maharashtra
+  - Pune
+  - Satara
+  - Nashik
+  - Sangli
+  - Kolhapur
+  - Dhule
+  # Punjab
+  - Rupnagar
+  - Shahid Bhagat Singh Nagar
+  # Rajasthan
+  - Jaipur
+  - Dausa
+  - Ganganagar
+  # Himachal Pradesh
+  - Bilaspur
+  - Kangra
+  # Haryana / Uttarakhand
+  - Ambala
+  - Udham Singh Nagar
+
+seasons: [2017, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+
+season_window:
+  start_month_day: "11-01"
+  end_month_day: "04-30"
