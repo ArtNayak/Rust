@@ -982,7 +982,9 @@ carry ≥ 2 positives and cover 127/150 positives (97 moderate+).**
 `configs/region/primary.yaml` rewritten to this list (flat, 19 districts, 8 seasons).
 
 ### T-117 — Feature-store + bags build for the fallback-B footprint · M03–M12
-**Status:** BLOCKED (operator prerequisites) · filed 2026-09-08
+**Status:** IN_PROGRESS · filed 2026-09-08 · **prerequisites cleared 2026-09-08** (GEE `rust-507715`
++ CDSE env vars both verified live; Belgaum has wheat-mask labels for 2021 via the co-worker's
+9-district WorldCereal pass, other seasons predicted via LODO — accuracy reportable for 2021 only)
 
 **Goal.** A real `bags.parquet` (multi-bag, multi-district, multi-season) → `06_build_splits.py` →
 Gate G4 re-evaluation with real folds. Then the P5–P7 label-efficiency study.
