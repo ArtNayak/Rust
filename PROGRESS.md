@@ -1020,8 +1020,21 @@ G5 criterion) and the per-fold reruns. Same as the T-107/T-113 pilot.
 
 **Done this session (unblocked parts):** the canonical build-target table above;
 `configs/region/primary.yaml` (data-driven 19-district list) + `slice1_karnataka.yaml`;
-`01-ARCHITECTURE.md` region tree updated. **Waiting on the operator for the prerequisites before
-acquisition can start.**
+`01-ARCHITECTURE.md` region tree updated.
+
+**Slice 1 progress (2026-09-08):**
+- **Prereqs cleared:** GEE `rust-507715` + CDSE env vars both verified live. Belgaum wheat-mask
+  labels exist for 2021 (co-worker WorldCereal 9-district pass); other seasons predicted via LODO.
+- **`03_preprocess --stage inventory` DONE:** 3745 scenes over Dharwad/Belgaum/Bagalkot/Gadag ×
+  {2017,2019,2020,2021,2023,2024}, decimated to **263** (203 optical, 60 SAR). Revisit report
+  written (`slice1_karnataka_revisit_report.json`) — both constellation regimes present (2sat-6day
+  1992 obs, 1sat-12day 1753). Rel-orbits 62/63/105/136.
+- **Pipeline scoping for slice 1:** `03` only needs `stage_composite` (24 optical composites for the
+  wheat mask + segmentation — disk-safe, self-downloads per district-season, cleans up). SAR *feature*
+  obs come from GEE in `05`, not `03`'s SNAP chain (that stays the Gate-G5 production path). `dem` +
+  the 4-scene SAR sample skipped for the slice (already proven in the pilot).
+- **Next:** `stage_composite` → `04_build_parcels` (mask/segment/parcels) → `05_build_featurestore`
+  (GEE obs → anchor → references → write → validate) → `build_bags` → write `06_build_splits.py`.
 
 ---
 
