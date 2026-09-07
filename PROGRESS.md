@@ -711,6 +711,56 @@ amendment + the new G5 CDSE/SNAP criterion stand; they scope to the five-distric
 not a national R4 set. `scripts/06_build_splits.py` still not built — next data-engineering step is
 the five-district feature-store + bags build under fallback C.
 
+### Label-pipeline recovery investigation (2026-09-07, operator-directed) — can fallback A/B be revived?
+
+Operator asked whether the label starvation can be fixed at the source before committing to C.
+Investigated the real corpus (`data/interim/groundtruth/raw_observations.parquet`, re-geocoded live):
+
+| stage | count |
+|---|---|
+| raw observations | 488 |
+| positives (`rust_type` set, ≠ `none`) | 264 |
+| positives that geocode at all | 250 |
+| **positives at DISTRICT precision** (usable for parcel intersection) | **37** |
+| — of those, `severity_raw` present | **17** |
+| positives stuck at STATE precision (state polygon — useless for bags) | 213 |
+| positives with null `severity_raw` (any precision) | 93 / 264 |
+
+**The bag collapse to 1 was mostly NOT the compound-district bug.** It is: (a) only 37/250 positives
+reach district precision — the other 213 have a null / village / research-station / clause / semicolon-blob
+`district` that the boundary layer can't match; (b) half of even those lack a severity string; (c) the
+pilot feature store only covers Ambala+Sirsa, where 2 of the 37 land → 1 after severity.
+
+**District-precision positives, by district (the real corpus signal):**
+Dharwad 7, Bagalkot 5, Pathankot 3, Gadag 2, Gurdaspur 2, Fatehgarh Sahib 2, Mahesana 2, then 1 each:
+Satara, Udham Singh Nagar, Jaipur, Patiala, Hoshiarpur, Raisen, Sehore, Patan, Harda, Bhopal, Belgaum,
+Sirsa, Ambala, Nadia.
+
+**Three recovery levers, with leverage estimates:**
+1. **District-precision recovery** (subsumes "compound district"). Pool = 213 state-precision positives.
+   Work: split semicolon/comma blobs into one row per location; map village / tehsil / research-station
+   names to their parent district; drop clause-shaped tokens. In `extract.py` + `geocode.py`. Estimated
+   recovery 30–50% → **+60–100 district-precision positives.** Biggest lever.
+2. **Severity recovery** (OBS-010). `_find_severity` only reads the *same sentence* as the rust mention.
+   Fix: read the severity/ACI/incidence column from the location tables (the same tables that already
+   give per-row districts routinely carry a per-row severity column — currently unread, T-104's
+   documented ceiling); plus check sentence ±1. Estimated recovery of ~half the 93 nulls. Medium effort,
+   bounded, `extract.py` only.
+3. **More label sources.**
+   - **RustTracker / BGRI export** — the cross-check has always returned 0/447 because no export file
+     was ever obtained (`crosscheck.py` + the script already consume `data/raw/groundtruth/rusttracker/
+     export.csv` if present). **Pure acquisition — needs someone to pull it from RustTracker.org / the
+     Global Rust Reference Center (likely a login or data request). No code.**
+   - **DWR/IIWBR annual progress reports** — carry district-level incidence tables; a new small
+     extractor. Medium effort.
+   - **KVK / state agri bulletins** — scattered, low yield per unit effort; some already in the corpus.
+
+**Recommendation:** do levers 1 + 2 (code, ~1 focused task), request the RustTracker export in
+parallel (no code), then re-count district-precision positives with severity. If that clears ~80–120,
+a lighter fallback B (R2/R3, 3 label fractions, relaxed-negative pool + covariate-balance report) is
+back on the table and C can be held. If it stalls under ~50, C stands. **Pending operator go on the
+scope** (this is a bigger fix than "split on semicolon" — it's district-precision recovery generally).
+
 ---
 
 ### T-114 — Agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence)
