@@ -84,6 +84,10 @@ def coverage_report(manifest: pd.DataFrame, season_start: int, season_end: int,
 
 # extract.py
 def extract_newsletter(pdf: Path) -> list[RawObservation]: ...
+#   T-116: one row per named district (prose section split on ; / , / "and",
+#   clause fragments dropped) — was one ";"-joined blob per section; plus
+#   per-row severity from a table's severity/ACI/reaction column, and a
+#   next-sentence severity fallback when the rust sentence carries none.
 def extract_all(dir: Path, cfg) -> pd.DataFrame: ...   # → raw observation table
 def flag_low_confidence(df: pd.DataFrame) -> pd.DataFrame: ...  # needs manual review
 
@@ -106,6 +110,9 @@ def flag_reorganized_districts(cfg) -> pd.DataFrame: ...      # REORGANIZATION_E
 def acquire_boundaries(cfg) -> dict[str, gpd.GeoDataFrame]: ...  # {"state":..., "district":..., "block":...}
 
 # geocode.py
+_DISTRICT_ALIASES: dict[str, str]   # T-116: explicit, hand-verified newsletter→boundary name map
+                                    # (Ropar→Rupnagar, …); exact lookup, not fuzzy. Plus a
+                                    # last-token retry for "<village> <district>" blobs.
 def geocode_survey_unit(state: str, district: str, block: str | None, village: str | None
                         ) -> tuple[Polygon, GeocodePrecision]: ...
 def geocode_table(df: pd.DataFrame, boundaries: gpd.GeoDataFrame) -> gpd.GeoDataFrame: ...

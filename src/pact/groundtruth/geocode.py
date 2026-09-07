@@ -10,7 +10,10 @@ point observation, and never a fuzzy nearest-name guess.
 Matching is exact (case/diacritic/whitespace-normalized), never fuzzy —
 same rule `severity.py`/ADR-0010 already applies to severity vocabulary,
 for the same reason: fuzzy matching is silently wrong on the cases that
-matter. State names in the live boundary corpus carry diacritics that
+matter. `_DISTRICT_ALIASES` (T-116) is not an exception to that: it is an
+explicit, hand-verified newsletter-name → boundary-`shapeName` map, the
+same shape as `SEVERITY_VOCAB` — an unknown name still fails, it is never
+guessed at. State names in the live boundary corpus carry diacritics that
 plain-ASCII newsletter text doesn't (`Haryāna`, `Himāchal Pradesh`,
 `Uttarākhand` — verified against the real T-014 download, not assumed),
 so normalization strips those too.
@@ -90,6 +93,39 @@ def _normalize_name(name: str) -> str:
     return " ".join(stripped.casefold().split())
 
 
+# Newsletter district name -> the boundary layer's `shapeName` for the same
+# district (both keys and values already `_normalize_name`-form). An
+# **explicit, hand-verified exact lookup** — every entry was checked to
+# resolve against the real T-014 boundary download (T-116). This is the
+# same pattern `severity.py`'s versioned `SEVERITY_VOCAB` uses, NOT the
+# fuzzy nearest-name matching this module's docstring forbids: an unknown
+# name still fails, it is not guessed. Covers official renames (Narmadapuram
+# = Hoshangabad, 2021), regional spellings (Belagavi / Belgaum), common
+# abbreviations (SBS Nagar), and the two-word/one-word split the boundary
+# source happens to use (Banas Kantha).
+_DISTRICT_ALIASES: dict[str, str] = {
+    "ropar": "rupnagar",
+    "roopnagar": "rupnagar",
+    "sbs nagar": "shahid bhagat singh nagar",
+    "nawanshahr": "shahid bhagat singh nagar",
+    "mohali": "sahibzada ajit singh nagar",
+    "bagalkote": "bagalkot",
+    "belagavi": "belgaum",
+    "belgavi": "belgaum",
+    "mehsana": "mahesana",
+    "vijaypur": "bijapur",  # Karnataka Vijayapura, formerly (and in the boundary vintage) Bijapur
+    "vijayapur": "bijapur",
+    "vijayapura": "bijapur",
+    "kutch": "kachchh",
+    "banaskantha": "banas kantha",
+    "sabarkantha": "sabar kantha",
+    "arvalli": "aravali",
+    "narmadapuram": "hoshangabad",
+    "prayagraj": "allahabad",
+    "ayodhya": "faizabad",
+}
+
+
 def _match_within(
     layer: gpd.GeoDataFrame, name: str, parent_geom: BaseGeometry | None
 ) -> gpd.GeoDataFrame:
@@ -100,8 +136,22 @@ def _match_within(
     a centroid can fall outside a concave or multi-part polygon, which
     would make a correctly-nested child spuriously fail containment.
     """
-    target = _normalize_name(name)
-    candidates = layer[layer["shapeName"].map(_normalize_name) == target]
+    norm = _normalize_name(name)
+    target = _DISTRICT_ALIASES.get(norm, norm)
+    names = layer["shapeName"].map(_normalize_name)
+    candidates = layer[names == target]
+    # `parent_geom is not None` <=> this is a district/block match (state is
+    # the only layer matched with no parent) — the tail retry is unsafe for
+    # state names ("Madhya Pradesh" -> "Pradesh").
+    if candidates.empty and parent_geom is not None and len(name.split()) > 1:
+        # "Byahatti Dharwad", "X, Dharwad" — newsletters routinely prefix a
+        # district with a village/tehsil/research-station name. Retry with
+        # the last whitespace token alone (>= 4 chars, still an exact
+        # shapeName match — not a fuzzy guess). T-116.
+        tail = name.split()[-1]
+        if len(tail) >= 4:
+            tail_target = _DISTRICT_ALIASES.get(_normalize_name(tail), _normalize_name(tail))
+            candidates = layer[names == tail_target]
     if parent_geom is not None and not candidates.empty:
         candidates = candidates[candidates.geometry.representative_point().within(parent_geom)]
     return candidates

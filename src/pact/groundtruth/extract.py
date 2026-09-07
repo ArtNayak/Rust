@@ -31,14 +31,15 @@ issue's own publication month into C-01's `valid_from`/`valid_to` window —
 the same "extraction ambiguity" this module already owns, just resolved
 against calendar time instead of against text.
 
-`_extract_location_tables` (T-104) also lives here: some issues report a
-state's survey at native per-district/village granularity in a structured
-table (a `District`/`Village` column) rather than free prose. Where such a
-table exists for a section, `extract_newsletter` emits one row per table
-row (real per-location `district` values) instead of the collapsed,
-semicolon-joined blob `_districts_in` produces for prose-only sections —
-see `_extract_location_tables`'s docstring for the granularity ceiling this
-still carries (rust status/variety/date are not read per table row).
+`extract_newsletter` emits one `RawObservation` per named location.
+For a prose section that is `_districts_in`'s list of the districts named
+in the text (T-116 — one row each, not one ``"; "``-joined blob, which
+could never geocode past state precision). For a section carrying a
+structured `District`/`Village` table (T-104 — `_extract_location_tables`),
+one row per table row with the real per-location `district`, plus that
+row's own `severity`/`reaction`/`ACI` cell when the table has one (T-116).
+See `_extract_location_tables`'s docstring for the remaining ceiling
+(rust type / variety / date are still the section's single prose value).
 
 ponytail: section-splitting and field extraction are regex heuristics with
 a real, measurable ceiling (see `_scan_sections`/`_split_sections`) — not a
@@ -266,24 +267,63 @@ def _dates_in(body: str) -> list[date]:
     return out
 
 
+# A candidate location token that is really a fragment of a sentence, not a
+# place name — dropped before it becomes its own `RawObservation` row
+# (T-116). Rust/observation vocabulary, survey verbs, "village"/"field"
+# clauses, and a bare date string ("06.01.2018", a real 2018-corpus
+# artifact) all mean "this split produced prose, not a district".
+_CLAUSE_RE = re.compile(
+    r"\b(rust|incidence|infection|infestation|status|observ\w*|surve\w*|record\w*|"
+    r"farmer\w*|field\w*|village\w*|enroute|know\w*|hot\s*spot|disease|respectively|"
+    r"adjoining|covering|isolated|some|areas?|namely|during|enclave|taluka|tehsil|mandal)\b"
+    r"|^\d[\d.\s/-]*$",
+    re.IGNORECASE,
+)
+_STATE_LOWER = {s.lower() for s in _STATE_NAMES}
+
+
+def _looks_like_place(token: str) -> bool:
+    """`True` if `token` could be a district name — short, no sentence
+    vocabulary, not a bare date, not itself a state name. The guard that
+    keeps `_districts_in`'s multi-location split from emitting clause
+    fragments (or the parent state) as their own rows.
+    """
+    t = token.strip(" .\n\t")
+    return (
+        3 <= len(t)
+        and len(t.split()) <= 4
+        and not _CLAUSE_RE.search(t)
+        and t.lower() not in _STATE_LOWER
+    )
+
+
 def _clean_tokens(raw: str) -> list[str]:
-    tokens = re.split(r",|\band\b|&", raw)
+    # `;` added (T-116): prose district lists join with it as often as with
+    # a comma once several are named ("Dharwad; Bagalkote; Belagavi").
+    tokens = re.split(r"[;,]|\band\b|&", raw)
     out: list[str] = []
     for t in tokens:
         t = t.strip(" .\n\t")
-        if len(t) >= 3 and t not in out:
+        if _looks_like_place(t) and t not in out:
             out.append(t)
     return out
 
 
-def _districts_in(body: str) -> str | None:
+def _districts_in(body: str) -> list[str]:
+    """Every distinct district/location named in one section's prose.
+
+    One entry per place (T-116 — was a single ``"; "``-joined blob, which
+    could never geocode past state precision). `extract_newsletter` emits
+    one row per entry, the same per-location shape T-104 gave structured
+    tables.
+    """
     found: list[str] = []
     for pattern in _DISTRICT_PATTERNS:
         for m in pattern.finditer(body):
             for tok in _clean_tokens(m.group(1)):
                 if tok not in found:
                     found.append(tok)
-    return "; ".join(found[:8]) if found else None
+    return found[:8]
 
 
 # A real column header ("District", "Village", "Villages/\nLocations") is
@@ -294,13 +334,29 @@ def _districts_in(body: str) -> str | None:
 _MAX_HEADER_CELL_LEN = 30
 
 
-def _location_column_index(header_row: list[str | None]) -> tuple[int | None, int | None]:
-    """`(district_col_idx, village_col_idx)` for a table's header row — index
-    of whichever column is titled `District` / `Village` (case-insensitive,
-    whitespace-collapsed), or `None` for a column that isn't present.
+# Table header for a per-row severity/reaction reading (T-116). "ACI" =
+# Average Coefficient of Infection; "reaction"/"response" = the R/MR/S
+# host-response letter; a bare "%" or "severity" column carries the Cobb
+# number. `parse_modified_cobb` / `normalize_severity` (severity.py) parse
+# whatever string this column yields, exactly as they do the prose one.
+_SEVERITY_HEADER_RE = re.compile(
+    r"severity|reaction|response|incidence|infection|\baci\b|coefficient\s+of\s+infection|"
+    r"disease\s+(?:score|rating)|\brust\b",
+    re.IGNORECASE,
+)
+
+
+def _location_column_index(
+    header_row: list[str | None],
+) -> tuple[int | None, int | None, int | None]:
+    """`(district_col_idx, village_col_idx, severity_col_idx)` for a table's
+    header row — index of whichever column is titled `District` / `Village`
+    (case-insensitive, whitespace-collapsed) or matches `_SEVERITY_HEADER_RE`
+    (T-116), or `None` for a column that isn't present.
     """
     district_idx: int | None = None
     village_idx: int | None = None
+    severity_idx: int | None = None
     for i, cell in enumerate(header_row):
         norm = re.sub(r"\s+", " ", cell or "").strip().lower()
         if not norm or len(norm) > _MAX_HEADER_CELL_LEN:
@@ -309,22 +365,29 @@ def _location_column_index(header_row: list[str | None]) -> tuple[int | None, in
             district_idx = i
         if village_idx is None and "village" in norm:
             village_idx = i
-    return district_idx, village_idx
+        if severity_idx is None and _SEVERITY_HEADER_RE.search(norm):
+            severity_idx = i
+    return district_idx, village_idx, severity_idx
 
 
 def _table_location_rows(
-    rows: list[list[str | None]], district_idx: int | None, village_idx: int | None
-) -> list[str]:
-    """One string per data row (`district` preferred, `village` fallback).
+    rows: list[list[str | None]],
+    district_idx: int | None,
+    village_idx: int | None,
+    severity_idx: int | None = None,
+) -> list[tuple[str, str | None]]:
+    """`(location, severity_raw | None)` per data row — `district` preferred
+    over `village`, and the `severity_idx` cell (T-116) when that column
+    exists and the row's value is non-empty.
 
-    Skips a row when neither column has a value, and skips a row when every
-    *other* column is empty too — real newsletter tables routinely carry a
-    bare date as its own full-width "group" row above a run of district rows
-    (e.g. `["14/02/2018", None, None, None]`, 2018 Gujarat table) rather than
-    a per-location observation; a genuine data row always has something else
-    in it.
+    Skips a row when neither location column has a value, and skips a row
+    when every *other* column is empty too — real newsletter tables
+    routinely carry a bare date as its own full-width "group" row above a
+    run of district rows (e.g. `["14/02/2018", None, None, None]`, 2018
+    Gujarat table) rather than a per-location observation; a genuine data
+    row always has something else in it.
     """
-    out: list[str] = []
+    out: list[tuple[str, str | None]] = []
     for row in rows[1:]:
         district = (
             row[district_idx] if district_idx is not None and district_idx < len(row) else None
@@ -340,12 +403,22 @@ def _table_location_rows(
         )
         if not has_other_content:
             continue
-        out.append(re.sub(r"\s+", " ", value).strip())
+        severity = (
+            row[severity_idx]
+            if severity_idx is not None and severity_idx < len(row) and row[severity_idx]
+            else None
+        )
+        out.append(
+            (
+                re.sub(r"\s+", " ", value).strip(),
+                re.sub(r"\s+", " ", severity).strip() if severity else None,
+            )
+        )
     return out
 
 
-def _extract_location_tables(pdf: Path) -> dict[str, list[str]]:
-    """`{state: [district_or_village, ...]}` — per-location rows pulled from
+def _extract_location_tables(pdf: Path) -> dict[str, list[tuple[str, str | None]]]:
+    """`{state: [(district_or_village, severity_raw | None), ...]}` — per-location rows pulled from
     any table, on a page at or after the "state wise" anchor, whose header
     row names a `District` or `Village` column (T-104: real newsletters
     routinely report several distinct locations per state as a structured
@@ -360,20 +433,21 @@ def _extract_location_tables(pdf: Path) -> dict[str, list[str]]:
     page (real tables routinely continue across a page break with no
     repeated header).
 
-    ponytail: this only reads the `district`/`village` cell per row —
-    `rust_type`/`severity_raw`/`survey_date`/`variety` stay at the section's
-    single prose-derived value in `extract_newsletter`, repeated across
-    every row from the same table, not parsed per row from the table's own
+    ponytail: reads the `district`/`village` cell and, when the header has
+    one, a `severity`/`reaction`/`ACI`/`incidence` cell per row (T-116) —
+    `rust_type`/`survey_date`/`variety` still stay at the section's single
+    prose-derived value in `extract_newsletter`, repeated across every row
+    from the same table, not parsed per row from the table's own
     date/variety/SR-LR-LB columns. A real precision ceiling, not a silent
     drop — the per-issue mention above documents it. Upgrade path: parse
-    those columns per row once per-location disease status is needed.
+    those remaining columns per row once per-location rust type / date is needed.
     Same state-attribution ceiling as `_split_sections` itself: a state
     whose own report is a single tableless one-liner, sandwiched between
     another state's header and that other state's continued table on the
     next page, would have the table mis-carried onto it — a pre-existing
     section-boundary limitation, not new here.
     """
-    by_state: dict[str, list[str]] = {}
+    by_state: dict[str, list[tuple[str, str | None]]] = {}
     current_state: str | None = None
     anchor_seen = False
     with pdfplumber.open(pdf) as doc:
@@ -398,10 +472,12 @@ def _extract_location_tables(pdf: Path) -> dict[str, list[str]]:
                 rows = table.extract() or []
                 if len(rows) < 2 or not rows[0]:
                     continue
-                district_idx, village_idx = _location_column_index(rows[0])
+                district_idx, village_idx, severity_idx = _location_column_index(rows[0])
                 if district_idx is None and village_idx is None:
                     continue
-                events.append((table.bbox[1], "table", (rows, district_idx, village_idx)))
+                events.append(
+                    (table.bbox[1], "table", (rows, district_idx, village_idx, severity_idx))
+                )
             events.sort(key=lambda e: e[0])
 
             for top, kind, payload in events:
@@ -410,8 +486,8 @@ def _extract_location_tables(pdf: Path) -> dict[str, list[str]]:
                 if kind == "header":
                     current_state = payload
                 elif current_state is not None:
-                    rows, district_idx, village_idx = payload
-                    values = _table_location_rows(rows, district_idx, village_idx)
+                    rows, district_idx, village_idx, severity_idx = payload
+                    values = _table_location_rows(rows, district_idx, village_idx, severity_idx)
                     if values:
                         by_state.setdefault(current_state, []).extend(values)
     return by_state
@@ -440,7 +516,8 @@ def _rust_in(body: str) -> tuple[str | None, str | None]:
     positive: set[str] = set()
     negated = False
     severity_raw: str | None = None
-    for sentence in re.split(r"(?<=[.!?])\s+", body):
+    sentences = re.split(r"(?<=[.!?])\s+", body)
+    for i, sentence in enumerate(sentences):
         low = sentence.lower()
         if "rust" not in low:
             continue
@@ -461,6 +538,15 @@ def _rust_in(body: str) -> tuple[str | None, str | None]:
                     positive.add(rust_type)
                     if severity_raw is None:
                         severity_raw = _find_severity(sentence)
+                    # T-116: newsletters often state the severity in the
+                    # sentence *after* the finding ("Yellow rust was
+                    # observed... The ACI was 40S."). Take the next
+                    # sentence's severity only if it names no rust itself —
+                    # otherwise it belongs to the next observation.
+                    if severity_raw is None and i + 1 < len(sentences):
+                        nxt = sentences[i + 1]
+                        if "rust" not in nxt.lower():
+                            severity_raw = _find_severity(nxt)
                 # else: term mentioned with neither cue (e.g. "yellow rust
                 # hot spot locations") — ambiguous, not counted either way.
         if not matched_specific and is_negated:
@@ -475,15 +561,16 @@ def _rust_in(body: str) -> tuple[str | None, str | None]:
 def extract_newsletter(pdf: Path) -> list[RawObservation]:
     """One `RawObservation` per recognized location in `pdf`.
 
-    For most sections that's one row per state-section paragraph, using
-    `_districts_in`'s best-effort (possibly multi-district, semicolon-
-    joined) free-text read. When a section carries a structured
+    One row per district `_districts_in` names in the section prose (T-116 —
+    was one collapsed semicolon-joined row per section, which could never
+    geocode past state precision). When a section carries a structured
     `District`/`Village` table instead (T-104 — `_extract_location_tables`),
     one row is emitted per table row, each with its own real `district`
-    value, instead of one collapsed row per section — `rust_type`,
-    `severity_raw`, `survey_date`, and `variety` still come from the
-    section's own prose and are repeated across those rows (see
-    `_extract_location_tables`'s docstring for that ceiling).
+    value and, when the table has a severity/reaction/ACI column, its own
+    per-row `severity_raw` (T-116); otherwise `severity_raw` and always
+    `rust_type` / `survey_date` / `variety` come from the section's own
+    prose, repeated across the rows (see `_extract_location_tables`'s
+    docstring for that ceiling).
 
     Every row carries the same `extraction_confidence` (per-issue, per
     C-01's contract note) — the fraction of recognized sections that
@@ -514,36 +601,38 @@ def extract_newsletter(pdf: Path) -> list[RawObservation]:
         variety = _varieties_in(body)
         rust_type, severity_raw = _rust_in(body)
         survey_date = dates[0] if dates else None
-        table_districts = location_tables.get(state, [])
-        if table_districts:
-            for table_district in table_districts:
+        table_rows = location_tables.get(state, [])
+        if table_rows:
+            for table_district, row_severity in table_rows:
                 rows.append(
                     RawObservation(
                         state=state,
                         district=table_district,
                         survey_date=survey_date,
                         rust_type=rust_type,
-                        severity_raw=severity_raw,
+                        severity_raw=row_severity or severity_raw,
                         variety=variety,
                         extraction_confidence=0.0,  # patched below once known
                     )
                 )
             n_signal += 1  # a location table is itself a concrete signal
             continue
-        district = _districts_in(body)
-        if district or dates or rust_type or variety:
+        districts = _districts_in(body)
+        if districts or dates or rust_type or variety:
             n_signal += 1
-        rows.append(
-            RawObservation(
-                state=state,
-                district=district,
-                survey_date=survey_date,
-                rust_type=rust_type,
-                severity_raw=severity_raw,
-                variety=variety,
-                extraction_confidence=0.0,  # patched below once known
+        district_slots: list[str | None] = list(districts) if districts else [None]
+        for district in district_slots:
+            rows.append(
+                RawObservation(
+                    state=state,
+                    district=district,
+                    survey_date=survey_date,
+                    rust_type=rust_type,
+                    severity_raw=severity_raw,
+                    variety=variety,
+                    extraction_confidence=0.0,  # patched below once known
+                )
             )
-        )
     confidence = round(n_signal / len(sections), 2)
     for row in rows:
         row["extraction_confidence"] = confidence

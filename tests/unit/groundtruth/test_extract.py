@@ -18,11 +18,15 @@ from omegaconf import OmegaConf
 
 from pact.core.exceptions import MissingDataError
 from pact.groundtruth.extract import (
+    _clean_tokens,
     _dates_in,
+    _districts_in,
     _location_column_index,
+    _looks_like_place,
     _match_header,
     _rust_in,
     _split_sections,
+    _table_location_rows,
     assign_validity_window,
     extract_all,
     extract_newsletter,
@@ -230,19 +234,34 @@ def test_extract_newsletter_2023_dec_states_and_rust_calls() -> None:
 
 
 def test_location_column_index_finds_district_and_village() -> None:
-    assert _location_column_index(["District", "Village", "Taluka"]) == (0, 1)
+    assert _location_column_index(["District", "Village", "Taluka"]) == (0, 1, None)
+
+
+def test_location_column_index_finds_severity_column() -> None:
+    """T-116: a `Reaction`/`ACI`/`Severity` column is captured so the table
+    path can read per-row severity, not just the section's single value."""
+    assert _location_column_index(["District", "Variety", "ACI"]) == (0, None, 2)
+    assert _location_column_index(["Village", "Rust reaction"]) == (None, 0, 1)
 
 
 def test_location_column_index_village_only_header() -> None:
     """Real shape (`Wheat-Crop-Health-Newsletter-Jan-2025.pdf`'s survey
     table): no `District` column at all, only `Village`."""
-    assert _location_column_index(["S. No.", "Date of\nSurvey", "Village", "Lat"]) == (None, 2)
+    assert _location_column_index(["S. No.", "Date of\nSurvey", "Village", "Lat"]) == (
+        None,
+        2,
+        None,
+    )
 
 
 def test_location_column_index_no_location_column() -> None:
     """Real shape (a Mehtaensis pathotype-summary table) — never mistaken
     for a location table."""
-    assert _location_column_index(["S. No.", "Description", "No of Pathotypes"]) == (None, None)
+    assert _location_column_index(["S. No.", "Description", "No of Pathotypes"]) == (
+        None,
+        None,
+        None,
+    )
 
 
 def test_location_column_index_rejects_prose_cell_containing_the_word() -> None:
@@ -258,7 +277,7 @@ def test_location_column_index_rejects_prose_cell_containing_the_word() -> None:
         None,
         None,
     ]
-    assert _location_column_index(header) == (None, None)
+    assert _location_column_index(header) == (None, None, None)
 
 
 # --- extract_newsletter: per-location tables, T-104 -----------------------
@@ -282,9 +301,11 @@ def test_extract_newsletter_karnataka_village_table_splits_into_per_row_district
     assert karnataka[-1]["district"] == "Belagavi"
     assert all(r["rust_type"] == "mixed" for r in karnataka)
     assert all(r["survey_date"] == date(2026, 1, 5) for r in karnataka)
-    # every other section is untouched — one row each, old `_districts_in`
-    # prose path (no location table in those sections)
-    assert sum(1 for r in rows if r["state"] != "Karnataka") == 7
+    # the 7 non-table sections now explode to one row per named district
+    # (T-116) — e.g. Maharashtra's prose names four
+    mh = [r["district"] for r in rows if r["state"] == "Maharashtra"]
+    assert mh == ["Kolhapur", "Sangli", "Nashik", "Dhule"]
+    assert all(r["state"] == "Karnataka" or "; " not in (r["district"] or "") for r in rows)
 
 
 def test_extract_newsletter_madhya_pradesh_district_table_splits_into_per_row_districts() -> None:
@@ -352,14 +373,17 @@ def test_extract_newsletter_confidence_counts_table_section_once() -> None:
     assert all(r["extraction_confidence"] == 1.0 for r in rows)
 
 
-def test_extract_newsletter_prose_only_fixture_unaffected_by_table_code_path() -> None:
-    """Regression: none of the 5 original fixtures have a location table —
-    `2021-12.pdf`'s rows must be byte-identical to T-012's original
-    assertions, proving the new table code path never fires when there's
-    nothing for it to find."""
+def test_extract_newsletter_prose_only_fixture_table_path_never_fires() -> None:
+    """`2021-12.pdf` has no location table — the table code path stays
+    silent (every row's district comes from prose). T-116: a prose section
+    naming several districts now emits one row each, so the section order is
+    preserved but sections are no longer 1:1 with rows."""
     rows = extract_newsletter(FIXTURES / "2021-12.pdf")
-    by_state = {r["state"]: r for r in rows}
-    assert list(by_state) == [
+    seen: list[str] = []
+    for r in rows:
+        if r["state"] not in seen:
+            seen.append(r["state"])
+    assert seen == [
         "Haryana & Punjab",
         "Jammu",
         "Himachal Pradesh",
@@ -369,7 +393,85 @@ def test_extract_newsletter_prose_only_fixture_unaffected_by_table_code_path() -
         "Maharashtra",
         "Karnataka",
     ]
-    assert all(len([r for r in rows if r["state"] == s]) == 1 for s in by_state)
+    # the multi-district prose sections explode (T-116); none carries a
+    # ";"-joined blob any more
+    hp = [r["district"] for r in rows if r["state"] == "Haryana & Punjab"]
+    assert hp == ["Ludhiana", "Malerkotla", "Sangrur", "Mansa"]
+    assert all("; " not in (r["district"] or "") for r in rows)
+
+
+# --- T-116: multi-location split + severity recovery ------------------------
+
+
+def test_looks_like_place_accepts_names_rejects_clauses() -> None:
+    assert _looks_like_place("Dharwad")
+    assert _looks_like_place("Byahatti Dharwad")  # 2-word "village district"
+    assert not _looks_like_place("found 40S leaf rust incidence in the field")
+    assert not _looks_like_place("06.01.2018")  # bare date
+    assert not _looks_like_place("Punjab")  # a state, not a district
+    assert not _looks_like_place("to know the status of the crop")
+
+
+def test_clean_tokens_splits_on_semicolon_comma_and() -> None:
+    assert _clean_tokens("Dharwad; Bagalkote; Belagavi") == ["Dharwad", "Bagalkote", "Belagavi"]
+    assert _clean_tokens("Jind, Naraingarh and Yamunanagar") == [
+        "Jind",
+        "Naraingarh",
+        "Yamunanagar",
+    ]
+
+
+def test_clean_tokens_drops_clause_fragments_falsifiable() -> None:
+    """The clause filter is load-bearing — without it every semicolon split
+    that catches a sentence tail becomes its own bogus observation row."""
+    got = _clean_tokens("Ambala; found 40S leaf rust in the farmers field; Hisar")
+    assert got == ["Ambala", "Hisar"]
+
+
+def test_districts_in_returns_one_entry_per_named_district() -> None:
+    body = "Yellow rust was recorded in districts Ludhiana, Sangrur and Mansa on 10.01.2024."
+    assert _districts_in(body) == ["Ludhiana", "Sangrur", "Mansa"]
+
+
+def test_extract_newsletter_prose_section_emits_one_row_per_district() -> None:
+    """`2021-12.pdf` Madhya Pradesh prose names two districts -> two rows,
+    each geocodable (was one `"Hoshangabad; Sehore"` blob stuck at state
+    precision)."""
+    rows = extract_newsletter(FIXTURES / "2021-12.pdf")
+    mp = [r["district"] for r in rows if r["state"] == "Madhya Pradesh"]
+    assert mp == ["Hoshangabad", "Sehore"]
+
+
+def test_table_location_rows_reads_per_row_severity_when_column_present() -> None:
+    rows = [
+        ["District", "Variety", "ACI"],
+        ["Dharwad", "DBW-303", "40S"],
+        ["Gadag", "GW-322", "10MR"],
+    ]
+    assert _table_location_rows(rows, 0, None, 2) == [("Dharwad", "40S"), ("Gadag", "10MR")]
+
+
+def test_table_location_rows_severity_none_when_no_column() -> None:
+    rows = [["District", "Variety"], ["Dharwad", "DBW-303"]]
+    assert _table_location_rows(rows, 0, None, None) == [("Dharwad", None)]
+
+
+def test_rust_in_picks_up_severity_from_the_next_sentence() -> None:
+    body = "Yellow rust was observed in the trial plots. The ACI recorded was 40S."
+    rust_type, severity_raw = _rust_in(body)
+    assert rust_type == "yellow"
+    assert severity_raw == "40S"
+
+
+def test_rust_in_does_not_steal_severity_across_a_second_rust_mention() -> None:
+    """Falsifiable guard: a severity token in the *next* sentence is only
+    borrowed when that sentence names no rust — here it names another rust
+    observation (no positive cue, so not counted), and its `60S` must not
+    be attributed to the yellow-rust finding above it."""
+    body = "Yellow rust was observed here. Brown rust 60S in the adjacent block."
+    rust_type, severity_raw = _rust_in(body)
+    assert rust_type == "yellow"
+    assert severity_raw is None
 
 
 # --- extract_all: corpus-level wiring ----------------------------------------

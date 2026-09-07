@@ -164,3 +164,45 @@ def test_geocode_table_all_unmatched_returns_empty_geodataframe() -> None:
     out = geocode_table(df, _B)
     assert len(out) == 0
     assert "geocode_precision" in out.columns
+
+
+# --- T-116: district aliases + last-token fallback --------------------------
+
+_ALIASED = combine_boundary_levels(
+    {
+        "state": gpd.GeoDataFrame({"shapeName": ["Punjab"]}, geometry=[_STATE_A], crs="EPSG:4326"),
+        "district": gpd.GeoDataFrame(
+            {"shapeName": ["Rupnagar"]}, geometry=[_DISTRICT_A], crs="EPSG:4326"
+        ),
+    }
+)
+
+
+def test_geocode_alias_resolves_newsletter_spelling_to_boundary_name() -> None:
+    # "Ropar" is the newsletter name; "Rupnagar" is the boundary shapeName.
+    geom, precision, review_reason = geocode_survey_unit("Punjab", "Ropar", None, None, _ALIASED)
+    assert precision == GeocodePrecision.DISTRICT
+    assert geom.equals(_DISTRICT_A)
+    assert review_reason is None
+
+
+def test_geocode_alias_is_exact_not_fuzzy() -> None:
+    # an unknown name still fails to district precision — no nearest-match guess
+    _, precision, review_reason = geocode_survey_unit(
+        "Punjab", "Roopnagarxyz", None, None, _ALIASED
+    )
+    assert precision == GeocodePrecision.STATE
+    assert review_reason is not None
+
+
+def test_geocode_last_token_fallback_for_village_district_blob() -> None:
+    # "Byahatti Dharwad" style: village prefix + real district as the tail
+    geom, precision, _ = geocode_survey_unit("Punjab", "Byahatti Rupnagar", None, None, _ALIASED)
+    assert precision == GeocodePrecision.DISTRICT
+    assert geom.equals(_DISTRICT_A)
+
+
+def test_geocode_last_token_fallback_not_applied_to_state() -> None:
+    # a two-word state that matches nothing must not fall back to its last
+    # token ("... Pradesh")
+    assert geocode_survey_unit("Madhya Pradesh", None, None, None, _ALIASED) is None
