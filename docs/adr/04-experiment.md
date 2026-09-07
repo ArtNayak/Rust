@@ -208,3 +208,37 @@ None of these would be caught by accuracy, AUC, or calibration. All three would 
 **Consequences.** The audit can invalidate the primary claim. That is the point. **If it does, the audit result becomes the paper's main finding** — a rigorous demonstration that a published-architecture-class model on this data is substantially learning weather or geography rather than crop signal is a genuine and useful contribution.
 
 **Verification.** `audit_verdict` fails on a constructed shortcut-dominant case. All four SC models run across R1–R5 × ≥5 seeds. Attention diagnostics produce an explicit verdict, not a figure.
+
+---
+
+## ADR-0031 — Primary claim escalated from label efficiency to ablation-primary (Gate G1 fallback C)
+
+**Status:** Accepted · **Affects:** M11, M12, M13, M15, M16, M18 · **Supersedes:** ADR-0029's choice of fallback rung (B → C); ADR-0029's context and its demotion of the head-to-head claim to secondary remain valid history. ADR-0021's statistical machinery, seed count, and MDE requirements are unchanged and remain in force.
+
+**Date:** 2026-09-07
+
+**Context.** ADR-0029 (2026-08-18) invoked `00-PROJECT-BRIEF.md` §9 fallback **B** — reframe the primary claim to label efficiency — after fallback A (broaden geography) was exhausted. B was enacted as a *claim* change (H1 rewritten, 5 label fractions, 2-pt non-inferiority margin under R4). It was not, and at the time could not be, checked against a real bag population: no real parcels or bags existed.
+
+The Gate G4 evaluation (2026-09-07, `PROGRESS.md` "G4 evaluation" + "T-106 addendum") produced that check. Running `build_bags` against the real pilot parcel set (Ambala + Sirsa × 2023/2024) yields **1 bag**. Nationwide the corpus carries roughly one geolocatable rust observation per district, scattered across ~15 districts in 5 states, with **0 strict matched negatives** (structural — ADR-0012's joint season + adjacent-district + ±10-day window criterion; R10 forbids loosening it to inflate the count) and 145 relaxed negatives, none of which intersect the pilot parcels.
+
+Fallback B's enacted design requires: headline regime R4 (unseen district × unseen season) at 5 folds; label fractions down to 10%; a one-sided paired bootstrap over spatial blocks at a 2-pt margin — which is *tighter* than the demoted 5-pt superiority test and therefore needs *more* statistical power; and §6's own target of ≥600 pooled labelled bags. The corpus is bounded above by 116 moderate+ positives nationwide *before* parcel intersection, and far fewer after geolocation — an order of magnitude short. **The reframe changed the claim's wording but not its binding constraint** (the number of geolocated positive bags spanning multiple districts and seasons), and the tighter margin marginally worsened it.
+
+**Decision.** Invoke fallback **C**: the ablation study becomes the primary result.
+
+- New primary family (`06-EXPERIMENT-PROTOCOL.md` §1/§2): the lever ablations **A1–A11 / H2–H7**, the additive sequence B6→+L1→…→+L6→B9 with the interaction term, the revisit-decimation study **H8**, and the shortcut audit **H9**. These are within-dataset, paired, model-variant comparisons — they do not require unseen-district generalization.
+- Evaluation regimes for the headline family: **R2 (GroupKFold by district)** and **R3 (leave-one-season-out)**; R1 only with the standing "leakage-demonstration only" caveat. R4/R5 are reported as *exploratory* with wide CIs where their fold cells are non-empty, and omitted with a recorded reason where they are not.
+- **H1 (label efficiency)** and **H10 (head-to-head superiority)** are both demoted to **exploratory** — reported only if the realized bag count supports them, always with the MDE stated, never as a headline.
+- Every ablation delta is reported with its minimum detectable effect; a delta underpowered for a given lever is labelled **"underpowered"**, never "no effect" (§6, unchanged).
+- Unchanged: split-regime *construction* and the seven leakage controls (§4), the fairness protocol (§7), seed count (≥5), the Holm–Bonferroni family (now `{A1–A11, SC1–SC4, H8}` as the primary family rather than a secondary one), the shortcut audit gating (G8), balanced accuracy as the primary metric.
+
+**Concrete data requirement (records the target for the next data-engineering step).** A feature store + bags for the districts that carry the positives — **Haryana: Ambala, Sirsa; Karnataka: Dharwad, Bagalkot, Gadag** — across every labelled season available (2023–2025; 2020/2022 if labels + imagery permit). Target: every geolocatable moderate+ positive in those five districts (realistically 15–40 positive bags) plus a relaxed-negative pool of healthy-wheat parcels at ~1–2× the positive count, matched on district / season / orbit where possible. This is materially smaller than fallback B's requirement and is achievable within the already-planned CDSE/SNAP production build restricted to these five districts.
+
+**Alternatives rejected.**
+- *Keep fallback B and attempt it anyway* — the R4 × 5-fold × 5-fraction matrix cannot be populated from ≤40 geolocated positives; running it would produce a table of noise presented as a pre-registered test, which `CLAUDE.md` R10 forbids.
+- *Loop fallback A again / loosen ADR-0012* — same R10 objection as in ADR-0029; already rejected there.
+- *Synthetic bag population to unblock the pipeline* — considered for Gate G4 evidence and declined by the operator (`PROGRESS.md` "G4-evidence rerun" Blocked row, option 1). Synthetic labels cannot support a scientific claim; they are not a path to a primary result.
+- *Wait for model numbers before escalating (ADR-0029's stated trigger for C)* — ADR-0029 contemplated B failing at the statistical stage. B fails here at the design stage: the test matrix is un-constructible regardless of what any model scores. Escalating now, before the full production feature-store build is aimed at a design that cannot be populated, is the "decide before wasted work" the operator directed.
+
+**Consequences.** The paper's headline is now "a controlled attribution of where a phenology-anchored cross-modal transformer's performance on this task comes from, lever by lever, with honest CIs" — `00-PROJECT-BRIEF.md` §9's own framing of fallback C ("weakest, still valid"). Downstream: every Phase 5–9 task that reads "the primary hypothesis" reads `06-EXPERIMENT-PROTOCOL.md` §1/§2 as amended 2026-09-07. Gate G7 ("PACT beats B6 on validation") is recast as "the additive sequence and leave-one-out ablations are computed on validation folds with their interaction term" — beating B6 is no longer a gate condition. Gate G4's real-bag evidence requirement is scoped to what R2/R3 over the five-district footprint needs, not R4/R5 over a national set.
+
+**Verification.** `06-EXPERIMENT-PROTOCOL.md` §12's amendment ledger records this with date and "results observed: No" (R8 — Phase 5 has not started). `PROGRESS.md` "T-106 addendum" records the real bag numbers that triggered it. A later reviewer can confirm the escalation was forced (not chosen to flatter a result) from the `build_bags`-on-real-parcels output showing 1 bag and the corpus's ≤116 nationwide moderate+ positive ceiling.

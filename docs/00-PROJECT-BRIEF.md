@@ -8,16 +8,16 @@ A retrospective, software-only remote-sensing study. No field campaign, no hardw
 
 ## 2. The scientific claim
 
-> A SAR–optical fusion model that (a) ingests irregularly sampled observations natively, (b) anchors its temporal axis to crop phenology rather than the calendar, (c) learns under multiple-instance supervision matched to village-level label granularity, and (d) predicts ordinal severity rather than a binary class, **reaches the balanced accuracy of a state-of-the-art-equivalent spatiotemporal fusion transformer trained on the same data under the same splits using a stated smaller fraction of the training label budget.**
+> For a SAR–optical fusion model that (a) ingests irregularly sampled observations natively, (b) anchors its temporal axis to crop phenology rather than the calendar, (c) learns under multiple-instance supervision matched to village-level label granularity, and (d) predicts ordinal severity rather than a binary class, **a controlled lever-by-lever attribution — on the same data, folds, seeds, and tuning budget as a state-of-the-art-equivalent spatiotemporal fusion transformer — of how much each of (a)–(d) contributes to balanced accuracy on wheat-rust detection, with honest confidence intervals and minimum-detectable-effect labelling.**
 
-Everything in this repository exists to make that claim either true and demonstrated, or false and honestly reported.
+Everything in this repository exists to make that attribution either measured and demonstrated, or honestly reported as underpowered.
 
-**Reframed 2026-08-18** (Gate G1 fallback B, §9; ADR-0029; `PROGRESS.md` T-105/T-106) from the project's original head-to-head framing — PACT achieving a *higher* accuracy than the benchmark outright — after Gate G1's label budget failed even once fallback A (broaden geography) was executed to its full extent. The original claim is retained as a secondary criterion (§3 SC-7), not dropped.
+**Escalated 2026-09-07** (Gate G1 fallback C, §9; ADR-0031; `PROGRESS.md` "T-106 addendum") from the label-efficiency framing (fallback B, ADR-0029, 2026-08-18), which the Gate G4 work showed is un-constructible on this corpus — the geolocatable positive-bag population (~1 per district, ≤116 moderate+ nationwide before parcel intersection, 0 strict matched negatives) cannot populate the R4 × 5-fold × 5-fraction design fallback B needs. **Prior framings, both now demoted to exploratory (§3):** label efficiency (2026-08-18) and the original head-to-head superiority (PACT beats B6 by ≥5 pts). They are computed on the same runs the ablation family requires and reported *if* the realized bag count gives them power.
 
 ## 3. Success criteria
 
 ### Primary
-**PACT (B9), trained on a fraction of the training label budget, reaches the re-implemented benchmark's (B6) full-label-budget balanced accuracy under split regime R4 (unseen district × unseen season) — non-inferior within 2 percentage points, one-sided paired bootstrap over spatial blocks, at the smallest of {100%, 75%, 50%, 25%, 10%} label fractions where this holds, across ≥5 seeds.** (Reframed 2026-08-18 from the original ≥5-point head-to-head superiority claim — see `docs/06-EXPERIMENT-PROTOCOL.md` §1, ADR-0029.)
+**A lever-by-lever attribution of PACT's (B9) balanced accuracy on wheat-rust detection — the leave-one-out ablations A1–A11 (levers L1–L6 and four architectural components), the additive sequence B6→+L1→…→+L6→B9 with its interaction term, the revisit-decimation slope comparison against B6, and the shortcut audit — evaluated on split regimes R2 (GroupKFold by district) and R3 (leave-one-season-out) over the realized district footprint, across ≥5 seeds, every difference reported with a confidence interval and its minimum detectable effect. No single pass/fail threshold; a lever whose delta CI contains zero at the realized power is reported "underpowered for this lever", never "no effect".** (Escalated 2026-09-07 from the label-efficiency claim — see `docs/06-EXPERIMENT-PROTOCOL.md` §1, ADR-0031.)
 
 ### Secondary
 | ID | Criterion |
@@ -26,12 +26,13 @@ Everything in this repository exists to make that claim either true and demonstr
 | SC-2 | PACT's accuracy degradation under revisit decimation is significantly flatter than B6's |
 | SC-3 | PACT beats all four shortcut baselines (SC1–SC4) by a stated margin |
 | SC-4 | Per-severity-band recall reported for all bands; severity floor characterized |
-| SC-5 | Generalization gap (R1 − R4) reported as a headline number |
+| SC-5 | Generalization gap (R1 − R2/R3) reported as a headline number |
 | SC-6 | Full pipeline reproduces from a clean checkout via one script |
-| SC-7 | *(original primary, demoted 2026-08-18)* PACT (B9) exceeds B6 by ≥5 percentage points balanced accuracy at the **full** label budget, significant at p<0.05 by paired bootstrap **and** McNemar, across ≥5 seeds — reported as a bonus finding if it holds, not required for the project's primary claim |
+| SC-7 | *(exploratory since 2026-09-07; was demoted-secondary 2026-08-18)* PACT (B9) exceeds B6 by ≥5 pts balanced accuracy at the full label budget (paired bootstrap + McNemar, ≥5 seeds) — reported with MDE if the realized bag count supports it |
+| SC-8 | *(exploratory since 2026-09-07; was primary 2026-08-18→2026-09-07)* PACT reaches B6's full-label-budget balanced accuracy at a smaller label fraction (2-pt non-inferiority, one-sided paired bootstrap, fractions {100,75,50,25,10}%) — reported with MDE if the realized footprint supports R4 |
 
 ### Acceptable failure
-If the primary criterion is not met, the project reports **which levers transferred and which did not, and why**, with the ablation table as the substantive result, plus the minimum detectable effect given the actual label budget. This is a fallback, not the plan, and it must not be reached by giving up early — it is reached only after the full protocol runs.
+If the ablation deltas are largely underpowered at the realized bag count, the project reports **the point estimates, their CIs, and the MDE for each lever**, plus the shortcut-audit verdict and the decimation slopes, and states plainly that the study was underpowered to resolve individual lever contributions. This is reached only after the full protocol runs on the realized footprint — never by giving up early.
 
 ## 4. The six levers (what the accuracy gain is supposed to come from)
 
@@ -104,7 +105,9 @@ If Phase 1 yields fewer than 300 usable bags or fewer than 80 moderate+:
 
 Choose in order. Record the choice and the numbers that triggered it in `PROGRESS.md`.
 
-**Invoked 2026-08-18.** Real Gate G1 numbers (309 usable bags, 116 moderate+, but 0 matched strict negatives vs 164 positives) triggered fallback A, which was executed for real (`PROGRESS.md` T-105) and found structurally unable to close the gap — the matching function was already unrestricted/nationwide, so no amount of geographic broadening could add candidates; the real constraint is ADR-0012's ±10-day sowing-window tolerance against actual newsletter reporting cadence. Escalated to **(B)**, chosen over (C) (`PROGRESS.md` T-106, ADR-0029): §2/§3 above and `docs/06-EXPERIMENT-PROTOCOL.md` §1 reflect the resulting label-efficiency reframing.
+**Invoked 2026-08-18.** Real Gate G1 numbers (309 usable bags, 116 moderate+, but 0 matched strict negatives vs 164 positives) triggered fallback A, which was executed for real (`PROGRESS.md` T-105) and found structurally unable to close the gap — the matching function was already unrestricted/nationwide, so no amount of geographic broadening could add candidates; the real constraint is ADR-0012's ±10-day sowing-window tolerance against actual newsletter reporting cadence. Escalated to **(B)** (`PROGRESS.md` T-106, ADR-0029): label-efficiency reframing.
+
+**Escalated to (C) 2026-09-07.** The Gate G4 work (`PROGRESS.md` "G4 evaluation" + "T-106 addendum", ADR-0031) established that fallback B is un-constructible on this corpus: `build_bags` against real parcels yields 1 bag in the pilot footprint; the nationwide corpus carries ~1 geolocatable rust observation per district (≤116 moderate+ before parcel intersection); B's R4 × 5-fold × 5-fraction design at a 2-pt margin cannot be populated. Fallback **(C)** — ablation study as the primary result — is now in force; §2/§3 above and `docs/06-EXPERIMENT-PROTOCOL.md` §1/§2 reflect it. Fallbacks A and B are exhausted; C has no further rung below it, so if the ablation family is also underpowered at the realized bag count, that is reported as the finding (Acceptable failure, §3).
 
 ## 10. Deliverables
 

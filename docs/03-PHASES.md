@@ -17,7 +17,7 @@ A phase ends only when its gate has been **explicitly evaluated and recorded** i
 | **P4** | Datasets & splits | 7–9 | M11, M12 | **G4 — Leakage audit (CRITICAL)** |
 | **P5** | Baselines & benchmark | 8–10 | M13, M15 | **G5 — B6 locked (CRITICAL)** |
 | **P6** | Pretraining | 9–11 | M14 | G6 — Transfer confirmed |
-| **P7** | PACT training | 10–13 | M13, M14 | G7 — PACT beats B6 on validation |
+| **P7** | PACT training | 10–13 | M13, M14 | G7 — PACT trained & characterised on validation (ADR-0031) |
 | **P8** | Ablations & audit | 12–15 | M16 | **G8 — Shortcut audit (CRITICAL)** |
 | **P9** | Statistics, inference, reporting | 14–16 | M15, M17, M18 | G9 — Reproduction |
 
@@ -206,16 +206,18 @@ Critical gates are those whose failure changes the project's claim rather than j
 
 **Work.** PACT encoder: thermal-time embedding, continuous-time attention bias, multi-scale grouping in GDD-equivalents, intra-modal then cross-modal blocks, modality dropout; gated-attention MIL; CORN ordinal head; auxiliary instance, forecast, and reconstruction heads; composite loss; Stage 1 fine-tuning with layerwise LR decay and EMA; Stage 2 mean-teacher refinement with domain-restricted pseudo-labels; hyperparameter search under the **budget matched exactly to B6's**.
 
-**Gate G7 — PACT beats B6 on validation**
+**Gate G7 — PACT training complete and characterised on validation**
+*(Amended 2026-09-07, ADR-0031 / fallback C: beating B6 is no longer a gate condition — the additive sequence and ablations on validation folds are.)*
 - [ ] PACT trains stably across all folds and ≥5 seeds
 - [ ] Parameter count within ±15% of B6
 - [ ] Tuning budget identical to B6's; recorded
-- [ ] **PACT exceeds B6 on validation folds under R4** (validation only — test folds remain unopened)
+- [ ] **The additive sequence B6→+L1→…→+L6→B9 and the leave-one-out ablations are computed on validation folds under R2/R3, each delta with its CI and MDE** (validation only — test folds remain unopened)
 - [ ] Instance attention is non-uniform and spatially coherent
 - [ ] CORN head output verified rank-monotonic
 - [ ] No test-fold result has been observed
+- [ ] *(exploratory)* PACT vs B6 head-to-head and label-efficiency curves computed on validation, reported with MDE
 
-**Fallback if G7 fails.** Diagnose via the ablation matrix (P8) rather than by adding new components. Adding un-preregistered architecture to chase a number is exactly what the protocol forbids. If PACT does not beat B6 on validation, that is the likely final result and the project pivots to reporting *why*, with the ablations as the substantive contribution.
+**Fallback if G7 fails.** "Fails" now means PACT does not train stably or the ablation deltas cannot be computed — not "PACT does not beat B6". Diagnose via the ablation matrix (P8) rather than by adding new components. Adding un-preregistered architecture to chase a number is exactly what the protocol forbids.
 
 ---
 
