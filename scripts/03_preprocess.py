@@ -313,7 +313,10 @@ def stage_composite(cfg_opt) -> None:
     # Permission denied" (Windows Defender briefly locks a just-written file)
     # and quarantine an otherwise-good scene.
     for stale in (get_paths(cfg_opt).interim / "sentinel2").glob("*.tif*"):
-        stale.unlink(missing_ok=True)
+        try:
+            stale.unlink(missing_ok=True)
+        except OSError as exc:  # a killed process's handle / AV / OneDrive still holds it
+            _LOGGER.warning("stale-sweep: could not remove %s (%s) — leaving it", stale.name, exc)
     for safe in (get_paths(cfg_opt).raw / "optical").glob("*.SAFE"):
         shutil.rmtree(safe, ignore_errors=True)
     opt = inv[inv["sensor"] == "optical"].copy()

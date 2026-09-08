@@ -1025,16 +1025,24 @@ G5 criterion) and the per-fold reruns. Same as the T-107/T-113 pilot.
 **Slice 1 progress (2026-09-08):**
 - **Prereqs cleared:** GEE `rust-507715` + CDSE env vars both verified live. Belgaum wheat-mask
   labels exist for 2021 (co-worker WorldCereal 9-district pass); other seasons predicted via LODO.
-- **`03_preprocess --stage inventory` DONE:** 3745 scenes over Dharwad/Belgaum/Bagalkot/Gadag ×
-  {2017,2019,2020,2021,2023,2024}, decimated to **263** (203 optical, 60 SAR). Revisit report
-  written (`slice1_karnataka_revisit_report.json`) — both constellation regimes present (2sat-6day
-  1992 obs, 1sat-12day 1753). Rel-orbits 62/63/105/136.
-- **Pipeline scoping for slice 1:** `03` only needs `stage_composite` (24 optical composites for the
-  wheat mask + segmentation — disk-safe, self-downloads per district-season, cleans up). SAR *feature*
-  obs come from GEE in `05`, not `03`'s SNAP chain (that stays the Gate-G5 production path). `dem` +
-  the 4-scene SAR sample skipped for the slice (already proven in the pilot).
+- **`03_preprocess --stage inventory`:** first pass 4 districts × 6 seasons → 3745 scenes → 263
+  decimated; **the pre-2023 seasons (N0500-reprocessed S2) tape-stage on CDSE — ~20 min/scene, 0
+  composites in 90 min, scenes quarantining on Windows Defender `.tif.tmp` locks.** Killed and
+  re-scoped.
+- **Bug fixed (T-117):** stale `{scene}.tif.tmp` from a crashed/AV-locked write made GDAL's next
+  `open(tmp,"w")` hit "Deleting … failed: Permission denied" and quarantine a good scene → pid-suffix
+  the interim tmp name (4 write sites) + broaden `stage_composite`'s sweep `*.tif` → `*.tif*`.
+  Committed; 103 preprocess tests pass.
+- **Slice 1 re-scoped:** **Dharwad + Bagalkot + Gadag × {2023, 2024}** (recent S2 = online/fast; all
+  three T-038-labelled). Belgaum (needs 2021-only labels) + older seasons → slice 1b. Re-inventory:
+  1241 scenes → **72 decimated** (63 optical, 9 SAR). `stage_composite` **running** (bg `bbtnilstz`).
+- **Pipeline scoping for slice 1:** `03` only needs `stage_composite` (6 optical composites for the
+  wheat mask + segmentation). SAR *feature* obs come from GEE in `05`, not `03`'s SNAP chain (that
+  stays the Gate-G5 production path).
 - **Next:** `stage_composite` → `04_build_parcels` (mask/segment/parcels) → `05_build_featurestore`
-  (GEE obs → anchor → references → write → validate) → `build_bags` → write `06_build_splits.py`.
+  (GEE obs → anchor → references → write → validate) → `build_bags` → **`06_build_splits.py --region
+  slice1_karnataka`** (T-118 code DONE) → **Gate G4 re-evaluation** (operator: run autonomously,
+  diagnose + fix any failures).
 
 ### T-118 — `06_build_splits.py` + `splits/build.py` (closes OBS-032) · M12
 **Status:** IN_PROGRESS · filed 2026-09-08 (operator-directed: build now, real end-to-end pass after T-117)
