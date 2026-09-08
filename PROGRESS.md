@@ -1034,8 +1034,13 @@ G5 criterion) and the per-fold reruns. Same as the T-107/T-113 pilot.
   the interim tmp name (4 write sites) + broaden `stage_composite`'s sweep `*.tif` → `*.tif*`.
   Committed; 103 preprocess tests pass.
 - **Slice 1 re-scoped:** **Dharwad + Bagalkot + Gadag × {2023, 2024}** (recent S2 = online/fast; all
-  three T-038-labelled). Belgaum (needs 2021-only labels) + older seasons → slice 1b. Re-inventory:
-  1241 scenes → **72 decimated** (63 optical, 9 SAR). `stage_composite` **running** (bg `bbtnilstz`).
+  three T-038-labelled). Belgaum (needs 2021-only labels) + older seasons → slice 1b. Inventory:
+  1241 → **72 decimated** (63 optical, 9 SAR), verified clean (2 zombie-write / permission-lock
+  restarts sorted). `stage_composite` running (bg `b02mjph4w`, launched 2026-09-08 12:23) — 6 optical
+  composites for Dharwad/Bagalkot/Gadag × {2023,2024}.
+- **Bug fixed (T-117, 2nd):** the broadened `*.tif*` sweep raised `PermissionError` on a locked stale
+  interim (killed-process handle) and aborted the stage — wrapped per-file in `try/except OSError`,
+  log-and-leave. Committed.
 - **Pipeline scoping for slice 1:** `03` only needs `stage_composite` (6 optical composites for the
   wheat mask + segmentation). SAR *feature* obs come from GEE in `05`, not `03`'s SNAP chain (that
   stays the Gate-G5 production path).
