@@ -115,9 +115,21 @@ def stage_mask(cfg) -> None:
 def stage_segment(cfg) -> None:
     frames: list[gpd.GeoDataFrame] = []
     qc: dict[str, dict] = {}
+    ckpt_dir = _out_dir(cfg) / f"{cfg.region.name}_segment_ckpt"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
     for season in cfg.region.seasons:
         labels = _labels(cfg, int(season))
         for district in cfg.region.districts:
+            # Per district-season checkpoint — this stage is ~10 min/district
+            # over multi-GB composites and the environment restarts sessions;
+            # a crash on district N must not throw away districts 1..N-1.
+            ckpt = ckpt_dir / f"{district}_{season}.parquet"
+            if ckpt.exists():
+                _LOGGER.info("segment: %s/%s cached, skipping", district, season)
+                parcels = gpd.read_parquet(ckpt)
+                frames.append(parcels)
+                qc[f"{district}/{season}"] = qc_report(parcels)
+                continue
             comp = _composite(cfg, district, int(season))
             own = labels[labels["district"] == district]
             # Mask that seeds the parcel set: trained on this district-season's
@@ -128,6 +140,7 @@ def stage_segment(cfg) -> None:
             parcels = filter_geometry(erode_edges(parcels, px=int(cfg.parcels.erosion_px)), cfg)
             parcels["district"] = district
             parcels["season"] = int(season)
+            parcels.to_parquet(ckpt)
             frames.append(parcels)
             qc[f"{district}/{season}"] = qc_report(parcels)
             _LOGGER.info(
