@@ -1044,10 +1044,46 @@ G5 criterion) and the per-fold reruns. Same as the T-107/T-113 pilot.
 - **Pipeline scoping for slice 1:** `03` only needs `stage_composite` (6 optical composites for the
   wheat mask + segmentation). SAR *feature* obs come from GEE in `05`, not `03`'s SNAP chain (that
   stays the Gate-G5 production path).
-- **Next:** `stage_composite` → `04_build_parcels` (mask/segment/parcels) → `05_build_featurestore`
-  (GEE obs → anchor → references → write → validate) → `build_bags` → **`06_build_splits.py --region
-  slice1_karnataka`** (T-118 code DONE) → **Gate G4 re-evaluation** (operator: run autonomously,
-  diagnose + fix any failures).
+- **`03` composites DONE 2026-09-09** — all 6 built (Bagalkot 15.6/13.8 GB, Dharwad 11.2/10.2, Gadag
+  2.8/2.8), 63/63 optical, **0 quarantined**.
+- **`04 --stage mask` DONE** — wheat-mask **LODO bal_acc ≈ 0.33–0.56 (≈ chance)**. The T-108/T-109
+  weak-label problem: my {2023,2024} seasons only have `claude_visual_review` labels (~0.61 ceiling),
+  not the WorldCereal 2021 ones that fixed it. Provisional caveat, doesn't bear on G4 (mechanics).
+- **`04 --stage segment` DONE** (after an OOM fix — `split_erosion_px: 0`, and a per-district-season
+  checkpoint added after a session restart wiped progress): **40,454 parcels** (Bagalkot 9247+14655,
+  Dharwad 8362+3344, Gadag 2935+1911).
+- **`04 --stage bags` DONE → `n_bags = 4`.** 485 of 489 geocoded records excluded (no intersecting
+  parcels). **Only 4 corpus records fall in Dharwad/Bagalkot/Gadag × {2023, 2024}**: 2 positive
+  (Dharwad 2023, severity 4), 2 relaxed-negative (Dharwad 2024, Gadag 2024). Same sparsity wall as
+  the Ambala/Sirsa pilot (1 bag) — the corpus carries ~1 positive per (district, season) cell, and
+  restricting to the 2 recent seasons drops most of Dharwad's 27 / Bagalkot's 11 / Gadag's 4 (those
+  are mostly 2017–2021).
+- **4 bags cannot populate the split regimes** — R2/R3/R4/R5 need ≥2 districts and ≥2 seasons
+  carrying bags; R1 needs ≥`n_folds`. So `06_build_splits` on this slice produces no real per-regime
+  audit → no G4 evidence beyond the synthetic-fixture mechanics (T-118).
+- **Bugs fixed this run** (all committed): (1) stale `.tif.tmp` → scene quarantine [pid-suffix];
+  (2) locked stale interim → sweep aborts stage [per-file try/except]; (3) `records_geocoded.parquet`
+  never persisted → `stage_bags` can't run [wrote it in `01`, 489 records]; (4) `segment_parcels`
+  watershed OOM [`split_erosion_px: 0`]; (5) no `stage_segment` checkpoint → restart loses hours
+  [per-ds checkpoint]; (6) `05._parcels()` hardcoded `pilot_ph_parcels.parquet` → "no parcels for
+  Dharwad" [reads `{region}_parcels`].
+
+### Decision needed — slice 1 gives 4 bags; how to reach a multi-bag G4
+
+The corpus review's "~15–40 positive bags for slice 1" was over-optimistic — it counted positives
+across **all** of a district's seasons, but the composite build is per season and pre-2023 S2 (the
+N0500-reprocessed vintage where most Karnataka positives are) tape-stages on CDSE at ~20 min/scene.
+
+| option | effort | outcome |
+|---|---|---|
+| **A — CDSE for the older seasons** (Dharwad/Bagalkot/Gadag × {2017,2019,2020,2021}) | ~150 scenes × ~20 min ≈ **2 days** acquisition | ~15 (district,season) cells with positives → ~30–40 bags → real R2/R3 G4 |
+| **B — add a GEE seasonal-composite export** (`gee.py`, ~50 lines, reuses the existing Drive-export plumbing) then rebuild all 6 seasons | ~1 task + **~hours** | same ~30–40 bags, all seasons fast, composites small (~1 GB not 15); **recommended** — GEE composites are for masking only (ADR-0008), quality is a non-issue |
+| **C — widen to more districts, recent seasons only** (Belgaum/Pune/Satara/…) | each district-season still ≈ 1 bag → need ~10+ districts | slow, and Belgaum/Maharashtra need their own wheat-mask labelling |
+| **D — accept 4 bags** | 0 | `06_build_splits` on R1 only; G4 stays "code-complete, mechanics-verified, blocked on corpus footprint" |
+
+**Recommendation: B.** It fixes the actual bottleneck (the CDSE composite download), makes every
+season cheap, and keeps composites small enough that `segment_parcels`' watershed could even be
+re-enabled. Awaiting operator.
 
 ### T-118 — `06_build_splits.py` + `splits/build.py` (closes OBS-032) · M12
 **Status:** IN_PROGRESS · filed 2026-09-08 (operator-directed: build now, real end-to-end pass after T-117)
