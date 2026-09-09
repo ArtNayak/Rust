@@ -220,6 +220,25 @@ def main() -> None:
         neg_report["n_positive"],
     )
 
+    # Persist the geocoded + windowed + severity-normalized C-01 records
+    # (positives + negative-pool-tagged negatives) so `04_build_parcels.py`'s
+    # `stage_bags` can call `build_bags` against a real parcel set. This is
+    # the artifact OBS-004 flagged as computed-then-thrown-away.
+    records = cast(
+        "gpd.GeoDataFrame",
+        pd.concat([positives, matched_negatives, relaxed_negatives], ignore_index=True),
+    )
+    records_path = get_paths(cfg).interim / "groundtruth" / "records_geocoded.parquet"
+    records_path.parent.mkdir(parents=True, exist_ok=True)
+    records.to_parquet(records_path)
+    logger.info(
+        "Wrote %d geocoded records (%d positive, %d negative) → %s",
+        len(records),
+        len(positives),
+        len(matched_negatives) + len(relaxed_negatives),
+        records_path,
+    )
+
     # --- T-021: Gate G1 (label budget) evaluated with real numbers where
     # possible. Bag-count criteria use an upper-bound proxy, not a real bag
     # count — see the module docstring for why build_bags isn't called here.
