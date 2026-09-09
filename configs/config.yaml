@@ -43,8 +43,12 @@ parcels:
   # wheat block: where eroding a component splits it, the pieces seed a
   # watershed over the composite spectral gradient so the cut follows the real
   # reflectance boundary. 0 disables field-splitting (pure connected components).
-  # ponytail: re-tune against a real district composite before Gate G2.
-  split_erosion_px: 2
+  # ponytail: set to 0 — the watershed path reads the whole composite as one
+  # float64 stack (segment.py:154), which is ~80 GB for a 69-band Karnataka
+  # district composite (Bagalkot 2024 OOM'd, T-117). Needs row-tiling before
+  # it can be re-enabled; connected-component parcels are fine for the
+  # provisional slice runs. Re-tune + row-tile before the production build.
+  split_erosion_px: 0
   # Geometry QC (T-041). Edge erosion depth in Sentinel-2 pixels (10 m each) --
   # trims the mixed-pixel rind at the mask boundary before zonal stats.
   # ADR-0005 specifies 1-2 px; 1 is the conservative end.
