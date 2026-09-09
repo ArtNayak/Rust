@@ -19,3 +19,7 @@ graphify-out/*
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+
+# GEE service-account key (T-119) — never commit
+*wheatrust-*.json
+*-sa.json

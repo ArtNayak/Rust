@@ -1213,6 +1213,23 @@ only, never a modelling input.
 production feature store at G5. Slice-1 wheat-mask accuracy for 2023/24 ran ~chance on weak
 `claude_visual_review` labels (T-117 note); doesn't bear on G4 leakage mechanics.
 
+**2026-09-10 progress / incidents.**
+- 18/21 composites built on GEE project `rust-507715` before its **monthly noncommercial EECU
+  quota exhausted** (96%+, not adjustable) — `Bagalkot_2022` stuck in `READY` forever. Killed +
+  cancelled. Operator supplied a **new project `wheatrust-508121`** + a service-account key
+  (`claudecode@`, Owner) on disk at `C:/Users/arnay/.config/pact/wheatrust-sa.json`;
+  `config.yaml` now points `gee.project` + `gee.service_account_key` there. Bagalkot 2022/23/24
+  re-running on the new project.
+- **Stale-checkpoint bug:** 6 segment checkpoints from the T-117 CDSE run (Dharwad/Bagalkot/Gadag
+  × {2023,2024}) survived the composite swap; `stage_segment`'s `ckpt.exists()` check would have
+  loaded CDSE-derived parcels into the GEE-composite run. Deleted (mtime-guarded so tonight's 13
+  were kept). `04` now segments 2023/24 fresh from the GEE composites.
+- `04_build_parcels.py` `stage_mask`/`stage_segment` gained a warn-and-skip for a missing
+  composite + LODO partner-district fallback (commit `7cdcb75`). Mask bal-acc is weak
+  (LODO ~0.35–0.58, within-district ~0.5–0.68) — the `claude_visual_review` weak-label ceiling,
+  recorded, doesn't gate G4.
+- Chain now: `04` segment (finishing) → bags → `05` → `06_build_splits.py` → **Gate G4** (autonomous).
+
 ---
 
 ### T-114 — Agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence)

@@ -184,12 +184,18 @@ gee:
   # stored ~/.config/earthengine/credentials carry no project. Set per machine,
   # not committed with a real value if it is sensitive — override on the CLI or
   # in a local config. `null` -> init raises with an actionable message.
-  project: rust-507715  # EE Cloud project (operator-provided, T-112). Uses the
-                        # stored user creds from `earthengine authenticate` --
-                        # no service-account key needed.
+  project: wheatrust-508121  # EE Cloud project (operator-provided, T-119 — the
+                             # T-112 project rust-507715 exhausted its monthly
+                             # noncommercial EECU quota). Uses the stored user
+                             # creds from `earthengine authenticate`. This
+                             # project has fixed quota caps — keep composite
+                             # exports economical (scale >= 20 m, one at a time).
   # Optional path to a service-account JSON key; null -> use the stored
-  # user credentials from `earthengine authenticate`.
-  service_account_key: null
+  # user credentials from `earthengine authenticate`. T-119: the personal
+  # OAuth identity is not a member of wheatrust-508121, so acquisition runs
+  # as the `claudecode@wheatrust-508121` service account (Owner). The key
+  # lives outside the repo; keep it there.
+  service_account_key: C:/Users/arnay/.config/pact/wheatrust-sa.json
   # S2 SCL classes treated as valid (Sen2Cor scene classification):
   # 4 vegetation, 5 bare soil, 6 water, 7 unclassified, 11 snow/ice.
   # Excludes 3 cloud-shadow, 8/9 cloud med/high-prob, 10 cirrus, 1 saturated,
