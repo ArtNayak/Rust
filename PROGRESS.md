@@ -1083,7 +1083,14 @@ N0500-reprocessed vintage where most Karnataka positives are) tape-stages on CDS
 
 **Recommendation: B.** It fixes the actual bottleneck (the CDSE composite download), makes every
 season cheap, and keeps composites small enough that `segment_parcels`' watershed could even be
-re-enabled. Awaiting operator.
+re-enabled. Awaiting operator on the footprint decision.
+
+**In progress meanwhile:** `05_build_featurestore --region slice1_karnataka --stage all` running (bg
+`bd2vq65ww`) — builds the real C-05 feature store for the 3-district × 2-season slice and lets
+`06_build_splits.py` run **end-to-end on real (if 4-bag) data**, validating T-118 against reality
+(not just synthetic fixtures) and showing exactly what a sparse corpus yields at G4. `06` on 4 bags
+→ R1 only (capped folds); R2–R5 empty. That is a real end-to-end proof of the wiring; it is **not**
+the multi-regime G4 evidence — that needs option A/B/C's fuller footprint.
 
 ### T-118 — `06_build_splits.py` + `splits/build.py` (closes OBS-032) · M12
 **Status:** IN_PROGRESS · filed 2026-09-08 (operator-directed: build now, real end-to-end pass after T-117)
