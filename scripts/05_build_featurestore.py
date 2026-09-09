@@ -72,19 +72,59 @@ def _parcels(cfg) -> gpd.GeoDataFrame:
     Sampled to `cfg.region.parcel_sample_n` per district-season when set — the
     GEE export path can't carry the full parcel set (no EE asset without a
     GCS bucket). Deterministic (`parcel_sample_seed`).
+
+    The parcels `BagDataset` will actually tokenise — each bag's `parcel_ids`
+    run through the same instance cap (`_cap_seed` / `max_instances_per_bag`) —
+    are force-included regardless of the sample. A random sample has no reason
+    to contain a bag's specific member parcels, and `BagDataset` raises on a
+    bag parcel with no obs. The sample then tops up each district-season to
+    `parcel_sample_n` for the reference stage's peer pool.
     """
     path = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_parcels.parquet"
     g = gpd.read_parquet(path)
     if g.crs is not None and g.crs.to_epsg() != 4326:
         g = g.to_crs(4326)
     n = cfg.region.get("parcel_sample_n")
-    if n:
-        seed = int(cfg.region.get("parcel_sample_seed", 42))
-        g = (
-            g.groupby(["district", "season"], group_keys=False)[g.columns.tolist()]
-            .apply(lambda s: s.sample(min(len(s), int(n)), random_state=seed))
-            .reset_index(drop=True)
-        )
+    if not n:
+        return g
+
+    import hashlib
+
+    import numpy as np
+    import pandas as pd
+
+    # ponytail: mirrors pact.datasets.bagset._cap_seed / _cap_parcels verbatim.
+    # Not imported from there — bagset pulls in torch, which the feature-store
+    # builder has no business loading. If the cap rule changes, change both.
+    def _cap_seed(bag_id: str, s: int) -> int:
+        return int.from_bytes(hashlib.sha256(f"{bag_id}:{s}".encode()).digest()[:8], "big")
+
+    seed = int(cfg.region.get("parcel_sample_seed", 42))
+    cap = int(cfg.datasets.max_instances_per_bag)
+    cap_seed = int(cfg.seed)
+    bags_path = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_bags.parquet"
+    must_keep: set[str] = set()
+    if bags_path.exists():
+        bags = pd.read_parquet(bags_path, columns=["bag_id", "parcel_ids"])
+        for row in bags.itertuples():
+            ids = [str(p) for p in row.parcel_ids]
+            if len(ids) > cap:
+                rng = np.random.default_rng(_cap_seed(row.bag_id, cap_seed))
+                ids = list(rng.choice(sorted(ids), size=cap, replace=False))
+            must_keep.update(ids)
+
+    def _take(s: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+        keep = s[s["parcel_id"].isin(must_keep)]
+        rest = s[~s["parcel_id"].isin(must_keep)]
+        room = max(0, int(n) - len(keep))
+        topup = rest.sample(min(len(rest), room), random_state=seed)
+        return pd.concat([keep, topup])
+
+    g = (
+        g.groupby(["district", "season"], group_keys=False)[g.columns.tolist()]
+        .apply(_take)
+        .reset_index(drop=True)
+    )
     return g
 
 
