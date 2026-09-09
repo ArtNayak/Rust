@@ -399,10 +399,33 @@ def stage_composite(cfg_opt) -> None:
         _LOGGER.info("composite: %s/%s <- %d scene(s) -> %s", district, season, len(tifs), target)
 
 
+def stage_composite_gee(cfg_opt) -> None:
+    """T-119 (ADR-0003 2nd amendment): GEE SCL-masked median seasonal composite
+    per district-season — the wheat-mask / segmentation surface only (ADR-0008
+    holds; never a modelling input). Writes the same `{district}_{season}.tif`
+    `04_build_parcels` consumes, so it is a drop-in for `stage_composite` on the
+    fallback-B slice. Not part of `--stage all` — explicit opt-in.
+    """
+    from pact.acquisition.gee import gee_seasonal_composite
+
+    out_dir = get_paths(cfg_opt).interim / "composites"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dpolys = _district_polygons(cfg_opt)  # EPSG:4326
+    for _, drow in dpolys.iterrows():
+        for season in cfg_opt.region.seasons:
+            target = out_dir / f"{drow['district']}_{int(season)}.tif"
+            if target.exists():
+                _LOGGER.info("composite_gee: %s/%s exists, skipping", drow["district"], season)
+                continue
+            start, end = _season_window(cfg_opt, int(season))
+            gee_seasonal_composite(tuple(drow.geometry.bounds), start, end, cfg_opt, target)
+            _LOGGER.info("composite_gee: %s/%s -> %s", drow["district"], season, target)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--region", default="pilot_ph")
-    ap.add_argument("--stage", choices=(*_STAGES, "all"), default="all")
+    ap.add_argument("--stage", choices=(*_STAGES, "composite_gee", "all"), default="all")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -428,6 +451,8 @@ def main() -> None:
             stage_sar(cfg_sar)
         elif stage == "composite":
             stage_composite(cfg_opt)
+        elif stage == "composite_gee":
+            stage_composite_gee(cfg_opt)
 
 
 if __name__ == "__main__":

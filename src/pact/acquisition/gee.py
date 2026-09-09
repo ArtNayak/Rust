@@ -1,16 +1,25 @@
-"""GEE Sentinel-1/2 per-parcel per-acquisition fetch — M03, ADR-0003 amendment (T-112).
+"""GEE Sentinel-1/2 fetch — M03, ADR-0003 amendments (T-112, T-119).
 
-**PROVISIONAL — Gate G3 pilot only** (Ambala/Sirsa × Rabi 2023-24 / 2024-25).
-This module exists solely for the one-time GEE exception recorded in the
-ADR-0003 amendment (2026-09-05). It **sunsets at Gate G3 re-evaluation**;
-production acquisition and preprocessing stay on the CDSE/SNAP chain
-(`acquisition/stac.py`, M04, M05). No code path here is reachable from
-`scripts/03_preprocess.py`.
+**PROVISIONAL.** This module exists solely for the GEE exceptions recorded in
+the ADR-0003 amendments: the Gate G3 pilot (2026-09-05, T-112 — Ambala/Sirsa ×
+Rabi 2023-24 / 2024-25) and the fallback-B slice-1 build (2026-09-08, T-119 —
+Dharwad/Bagalkot/Gadag × Rabi 2018-19 … 2024-25). Both **sunset at the
+CDSE/SNAP production build (Gate G5)**; production acquisition and preprocessing
+stay on the CDSE/SNAP chain (`acquisition/stac.py`, M04, M05). The only
+`scripts/03_preprocess.py` path that reaches this module is the opt-in
+`--stage composite_gee` (T-119), which produces an M07 masking artifact, never
+a modelling input.
 
-**No compositing.** Each `ee.Image` in a filtered collection is one real
-acquisition — `reduceRegions` aggregates it per parcel polygon and every row
-carries that image's own `acquisition_time`. Nothing is mosaicked, gap-filled
-or temporally reduced (ADR-0008 holds).
+**No compositing — for modelling inputs.** Each `ee.Image` in a filtered
+collection is one real acquisition — `reduceRegions` aggregates it per parcel
+polygon and every row carries that image's own `acquisition_time`. Nothing
+that reaches the feature store is mosaicked, gap-filled or temporally reduced
+(ADR-0008 holds). The one exception is `gee_seasonal_composite` (ADR-0003
+second amendment, T-119): an SCL-masked median seasonal composite built
+**only** as the wheat-mask / parcel-segmentation surface for M07 — the same
+role `preprocess_optical.composites` fills from CDSE. It is never a modelling
+input and `tests/unit/test_import_rules.py` keeps it out of the M11/M13/M14
+path.
 
 **Provisional deviations from ADR-0004 (recorded in the ADR-0003 amendment):**
 `COPERNICUS/S1_GRD` is GEE's own σ⁰ product (≈ γ⁰ on the flat pilot terrain),
@@ -58,6 +67,10 @@ _S2_BANDS: dict[str, str] = {
     "B12": "b12",
 }
 _S2_SCALE = 10_000.0  # S2_SR_HARMONIZED DN → reflectance 0-1
+
+# gee_seasonal_composite band set (masking surface only, T-119). 10 reflectance
+# bands in C-05 names + the 3 red-edge/NIR indices _prep_s2 already computes.
+_S2_COMPOSITE_BANDS: tuple[str, ...] = (*_S2_BANDS.values(), "ndvi", "ndre1", "ndre2")
 
 _initialized = False
 
@@ -186,6 +199,27 @@ def _download_drive_csv(cfg: DictConfig, name: str) -> pd.DataFrame:
     return pd.read_csv(buf)
 
 
+def _await_task(task: Any, desc: str) -> None:
+    """Start an EE batch task and block until it finishes; raise on non-COMPLETED."""
+    import time
+
+    task.start()
+    _LOGGER.info("_await_task: task %s (%s) started", task.id, desc)
+    waited = 0
+    while task.active():
+        time.sleep(20)
+        waited += 20
+        if waited % 120 == 0:
+            _LOGGER.info("_await_task: %s still %s (%ds)", desc, task.status().get("state"), waited)
+    state = task.status().get("state")
+    if state != "COMPLETED":
+        raise PactError(
+            f"GEE export {desc!r} ended {state}: {task.status().get('error_message', '')}",
+            stage="acquisition",
+            reason_code="gee_export_failed",
+        )
+
+
 def _export_reduce(
     ic: Any,
     fc: Any,
@@ -203,7 +237,6 @@ def _export_reduce(
     whole thing server-side in minutes regardless of size; we poll it, then pull
     the CSV from Drive with the same OAuth creds. One row per `(parcel, image)`.
     """
-    import time
 
     def _per_image(img: Any) -> Any:
         img = ee.Image(img)
@@ -217,23 +250,7 @@ def _export_reduce(
     task = ee.batch.Export.table.toDrive(
         collection=res, description=desc, fileNamePrefix=desc, fileFormat="CSV", selectors=selectors
     )
-    task.start()
-    _LOGGER.info("_export_reduce: task %s (%s) started", task.id, desc)
-    waited = 0
-    while task.active():
-        time.sleep(20)
-        waited += 20
-        if waited % 120 == 0:
-            _LOGGER.info(
-                "_export_reduce: %s still %s (%ds)", desc, task.status().get("state"), waited
-            )
-    state = task.status().get("state")
-    if state != "COMPLETED":
-        raise PactError(
-            f"GEE export {desc!r} ended {state}: {task.status().get('error_message', '')}",
-            stage="acquisition",
-            reason_code="gee_export_failed",
-        )
+    _await_task(task, desc)
     df = _download_drive_csv(cfg, desc)
     if df.empty:
         return df
@@ -421,3 +438,144 @@ def fetch_sar_obs(
         .reset_index(drop=True)
     )
     return out
+
+
+# ------------------------------------------------ seasonal composite (masking only)
+
+
+def _download_drive_tif(
+    cfg: DictConfig, name: str, dest: Path, band_names: tuple[str, ...]
+) -> None:
+    """Download every `<name>*.tif` GEE wrote to Drive, merge tiles, write `dest`.
+
+    `Export.image.toDrive` shards a large export into
+    `<name>-0000000000-0000000000.tif` tiles; small ones land as `<name>.tif`.
+    We pull them all, `rasterio.merge` if >1, stamp `band_names` as band
+    descriptions (M07 `_composite_bands` requires every band named), delete the
+    Drive copies.
+    """
+    import rasterio
+    from googleapiclient.http import MediaIoBaseDownload
+    from rasterio.merge import merge as rio_merge
+
+    drive = _drive_service(cfg)
+    hits = [
+        f
+        for f in drive.files()
+        .list(
+            q=f"name contains '{name}' and trashed = false",
+            fields="files(id,name)",
+        )
+        .execute()
+        .get("files", [])
+        if f["name"].endswith(".tif")
+    ]
+    if not hits:
+        raise FileNotFoundError(f"Drive has no '{name}*.tif' after the export task completed.")
+    hits.sort(key=lambda f: f["name"])
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    parts: list[Path] = []
+    for i, f in enumerate(hits):
+        part = dest.with_suffix(f".part{i}.tif")
+        with part.open("wb") as fh:
+            dl = MediaIoBaseDownload(fh, drive.files().get_media(fileId=f["id"]))
+            done = False
+            while not done:
+                _, done = dl.next_chunk()
+        parts.append(part)
+        drive.files().delete(fileId=f["id"]).execute()
+
+    srcs = [rasterio.open(p) for p in parts]
+    try:
+        if len(srcs) == 1:
+            data, transform = srcs[0].read(), srcs[0].transform
+        else:
+            data, transform = rio_merge(srcs)
+        profile = srcs[0].profile
+    finally:
+        for s in srcs:
+            s.close()
+    profile.update(
+        driver="GTiff",
+        height=data.shape[1],
+        width=data.shape[2],
+        count=data.shape[0],
+        transform=transform,
+    )
+    if data.shape[0] != len(band_names):
+        raise PactError(
+            f"gee_seasonal_composite: exported {data.shape[0]} bands, expected {len(band_names)}",
+            stage="acquisition",
+            reason_code="gee_export_failed",
+        )
+    with rasterio.open(dest, "w", **profile) as dst:
+        dst.write(data)
+        for idx, bn in enumerate(band_names, 1):
+            dst.set_band_description(idx, bn)
+    for p in parts:
+        p.unlink(missing_ok=True)
+
+
+def gee_seasonal_composite(
+    bbox: tuple[float, float, float, float],
+    start: date,
+    end: date,
+    cfg: DictConfig,
+    dest: Path,
+    scale: int = 20,
+) -> Path:
+    """SCL-masked median Sentinel-2 seasonal composite over `bbox` — M07 masking only.
+
+    ADR-0003 second amendment (T-119). This is the wheat-mask / parcel-
+    segmentation surface, the same role `preprocess_optical.composites` fills
+    from CDSE — **not** a modelling input (ADR-0008). One GeoTIFF at `dest`,
+    EPSG:4326, `scale` m, 13 named bands (`_S2_COMPOSITE_BANDS`): 10 reflectance
+    (`b02`…`b12`, 0-1) + `ndvi` + `ndre1` + `ndre2`, per-pixel median over every
+    S2_SR_HARMONIZED scene in `[start, end)` after SCL masking.
+
+    Args:
+        bbox: `(minx, miny, maxx, maxy)` in EPSG:4326 — the district AOI.
+        start, end: season window (half-open, `end` exclusive).
+        cfg: reads `cfg.gee` (`project`, `s2_valid_scl_classes`).
+        dest: output path; parent is created. Skips the export if it exists.
+        scale: export resolution in metres (20 keeps a district composite to a
+            few hundred MB and a couple of Drive tiles; the mask classifier
+            samples at label points, sub-10 m detail is not needed).
+
+    Returns:
+        `dest`.
+    """
+    if dest.exists():
+        _LOGGER.info("gee_seasonal_composite: %s exists, skipping", dest.name)
+        return dest
+    init_ee(cfg)
+    valid_scl = list(cfg.gee.s2_valid_scl_classes)
+    region = ee.Geometry.Rectangle([float(x) for x in bbox])
+    gee_src = [*_S2_BANDS.keys(), "ndvi", "ndre1", "ndre2"]
+    ic = (
+        ee.ImageCollection(_S2_COLLECTION)
+        .filter(ee.Filter.date(start.isoformat(), end.isoformat()))
+        .filterBounds(region)
+    )
+    composite = (
+        ic.map(lambda img: _prep_s2(img, valid_scl))
+        .select(gee_src)
+        .median()
+        .rename(list(_S2_COMPOSITE_BANDS))
+        .clip(region)
+    )
+    desc = f"pact_comp_{dest.stem}".replace("-", "_")
+    task = ee.batch.Export.image.toDrive(
+        image=composite,
+        description=desc,
+        fileNamePrefix=desc,
+        region=region,
+        scale=int(scale),
+        crs="EPSG:4326",
+        maxPixels=int(1e13),
+        fileFormat="GeoTIFF",
+    )
+    _await_task(task, desc)
+    _download_drive_tif(cfg, desc, dest, _S2_COMPOSITE_BANDS)
+    _LOGGER.info("gee_seasonal_composite: %s", dest)
+    return dest

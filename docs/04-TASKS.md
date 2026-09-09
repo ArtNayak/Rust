@@ -144,6 +144,11 @@ Filed 2026-09-08. The fallback-B corpus (T-116) has 150 positive observations at
 **Blocked on (operator):** CDSE credentials **or** GEE project auth (all of `scripts/02–05` needs one); Belgaum wheat-mask training labels; disk headroom on E:.
 **ADR:** none new — feature-store/pipeline mechanics are settled (ADR-0003/0004/0005/0006/0008/0013); this is a footprint + execution task, same class as T-107.
 
+### T-119 · GEE seasonal-composite export + open slice-1 seasons to 2018–2024 · M03 · deps: T-117, T-118
+Filed 2026-09-08. T-117's slice 1 (Dharwad/Bagalkot/Gadag × {2023,2024}) yielded **4 bags** — the corpus carries ~1 positive per (district, season) cell and the Karnataka positives skew to Rabi 2016-17 … 2020-21. Reaching a multi-regime Gate G4 needs the older seasons, but pre-2023 CDSE S2 is the N0500-reprocessed vintage that tape-stages at ~20 min/scene (~2 days for the slice). **Option B (operator-chosen 2026-09-08):** add a GEE cloud-masked median seasonal composite for the wheat mask — every season becomes cheap, composites are small, and it reuses T-112's already-live-verified GEE plumbing. Composites are for masking/segmentation **only** (ADR-0008 holds — never modelling input); the per-parcel obs still come from `05`'s per-acquisition GEE fetch (no compositing there).
+**DoD:** `acquisition/gee.py` gains `gee_seasonal_composite(bbox, start, end, cfg, dest)` — `S2_SR_HARMONIZED` SCL-masked median over the district AOI (13 named bands b02..b12+ndvi+ndre1+ndre2), exported via the existing Drive-export/poll/download path (multi-tile merge), written as a band-named GeoTIFF `04_build_parcels` consumes unchanged; `03_preprocess.py` gets a `--stage composite_gee`; `configs/region/slice1_karnataka.yaml` seasons → `[2018,2019,2020,2021,2022,2023,2024]` (every season the T-038 wheat-mask labels cover for these three districts). Live smoke check on one district-season recorded. Then re-run `04` (mask/segment/bags) → `05` → `06_build_splits.py` → Gate G4 with ≥ enough bags for real R2/R3.
+**ADR:** **ADR-0003 second amendment** — extends the GEE exception's scope to the fallback-B slice-1 footprint (Dharwad/Bagalkot/Gadag × Rabi 2018-19 … 2024-25) and adds the masking-only GEE composite; every artifact still provisional, superseded by the CDSE/SNAP production build (the standing G5 criterion).
+
 **→ GATE G1 (CRITICAL)**
 
 ---

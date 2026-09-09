@@ -1173,6 +1173,48 @@ just calls, in order, and serialises the outputs. To be stated verbatim in the M
 
 ---
 
+### T-119 — GEE seasonal-composite export + open slice-1 seasons to 2018–2024 · M03 · deps T-117, T-118
+**Status:** IN_PROGRESS · filed 2026-09-08 (operator-directed, Option B)
+
+**Why.** T-117's slice 1 (Dharwad/Bagalkot/Gadag × {2023,2024}) built end-to-end but yielded **4
+bags** — the recovered corpus carries ~1 positive per (district, season) cell and the Karnataka
+positives skew to Rabi 2016-17 … 2020-21. A real multi-regime G4 (R2 GroupKFold-by-district, R3
+leave-one-season-out) needs the older seasons. Pre-2023 CDSE S2 is the N0500-reprocessed vintage
+that tape-stages at ~20 min/scene (~2 days for the slice). Operator chose **B**: source the
+wheat-mask composite from GEE instead — every season becomes cheap, and it reuses T-112's
+live-verified GEE plumbing. Per-parcel modelling obs still come from `05`'s per-acquisition GEE
+fetch (no compositing there). ADR-0008 unchanged — the composite is a masking/segmentation surface
+only, never a modelling input.
+
+**Plan (zero new leakage-sensitive logic — pure acquisition + sequencing).**
+1. `docs/adr/02-data.md` — **ADR-0003 second amendment**: extend the GEE exception to the fallback-B
+   slice-1 footprint (Dharwad/Bagalkot/Gadag × Rabi 2018-19 … 2024-25) + the masking-only GEE
+   seasonal composite; still provisional, still sunset at the CDSE/SNAP production build (G5).
+   `docs/adr/00-index.md` row updated. ✓
+2. `src/pact/acquisition/gee.py` — `gee_seasonal_composite(bbox, start, end, cfg, dest, scale=20)`:
+   `S2_SR_HARMONIZED` `filterDate`+`filterBounds`, `_prep_s2` SCL mask (reused verbatim), per-pixel
+   `.median()`, 13 named bands (`_S2_COMPOSITE_BANDS` = b02..b12 + ndvi + ndre1 + ndre2), `.clip()`,
+   `Export.image.toDrive` (EPSG:4326, `maxPixels=1e13`) → `_await_task` (poll loop factored out of
+   `_export_reduce`, identical) → `_download_drive_tif` (pull every `<desc>*.tif` shard,
+   `rasterio.merge` if multi-tile, stamp band descriptions — M07 requires named bands, band-count
+   guard raises). Module docstring "No compositing" line carved out for this one masking function. ✓
+3. `scripts/03_preprocess.py` — `--stage composite_gee` (opt-in, NOT in `--stage all`): iterate
+   `_district_polygons` × `cfg.region.seasons`, write the same `{district}_{season}.tif`
+   `04_build_parcels` consumes. ✓
+4. `configs/region/slice1_karnataka.yaml` — `seasons: [2018,2019,2020,2021,2022,2023,2024]` (every
+   season the T-038 wheat-mask labels cover for these three districts; verified label counts
+   ~200/district/season for 2018-2024, none for 2016-17). ✓
+5. Live smoke check on one district-season. → pending
+6. Regenerate all 21 composites via GEE (delete the 6 stale CDSE {2023,2024} first for a consistent
+   band set), then `04` (mask/segment/bags) → `05` → `06_build_splits.py` → **Gate G4 re-evaluation**
+   (autonomous, per standing instruction). → pending
+
+**Caveat.** Every artifact stays provisional (same class as G2/G3) — superseded by the CDSE/SNAP
+production feature store at G5. Slice-1 wheat-mask accuracy for 2023/24 ran ~chance on weak
+`claude_visual_review` labels (T-117 note); doesn't bear on G4 leakage mechanics.
+
+---
+
 ### T-114 — Agronomic sowing-window gate on the anchoring ladder (M09, out-of-sequence)
 **Status:** DONE
 **Started:** 2026-09-06   **Completed:** 2026-09-06 (operator-authorised, before T-053)

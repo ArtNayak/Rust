@@ -13,13 +13,8 @@
 # pilot: every artifact is superseded by the CDSE/SNAP production build
 # (Gate G5 criterion) and by the per-fold reruns in 06_build_splits.py.
 #
-# PREREQUISITES (operator, before 03_preprocess can run):
-#   1. Google Earth Engine project auth  (`earthengine authenticate` +
-#      a project id in configs/data or GEE_PROJECT) — currently unset.
-#   2. Belgaum wheat-mask training labels — T-038 labelled 5 districts
-#      (Ambala, Sirsa, Dharwad, Bagalkot, Gadag); Belgaum needs either the
-#      same claude_visual_review pass or the WorldCereal 2021 raster path
-#      (assemble_worldcereal_raster_labels, already wired) extended to it.
+# PREREQUISITES: GEE project auth (done — rust-507715, verified 2026-09-08).
+# Belgaum is out of this slice (its wheat-mask labels only exist for 2021).
 name: slice1_karnataka
 provisional: true
 
@@ -30,11 +25,13 @@ districts:
   # Belgaum (22 pos) deferred to slice 1b — its wheat-mask labels only exist
   # for 2021 (WorldCereal); needs the claude_visual_review pass first.
 
-# Recent seasons only for the first pass: pre-2023 S2 is the N0500 reprocessed
-# vintage (offline / tape-staged on CDSE → ~20 min/scene download-retry loop);
-# 2023-24 products are online and fast. Older seasons added in slice 1b once
-# the recent-season bags.parquet + Gate G4 land.
-seasons: [2023, 2024]
+# T-119 (ADR-0003 2nd amendment): the wheat-mask composite now comes from GEE
+# (--stage composite_gee), which serves every season equally — no N0500 tape-
+# staging penalty. Opened to every season the T-038 wheat-mask labels cover for
+# these three districts (2018-19 … 2024-25); this span holds the tail of the
+# corpus positive cluster (Rabi 2016-17 … 2020-21) plus the recent seasons. The
+# per-parcel feature-store obs still come from 05's per-acquisition GEE fetch.
+seasons: [2018, 2019, 2020, 2021, 2022, 2023, 2024]
 
 season_window:
   start_month_day: "11-01"
