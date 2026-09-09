@@ -72,16 +72,35 @@ def stage_mask(cfg) -> None:
     for season in cfg.region.seasons:
         labels = _labels(cfg, int(season))
         for district in districts:
-            other = next(d for d in districts if d != district)
             comp = _composite(cfg, district, int(season))
-            other_comp = _composite(cfg, other, int(season))
+            if not comp.exists():
+                _LOGGER.warning("mask: no composite for %s/%s — skipping", district, season)
+                continue
+            # LODO needs another district that has a composite for THIS season
+            # (T-119: GEE EECU quota left Bagalkot 2022-24 unbuilt). If none,
+            # skip the LODO row; the within-district parcels are unaffected.
+            other = next(
+                (
+                    d
+                    for d in districts
+                    if d != district and _composite(cfg, d, int(season)).exists()
+                ),
+                None,
+            )
+            other_comp = _composite(cfg, other, int(season)) if other else None
             own = labels[labels["district"] == district]
             # (a) LODO: train on `other`, score `district`'s holdout — the
             #     provisional cross-district floor (criterion 7).
-            clf_lodo = fit_wheat_classifier(
-                other_comp, labels[labels["district"] == other], _SENTINEL_FOLD, cfg
-            )
-            lodo = mask_accuracy_report(clf_lodo, comp, own)["overall"]
+            if other_comp is not None:
+                clf_lodo = fit_wheat_classifier(
+                    other_comp, labels[labels["district"] == other], _SENTINEL_FOLD, cfg
+                )
+                lodo = mask_accuracy_report(clf_lodo, comp, own)["overall"]
+                lodo_n_train = clf_lodo.n_train
+            else:
+                _LOGGER.warning("mask: no LODO partner composite for %s/%s", district, season)
+                lodo = {"balanced_accuracy": None, "note": "no LODO partner composite"}
+                lodo_n_train = 0
             # (b) within-district: train on this district-season's own train
             #     split, score its own holdout — what the mask achieves when
             #     the classifier is trained appropriately (not the protocol's
@@ -91,7 +110,7 @@ def stage_mask(cfg) -> None:
             accuracy[f"{district}/{season}"] = {
                 "lodo_provisional": {
                     "split": f"trained on {other}, scored {district} holdout",
-                    "n_train": clf_lodo.n_train,
+                    "n_train": lodo_n_train,
                     **lodo,
                 },
                 "within_district": {
@@ -131,6 +150,9 @@ def stage_segment(cfg) -> None:
                 qc[f"{district}/{season}"] = qc_report(parcels)
                 continue
             comp = _composite(cfg, district, int(season))
+            if not comp.exists():
+                _LOGGER.warning("segment: no composite for %s/%s — skipping", district, season)
+                continue
             own = labels[labels["district"] == district]
             # Mask that seeds the parcel set: trained on this district-season's
             # own train split (`fold` != sentinel keeps every non-holdout row).
