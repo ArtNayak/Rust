@@ -41,9 +41,10 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
-from pact.core.exceptions import PactError
+from pact.core.exceptions import MissingDataError, PactError
 from pact.core.logging import get_logger
 from pact.core.types import SplitRegime
+from pact.phenology.fallback import district_modal_sowing
 from pact.references.neighbours import Neighbourhood, build_neighbourhoods
 from pact.references.peer import peer_reference, peer_residual
 from pact.splits.leakage import AuditReport, leakage_audit
@@ -177,10 +178,73 @@ def _capped_bag_parcels(bags: pd.DataFrame, cfg: DictConfig) -> set[str]:
     return keep
 
 
+def _region_groups(cfg: DictConfig) -> dict[str, str] | None:
+    """`district -> agroecological group` (ADR-0025 2nd amendment, T-120).
+
+    `cfg.region.district_region_groups` (the full study region), else a
+    single-group map from `cfg.region.region_group` (a single-region slice),
+    else `None` (fallback is season-only).
+    """
+    region = cfg.get("region", {})
+    explicit = region.get("district_region_groups")
+    if explicit:
+        return {str(k): str(v) for k, v in dict(explicit).items()}
+    grp = region.get("region_group")
+    if grp:
+        return {str(d): str(grp) for d in region.get("districts", [])}
+    return None
+
+
+def _apply_fold_modal_sowing(
+    parcels: gpd.GeoDataFrame, fold: Fold, cfg: DictConfig
+) -> gpd.GeoDataFrame:
+    """Recompute `sowing_date_est` per fold for every `district_modal`-anchored
+    parcel from that fold's train pool only (ADR-0025 2nd amendment, T-120).
+
+    `05` writes a single global modal date (district mode pooled over train +
+    val + test). This overrides it per fold: the modal for `(district, season)`
+    is the mode of the fold's **train** parcels there; a held-out cell falls
+    back to the same-season, same-region train mode; an empty fallback leaves
+    the parcel `unanchored` (`NaT`, R7). Direct-fit anchors are untouched.
+    """
+    out = parcels.copy()
+    if "anchor_method" not in out.columns:
+        return out  # nothing anchored by the modal rung (synthetic fixtures)
+    train = set(fold.train_parcel_ids)
+    region_groups = _region_groups(cfg)
+    fb = out[out["anchor_method"] == "district_modal"]
+    for key, grp in fb.groupby(["district", "season"], sort=False):
+        district, season = key
+        try:
+            modal = district_modal_sowing(
+                str(district),
+                int(str(season)),
+                cfg,
+                parcels=out,
+                train_parcel_ids=train,
+                region_groups=region_groups,
+            )
+        except MissingDataError:
+            out.loc[grp.index, "sowing_date_est"] = pd.NaT
+            out.loc[grp.index, "anchor_method"] = "unanchored"
+            _LOGGER.info(
+                "fold %s/%d: %d parcel(s) in %s/%s left unanchored — no train modal",
+                fold.regime,
+                fold.fold_id,
+                len(grp),
+                district,
+                season,
+            )
+            continue
+        out.loc[grp.index, "sowing_date_est"] = pd.Timestamp(modal)
+    return out
+
+
 def _fold_overlay(
     obs: pd.DataFrame,
     parcels: gpd.GeoDataFrame,
     fold: Fold,
+    cfg: DictConfig,
     query_parcels: set[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Neighbourhood]]:
     """`(overlay, neighbourhoods)` for one fold.
@@ -195,8 +259,12 @@ def _fold_overlay(
     actually read a residual for) narrows the `peer_reference` compute to
     those; every other `obs_id` stays `NaN` in the overlay, which it always
     was going to be after the merge. The neighbour pool is unchanged.
+
+    The district-modal sowing anchor is recomputed per fold from train
+    parcels only (`_apply_fold_modal_sowing`, ADR-0025 2nd amendment) before
+    the neighbourhood build — `05`'s global modal pooled train + test.
     """
-    pcl = parcels.reset_index(drop=True)
+    pcl = _apply_fold_modal_sowing(parcels.reset_index(drop=True), fold, cfg)
     train = set(fold.train_parcel_ids)
     train_mask = pcl["parcel_id"].isin(train).to_numpy()
     sowing = pd.to_datetime(pcl.set_index("parcel_id")["sowing_date_est"], errors="coerce")
@@ -267,7 +335,7 @@ def build_all_splits(
         reports: list[AuditReport] = []
         for fold in folds:
             write_normalizer(fit_normalizer(obs, fold, cfg), paths)
-            overlay, neigh = _fold_overlay(obs, parcels, fold, query_parcels)
+            overlay, neigh = _fold_overlay(obs, parcels, fold, cfg, query_parcels)
             write_fold_overlay(overlay, str(regime), fold.fold_id, paths)
             write_neighbourhoods(neigh, str(regime), fold.fold_id, paths)
             report = leakage_audit(fold, {"folds": folds, "bags": bags, "neighbourhoods": neigh})

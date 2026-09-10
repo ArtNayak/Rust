@@ -435,16 +435,19 @@ build pipeline exercises (normalization, peer references) are demonstrated per r
 1. **CDSE/SNAP production feature store** (standing G5 criterion) — replaces the GEE pilot; also
    fixes the `dpsvi` / `cloud_proximity_px` / met passthrough columns.
 2. **A real R5 hard-transfer region set** — so all five regimes actually form and audit.
-3. **A demonstrated per-fold wheat-mask refit AND train-pool-restricted district-modal sowing** —
-   `fit_wheat_classifier` and the modal-sowing fallback re-run inside the per-fold loop using each
-   fold's own `train_parcel_ids`, with the audit run over the result. This is **not** delivered by
-   (1); today those two carry a single `04` / `05` value across all 16 folds (criterion-8 split
-   verdict). Design question to settle first: what a held-out district under R2/R4 uses for its modal
-   sowing / mask when it has no train peers (`splits/build.py` flags this open).
+3. **A per-fold wheat-mask refit AND train-pool-restricted district-modal sowing — demonstrated.**
+   - **Modal sowing: DONE (T-120, 2026-09-11).** `district_modal_sowing` gained `train_parcel_ids` +
+     a region-bounded fallback; `splits/build.py` recomputes it per fold before `build_neighbourhoods`.
+     Rule in **ADR-0025 2nd amendment**. Re-closed as part of the T-120 G4 re-eval below.
+   - **Wheat mask: PARTIAL (T-120).** Slice-1 does leave-one-district-out masking — per-fold-exact for
+     R2's held-out district (the test set) and R4. The true general rule (one classifier per fold on
+     the whole train side → per-fold parcel geometry) needs a 16× GEE re-fetch, deferred to (1).
+     **Tracked as OBS-034**, same forward-visibility as the Ambala/2024 exclusion / Ambala/2023 39.6%
+     rule. Rule in **ADR-0006 3rd amendment**.
 
 Immediate smaller follow-ups: per-parcel met replication in `05._write_stage`.
 
-Commit tagged `phase-4-gate-reeval`.
+Commit tagged `phase-4-gate-reeval` (T-119); T-120 re-close tagged separately.
 
 ---
 
@@ -5332,6 +5335,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|
+| OBS-034 | T-120 (2026-09-11) | **Slice-1 wheat mask is per-fold-exact only for R2's held-out district and R4, not for R2-train / R1 / R3 composites.** ADR-0006 3rd amendment's true rule is one classifier per fold on that fold's whole train side, applied to every composite → per-fold parcel *geometry*. Slice-1 can't do that: per-fold re-segmentation needs a 16× GEE feature-store re-fetch (infeasible on the `wheatrust-508121` quota). Slice-1 keeps one mask per `(district, season)`, retrained **leave-one-district-out** (T-120): under R2/R4 the held-out district's parcels — *the test set* — are segmented by a provably train-only classifier; but a *train*-district composite's mask still sees the held-out district's C-15 labels, and R1/R3 aren't blocked at all. Third-order: C-15 wheat-mask labels never reach the model, only parcel geometry does. | Medium (a real per-P4-fold mask refit — the ADR-0006 control — is *demonstrated* only for the R2/R4 held-out case on slice-1; the general case is not) | **Deferred to the CDSE/SNAP production build** (standing Gate G5 criterion) where per-fold re-segmentation is affordable. This is a **separate P5 prerequisite** — cross-referenced from `03-PHASES.md` P5 entry, the "G4 re-evaluation" §, and the P5-prerequisites list. Same forward-visibility class as the Ambala/2024 anchor-fallback exclusion and the Ambala/2023 39.6% rule. |
 | OBS-001 | Session start (pre-T-001) | Repo root `C:\...\Rust\` held loose, byte-identical copies of every doc directly in the root (no `docs/`/`docs/adr/` subfolder), while `pact-planning/` held the correctly-nested copy. **Resolved:** operator removed the loose root copies (leftovers) and directed that `pact-planning/`'s contents (`CLAUDE.md`, `WORKFLOW.md`, `PROGRESS.md`, `PROMPTS.md`, `README.md`, `docs/`) move to the repo root, with the actual `src/`/`configs/`/etc. tree built there too. Done as part of T-001; `pact-planning/` no longer exists. | Low (no data loss, content identical) | Resolved |
 | OBS-002 | T-002 | `01-ARCHITECTURE.md` §4 declares `pyproject.toml`, `uv.lock`, and `.pre-commit-config.yaml` but had no entry anywhere for CI config, despite T-002's own task text requiring "GitHub Actions (or equivalent)" and its DoD requiring "CI green." Resolved within T-002 by amending §4 to add `.github/workflows/ci.yml` before creating it — see T-002's Decisions taken. Flagging here so a later reader doesn't mistake the amendment for an oversight. | Low (caught and fixed in the same task) | Resolved |
 | OBS-003 | T-002 | `.venv/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/` were being kept out of git only because each tool self-excludes via its own internal `.gitignore` (verified via `git check-ignore`), not because the project declared them — fragile if a future tool doesn't self-exclude. **Resolved:** added explicit entries to the root `.gitignore` as part of T-002, since these directories are a direct consequence of the tooling this task installs, not an unrelated pre-existing issue. | Low | Resolved |

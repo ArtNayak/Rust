@@ -76,31 +76,27 @@ def stage_mask(cfg) -> None:
             if not comp.exists():
                 _LOGGER.warning("mask: no composite for %s/%s — skipping", district, season)
                 continue
-            # LODO needs another district that has a composite for THIS season
-            # (T-119: GEE EECU quota left Bagalkot 2022-24 unbuilt). If none,
-            # skip the LODO row; the within-district parcels are unaffected.
-            other = next(
-                (
-                    d
-                    for d in districts
-                    if d != district and _composite(cfg, d, int(season)).exists()
-                ),
-                None,
-            )
-            other_comp = _composite(cfg, other, int(season)) if other else None
+            # (a) LODO: train on every OTHER district (the same classifier
+            #     stage_segment seeds parcels with — ADR-0006 3rd amendment),
+            #     score `district`'s holdout. The provisional cross-district
+            #     floor (criterion 7).
+            d_idx = districts.index(district)
+            train_comps = {
+                (d, int(season)): _composite(cfg, d, int(season))
+                for d in districts
+                if d != district and _composite(cfg, d, int(season)).exists()
+            }
             own = labels[labels["district"] == district]
-            # (a) LODO: train on `other`, score `district`'s holdout — the
-            #     provisional cross-district floor (criterion 7).
-            if other_comp is not None:
-                clf_lodo = fit_wheat_classifier(
-                    other_comp, labels[labels["district"] == other], _SENTINEL_FOLD, cfg
-                )
+            if train_comps:
+                clf_lodo = fit_wheat_classifier(train_comps, labels, d_idx, cfg)
                 lodo = mask_accuracy_report(clf_lodo, comp, own)["overall"]
                 lodo_n_train = clf_lodo.n_train
+                other = ", ".join(sorted(d for (d, _s) in train_comps))
             else:
                 _LOGGER.warning("mask: no LODO partner composite for %s/%s", district, season)
                 lodo = {"balanced_accuracy": None, "note": "no LODO partner composite"}
                 lodo_n_train = 0
+                other = "(none)"
             # (b) within-district: train on this district-season's own train
             #     split, score its own holdout — what the mask achieves when
             #     the classifier is trained appropriately (not the protocol's
@@ -153,15 +149,35 @@ def stage_segment(cfg) -> None:
             if not comp.exists():
                 _LOGGER.warning("segment: no composite for %s/%s — skipping", district, season)
                 continue
-            own = labels[labels["district"] == district]
-            # Mask that seeds the parcel set: trained on this district-season's
-            # own train split (`fold` != sentinel keeps every non-holdout row).
-            clf = fit_wheat_classifier(comp, own, _SENTINEL_FOLD, cfg)
+            # Mask that seeds the parcel set: leave-one-district-out — trained
+            # on every OTHER district's labels+composite (ADR-0006 3rd
+            # amendment, T-120), so under R2/R4 a held-out district's parcels
+            # are segmented by a provably train-only classifier. `_labels`
+            # tags `fold` = district index; passing this district's index
+            # drops its own labels, `_sample_by_cell` routes the rest.
+            d_idx = list(cfg.region.districts).index(district)
+            train_comps = {
+                (d, int(season)): _composite(cfg, d, int(season))
+                for d in cfg.region.districts
+                if d != district and _composite(cfg, d, int(season)).exists()
+            }
+            if train_comps:
+                clf = fit_wheat_classifier(train_comps, labels, d_idx, cfg)
+            else:
+                _LOGGER.warning(
+                    "segment: %s/%s has no LODO partner composite — within-district mask",
+                    district,
+                    season,
+                )
+                clf = fit_wheat_classifier(
+                    comp, labels[labels["district"] == district], _SENTINEL_FOLD, cfg
+                )
             mask = predict_wheat_mask(clf, comp)
             parcels = segment_parcels(mask, comp, cfg)
             parcels = filter_geometry(erode_edges(parcels, px=int(cfg.parcels.erosion_px)), cfg)
             parcels["district"] = district
             parcels["season"] = int(season)
+            parcels["mask_fold_id"] = int(clf.fold_id)
             parcels.to_parquet(ckpt)
             frames.append(parcels)
             qc[f"{district}/{season}"] = qc_report(parcels)

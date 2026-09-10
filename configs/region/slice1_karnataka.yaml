@@ -18,6 +18,11 @@
 name: slice1_karnataka
 provisional: true
 state: Karnataka  # single-state slice — 05_build_featurestore._state_of
+region_group: brown_rust_belt  # single-region slice (ADR-0025 2nd amendment,
+                               # T-120) — bounds the per-fold modal-sowing
+                               # cross-district fallback. All 3 districts are
+                               # peninsular brown-rust belt → the bound is a
+                               # no-op here, load-bearing once the footprint widens.
 
 districts:
   - Dharwad     # 27 pos / 23 mod+

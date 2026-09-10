@@ -46,8 +46,8 @@ def _labels(rows: list[dict]) -> gpd.GeoDataFrame:
             {
                 "label_id": f"t_{i}",
                 "state": "Karnataka",
-                "district": "Dharwad",
-                "season": 2019,
+                "district": rr.get("district", "Dharwad"),
+                "season": rr.get("season", 2019),
                 "geometry": Point(x, y),
                 "label": rr["label"],
                 "label_source": "claude_visual_review",
@@ -400,3 +400,58 @@ def test_classifier_never_sees_held_out_fold_labels(tmp_path: Path) -> None:
     probe = np.linspace(0.0, 1.0, 25).reshape(-1, 1)
     assert np.array_equal(clf_a.model.predict_proba(probe), clf_b.model.predict_proba(probe))
     assert clf_a.n_train == clf_b.n_train
+
+
+def test_lodo_multi_composite_samples_each_label_from_its_own_cell(tmp_path: Path) -> None:
+    # ADR-0006 3rd amendment (T-120): a leave-one-district-out mask trains on
+    # several districts, each with its own composite. `district` == `fold` index
+    # here: Dharwad=0, Bagalkot=1, Gadag=2.
+    wheat, bare = _grid_ndvi(), _RNG.uniform(0.05, 0.30, size=(60, 60)).astype(np.float32)
+    comps = {
+        ("Dharwad", 2019): tmp_path / "Dharwad_2019.tif",
+        ("Bagalkot", 2019): tmp_path / "Bagalkot_2019.tif",
+        ("Gadag", 2019): tmp_path / "Gadag_2019.tif",
+    }
+    _write_composite(comps[("Dharwad", 2019)], wheat)
+    _write_composite(comps[("Bagalkot", 2019)], wheat)
+    _write_composite(comps[("Gadag", 2019)], bare)
+
+    rng = np.random.default_rng(5)
+    rows: list[dict] = []
+    for district, fold in (("Dharwad", 0), ("Bagalkot", 1), ("Gadag", 2)):
+        for _ in range(40):
+            w = bool(rng.integers(2))
+            rows.append(
+                {
+                    "r": int(rng.integers(60)),
+                    "c": int(rng.integers(20)) if w else int(rng.integers(38, 60)),
+                    "label": 1 if w else 0,
+                    "label_confidence": "high",
+                    "fold": fold,
+                    "district": district,
+                    "season": 2019,
+                }
+            )
+    labels = _labels(rows)
+
+    # hold out Dharwad (fold 0): trains on Bagalkot + Gadag only
+    clf = fit_wheat_classifier(comps, labels, fold_id=0, cfg=_CFG)
+    assert clf.fold_id == 0
+    assert clf.n_train == 80  # 40 Bagalkot + 40 Gadag, 0 Dharwad
+
+    # garbage in the held-out district must not move the fit (leakage proof)
+    garbage = [
+        {
+            "r": i % 60,
+            "c": i % 20,
+            "label": 0,
+            "label_confidence": "high",
+            "fold": 0,
+            "district": "Dharwad",
+            "season": 2019,
+        }
+        for i in range(60)
+    ]
+    clf_b = fit_wheat_classifier(comps, _labels(rows + garbage), fold_id=0, cfg=_CFG)
+    probe = np.linspace(0.0, 1.0, 25).reshape(-1, 1)
+    assert np.array_equal(clf.model.predict_proba(probe), clf_b.model.predict_proba(probe))

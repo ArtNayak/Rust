@@ -142,6 +142,73 @@ def test_district_modal_sowing_raises_when_no_match(tmp_path) -> None:
         district_modal_sowing("Ambala", 2021, cfg)
 
 
+# --- ADR-0025 2nd amendment (T-120): per-fold train restriction --------------
+
+
+def _anchored(rows: list[tuple[str, str, int, date, str]]) -> pd.DataFrame:
+    """`(parcel_id, district, season, sowing_date_est, anchor_method)` rows."""
+    return pd.DataFrame(
+        rows, columns=["parcel_id", "district", "season", "sowing_date_est", "anchor_method"]
+    )
+
+
+def test_district_modal_sowing_train_restricted() -> None:
+    # 2 train + 2 val/test parcels in the same cell, different sowing dates.
+    parcels = _anchored(
+        [
+            ("p_tr0", "Dharwad", 2020, date(2020, 11, 5), "optical_fit"),
+            ("p_tr1", "Dharwad", 2020, date(2020, 11, 5), "sar_fit"),
+            ("p_te0", "Dharwad", 2020, date(2020, 12, 20), "optical_fit"),
+            ("p_te1", "Dharwad", 2020, date(2020, 12, 20), "optical_fit"),
+        ]
+    )
+    train = {"p_tr0", "p_tr1"}
+    # modal uses train parcels only -> Nov 5, never the Dec 20 test date
+    assert district_modal_sowing(
+        "Dharwad", 2020, _CFG, parcels=parcels, train_parcel_ids=train
+    ) == date(2020, 11, 5)
+    # move a *test* parcel's fit: modal unchanged
+    parcels.loc[parcels["parcel_id"] == "p_te0", "sowing_date_est"] = date(2020, 10, 1)
+    assert district_modal_sowing(
+        "Dharwad", 2020, _CFG, parcels=parcels, train_parcel_ids=train
+    ) == date(2020, 11, 5)
+    # move a *train* parcel's fit: modal follows
+    tr = parcels["parcel_id"].isin(["p_tr0", "p_tr1"])
+    parcels.loc[tr, "sowing_date_est"] = date(2020, 11, 20)
+    assert district_modal_sowing(
+        "Dharwad", 2020, _CFG, parcels=parcels, train_parcel_ids=train
+    ) == date(2020, 11, 20)
+
+
+def test_district_modal_sowing_region_bounded_fallback() -> None:
+    # Dharwad held out entirely (no train parcel there). Same-season train
+    # parcels exist in Gadag (same region) and Ambala (different region).
+    parcels = _anchored(
+        [
+            ("p_te", "Dharwad", 2020, date(2020, 12, 1), "optical_fit"),  # held out
+            ("p_gd0", "Gadag", 2020, date(2020, 11, 7), "optical_fit"),  # same region
+            ("p_gd1", "Gadag", 2020, date(2020, 11, 7), "sar_fit"),
+            ("p_am", "Ambala", 2020, date(2020, 12, 25), "optical_fit"),  # other region
+        ]
+    )
+    train = {"p_gd0", "p_gd1", "p_am"}
+    rg = {"Dharwad": "brown_rust_belt", "Gadag": "brown_rust_belt", "Ambala": "nw_plains"}
+    # falls back to same-season same-region (Gadag) -> Nov 7, never Ambala's Dec 25
+    assert district_modal_sowing(
+        "Dharwad", 2020, _CFG, parcels=parcels, train_parcel_ids=train, region_groups=rg
+    ) == date(2020, 11, 7)
+
+
+def test_district_modal_sowing_empty_fallback_raises() -> None:
+    # only train fit in season 2020 is Ambala (a different region)
+    parcels = _anchored([("p_am", "Ambala", 2020, date(2020, 12, 25), "optical_fit")])
+    rg = {"Dharwad": "brown_rust_belt", "Ambala": "nw_plains"}
+    with pytest.raises(MissingDataError):
+        district_modal_sowing(
+            "Dharwad", 2020, _CFG, parcels=parcels, train_parcel_ids={"p_am"}, region_groups=rg
+        )
+
+
 # --- anchor_with_fallback --------------------------------------------------
 
 

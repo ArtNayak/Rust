@@ -94,58 +94,100 @@ def sowing_date_plausible(sowing: date | str | pd.Timestamp, season: int, cfg: D
     return lo <= d <= hi
 
 
-def district_modal_sowing(district: str, season: int, cfg: DictConfig) -> date:
+def district_modal_sowing(
+    district: str,
+    season: int,
+    cfg: DictConfig,
+    *,
+    parcels: pd.DataFrame | None = None,
+    train_parcel_ids: set[str] | None = None,
+    region_groups: dict[str, str] | None = None,
+) -> date:
     """Fallback step 3: district-season modal sowing date.
 
-    Reads already-anchored sowing dates from the C-06 `Parcel` artifact
-    (`05-DATA-CONTRACTS.md`'s own declared path) for the same district and
+    The mode of already-anchored `sowing_date_est` for the same district and
     season, excluding rows anchored by this same fallback step (no
-    modal-of-modal circularity), and returns the mode.
+    modal-of-modal circularity) and any implausible mis-fit (T-114), ties
+    broken by the earliest date.
 
     Args:
         district: District name, matching C-06's `district` column.
         season: Season year, matching C-06's `season` column.
-        cfg: Composed config; reads `cfg.paths.root` via `core.paths.get_paths`.
+        cfg: Composed config.
+        parcels: The anchored parcel frame to read from (columns `parcel_id`,
+            `district`, `season`, `sowing_date_est`, `anchor_method`). When
+            `None`, the C-06 `parcels.parquet` artifact is read.
+        train_parcel_ids: **LEAKAGE-CRITICAL (ADR-0025 2nd amendment, T-120).**
+            When given, the modal pool is restricted to parcels in this set —
+            the per-fold caller passes `fold.train_parcel_ids` so a held-out
+            parcel's direct fit never enters a train parcel's modal anchor.
+        region_groups: `district -> agroecological group`. When a held-out
+            `(district, season)` cell has **no** eligible train parcel (R2/R4
+            hold the whole district out), the modal falls back to the mode
+            across train parcels of the **same season** whose district shares
+            `region_groups[district]` — a same-regime, train-only prior.
+            Without `region_groups` the fallback is season-only (any district).
 
     Returns:
-        The modal `sowing_date_est` among matching rows. Ties broken by the
-        earliest date (deterministic).
+        The modal `sowing_date_est` (deterministic; earliest on a tie).
 
     Raises:
-        MissingDataError: the C-06 artifact doesn't exist yet, or no
-            matching non-null, non-fallback-anchored row exists — never
-            fabricates a district default (R7).
+        MissingDataError: the artifact is missing, or no eligible anchor
+            survives the cell → same-season-regime fallback → (nothing) —
+            never fabricates a district default (R7). The per-fold caller
+            catches this and marks the parcel `unanchored`.
     """
-    path = get_paths(cfg).processed / "parcels" / "parcels.parquet"
-    if not path.exists():
-        raise MissingDataError(
-            f"district_modal_sowing: no parcels artifact at {path}.",
-            stage=_STAGE,
-            reason_code="parcels_artifact_missing",
-        )
-    columns = ["district", "season", "sowing_date_est", "anchor_method"]
-    parcels = pd.read_parquet(path, columns=columns)
-    matches = parcels[
-        (parcels["district"] == district)
-        & (parcels["season"] == season)
-        & parcels["sowing_date_est"].notna()
+    if parcels is None:
+        path = get_paths(cfg).processed / "parcels" / "parcels.parquet"
+        if not path.exists():
+            raise MissingDataError(
+                f"district_modal_sowing: no parcels artifact at {path}.",
+                stage=_STAGE,
+                reason_code="parcels_artifact_missing",
+            )
+        want = ["district", "season", "sowing_date_est", "anchor_method"]
+        if train_parcel_ids is not None:
+            want = ["parcel_id", *want]
+        parcels = pd.read_parquet(path, columns=want)
+
+    pool = parcels[
+        parcels["sowing_date_est"].notna()
         & (parcels["anchor_method"] != "district_modal")
+        & (parcels["anchor_method"] != "unanchored")
     ]
-    # The modal must be built from agronomically-valid anchors only -- an
-    # implausible mis-fit (T-114) that slipped through an earlier build must
-    # not drag the district mode, and must not be re-derivable here.
-    matches = matches[
-        matches["sowing_date_est"].map(lambda d: sowing_date_plausible(d, season, cfg))
-    ]
-    if matches.empty:
-        raise MissingDataError(
-            f"district_modal_sowing: no plausibly-anchored sowing dates for "
-            f"district={district!r}, season={season} in {path}.",
-            stage=_STAGE,
-            reason_code="no_anchored_parcels_in_district_season",
-        )
-    modal = matches["sowing_date_est"].mode().sort_values()
-    result = modal.iloc[0]
+    if train_parcel_ids is not None:
+        pool = pool[pool["parcel_id"].isin(train_parcel_ids)]
+    # agronomically-valid anchors only — a T-114 implausible mis-fit must not
+    # drag the mode, and must not be re-derivable here.
+    plausible = pool["sowing_date_est"].map(lambda d: sowing_date_plausible(d, season, cfg))
+    pool = pool[plausible.to_numpy(dtype=bool)]
+
+    cell = pool[(pool["district"] == district) & (pool["season"] == season)]
+    if not cell.empty:
+        return _mode_date(cell["sowing_date_est"])
+
+    # Held-out cell (no eligible train parcel here): same-season, same
+    # agroecological region, train-only.
+    if region_groups is not None and district in region_groups:
+        same_region = [d for d, g in region_groups.items() if g == region_groups[district]]
+        fallback = pool[(pool["season"] == season) & pool["district"].isin(same_region)]
+    else:
+        fallback = pool[pool["season"] == season]
+    if not fallback.empty:
+        return _mode_date(fallback["sowing_date_est"])
+
+    raise MissingDataError(
+        f"district_modal_sowing: no plausibly-anchored train sowing date for "
+        f"district={district!r}, season={season} (cell empty; same-season-regime "
+        f"fallback empty).",
+        stage=_STAGE,
+        reason_code="no_anchored_parcels_in_district_season",
+    )
+
+
+def _mode_date(s: pd.Series) -> date:
+    """Modal date of `s`, earliest on a tie (deterministic)."""
+    result = s.mode().sort_values().iloc[0]
     return result if isinstance(result, date) else pd.Timestamp(result).date()
 
 

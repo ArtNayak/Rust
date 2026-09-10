@@ -68,6 +68,45 @@ def _sample_composite(composite: Path, pts: gpd.GeoDataFrame) -> tuple[np.ndarra
     return sampled, bands
 
 
+def _sample_by_cell(
+    composites: dict[tuple[str, int], Path], pts: gpd.GeoDataFrame
+) -> tuple[np.ndarray, tuple[str, ...]]:
+    """Sample each label from *its own* `(district, season)` composite, in `pts` order.
+
+    For a leave-one-district-out mask the training labels span several
+    districts, each with its own composite; a point sampled from the wrong
+    district's raster falls outside its extent and is silently lost. All
+    composites must carry the identical band set (name + order).
+    """
+    out = np.full((len(pts), 0), np.nan)
+    bands: tuple[str, ...] | None = None
+    for key, grp_df in pts.groupby(["district", "season"], sort=False):
+        district, season = key
+        grp = gpd.GeoDataFrame(grp_df, geometry="geometry", crs=pts.crs)
+        comp = composites.get((str(district), int(str(season))))
+        if comp is None:
+            raise PactError(
+                f"fit_wheat_classifier: no composite supplied for training cell "
+                f"{district}/{season}.",
+                stage=_STAGE,
+                reason_code="missing_train_composite",
+            )
+        sampled, b = _sample_composite(comp, grp)
+        if bands is None:
+            bands = b
+            out = np.full((len(pts), sampled.shape[1]), np.nan)
+        elif b != bands:
+            raise PactError(
+                f"fit_wheat_classifier: composite {comp} bands {b} != {bands} — "
+                "every training composite must share the band set.",
+                stage=_STAGE,
+                reason_code="composite_band_mismatch",
+            )
+        out[pts.index.get_indexer(grp.index)] = sampled
+    assert bands is not None
+    return out, bands
+
+
 @dataclass(frozen=True)
 class WheatClassifier:
     """A fitted per-fold wheat-vs-non-wheat classifier.
@@ -97,14 +136,20 @@ class WheatClassifier:
 
 
 def fit_wheat_classifier(
-    composite: Path, labels: gpd.GeoDataFrame, fold_id: int, cfg: DictConfig
+    composite: Path | dict[tuple[str, int], Path],
+    labels: gpd.GeoDataFrame,
+    fold_id: int,
+    cfg: DictConfig,
 ) -> WheatClassifier:
     """Fit the wheat mask classifier on one fold's training labels.
 
     Args:
-        composite: `preprocess_optical.composites.seasonal_composite` output
-            GeoTIFF — a multi-date S2 composite. Every band is a feature; band
-            names come from the GeoTIFF band descriptions.
+        composite: a single multi-date S2 composite GeoTIFF (all training
+            labels sampled from it), **or** a `{(district, season): path}`
+            map — each training label sampled from its own cell's composite,
+            for a leave-one-district-out mask whose train labels span several
+            districts (ADR-0006 3rd amendment, T-120). Every band is a
+            feature; names come from the GeoTIFF band descriptions.
         labels: C-15-shaped `GeoDataFrame` (EPSG:4326) for this composite's
             district-season. Must carry an integer `fold` column (the
             spatio-temporal CV fold each label point belongs to). Rows with
@@ -144,7 +189,10 @@ def fit_wheat_classifier(
             reason_code="no_train_labels",
         )
 
-    sampled, bands = _sample_composite(composite, train)
+    if isinstance(composite, dict):
+        sampled, bands = _sample_by_cell(composite, train)
+    else:
+        sampled, bands = _sample_composite(composite, train)
 
     finite = np.isfinite(sampled).all(axis=1)
     n_dropped_nan = int((~finite).sum())

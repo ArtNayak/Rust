@@ -155,7 +155,12 @@ Critical gates are those whose failure changes the project's claim rather than j
 
 **Goal.** All baselines including the B6 benchmark, evaluated and **locked**, before PACT exists.
 
-**Entry.** G4 passed.
+**Entry.** G4 passed (2026-09-11, PASS WITH CAVEAT — `phase-4-gate-reeval`). **Three prerequisites carry
+into P5 and are not satisfied by the entry alone:** (1) the CDSE/SNAP production feature store (the G5
+amendment below); (2) a real R5 hard-transfer region set so all five regimes form; (3) a *demonstrated*
+per-fold wheat-mask refit — modal-sowing is done (T-120, ADR-0025 2nd amendment), but the per-P4-fold
+mask is only proven for R2/R4's held-out district on the slice (**OBS-034**, deferred to (1)'s
+re-segmentation), not the general case. See `PROGRESS.md` "G4 re-evaluation" → "Fold-forward".
 
 **Work.** B1 NDVI threshold; B2 REDSI threshold; B3 XGBoost on temporal aggregates; B4 1D-CNN; B5 LSTM/GRU; **B6 RustMAE-class re-implementation** with fixed-grid resampling, calendar positional encoding, hard label broadcast, binary head, vanilla MAE, 3/7/14 calendar-day windows; the full metrics and statistics module; run every baseline across all five regimes × ≥5 seeds.
 

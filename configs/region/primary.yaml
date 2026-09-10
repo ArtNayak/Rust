@@ -53,3 +53,29 @@ seasons: [2017, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
 season_window:
   start_month_day: "11-01"
   end_month_day: "04-30"
+
+# Agroecological grouping (ADR-0025 2nd amendment, T-120). Bounds the per-fold
+# district-modal-sowing cross-district fallback and mirrors the R5 hard-transfer
+# split axis (00-PROJECT-BRIEF.md S5). Sowing calendar + dominant rust differ by
+# group: brown_rust_belt sows Oct-Nov (leaf rust), nw_plains Nov-Dec, hills the
+# foothill transition (stripe rust).
+district_region_groups:
+  Dharwad: brown_rust_belt
+  Belgaum: brown_rust_belt
+  Bagalkot: brown_rust_belt
+  Gadag: brown_rust_belt
+  Pune: brown_rust_belt
+  Satara: brown_rust_belt
+  Nashik: brown_rust_belt
+  Sangli: brown_rust_belt
+  Kolhapur: brown_rust_belt
+  Dhule: brown_rust_belt
+  Rupnagar: nw_plains
+  Shahid Bhagat Singh Nagar: nw_plains
+  Jaipur: nw_plains
+  Dausa: nw_plains
+  Ganganagar: nw_plains
+  Ambala: nw_plains
+  Bilaspur: hills
+  Kangra: hills
+  Udham Singh Nagar: hills
