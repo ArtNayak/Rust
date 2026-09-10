@@ -19,12 +19,12 @@ ADRs are grouped into four files. Each ADR has a stable anchor; grep by ID.
 | ADR-0003 | Copernicus Data Space STAC as the primary data source, not GEE (amended 2026-09-05, T-112: GEE exception for the Gate G3 provisional pilot; 2nd amendment 2026-09-08, T-119: exception extended to the fallback-B slice-1 build + a masking-only GEE seasonal composite) | `02-data.md` |
 | ADR-0004 | SAR chain with terrain flattening and no pixel-level speckle filter | `02-data.md` |
 | ADR-0005 | Parcel-season as the analysis unit; 0.2 ha minimum | `02-data.md` |
-| ADR-0006 | Per-fold supervised wheat masking from Sentinel-2 phenology | `02-data.md` |
+| ADR-0006 | Per-fold supervised wheat masking from Sentinel-2 phenology (amended 2026-09-04, T-108/109/110: WorldCereal labels for Ambala/Sirsa; amended 2026-09-11, T-119: mask rule under a held-out R2/R4 district — pooled train-district classifier) | `02-data.md` |
 | ADR-0007 | Thermal time (GDD since sowing) as the temporal axis | `02-data.md` |
 | ADR-0010 | Five-level ordinal severity scale from ICAR-IIWBR vocabulary | `02-data.md` |
 | ADR-0012 | Matched negative sampling; absence of report is not absence of disease | `02-data.md` |
 | ADR-0013 | Peer and self reference normalization with healthy-quantile reference | `02-data.md` |
-| ADR-0025 | Phenology fallback ladder, and the fusion-vs-SAR-only config flag | `02-data.md` |
+| ADR-0025 | Phenology fallback ladder, and the fusion-vs-SAR-only config flag (amended 2026-09-06, T-114: sowing-date plausibility gate; amended 2026-09-11, T-119: district-modal rung is train-pool-restricted per fold, with a same-season fallback for a held-out cell) | `02-data.md` |
 | ADR-0008 | No gap-filling: availability masking and continuous-time attention | `03-model.md` |
 | ADR-0009 | Multiple-instance learning over survey-unit bags | `03-model.md` |
 | ADR-0011 | Rank-consistent ordinal (CORN) head over binary classification | `03-model.md` |
