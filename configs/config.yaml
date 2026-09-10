@@ -191,11 +191,13 @@ gee:
                              # project has fixed quota caps — keep composite
                              # exports economical (scale >= 20 m, one at a time).
   # Optional path to a service-account JSON key; null -> use the stored
-  # user credentials from `earthengine authenticate`. T-119: the personal
-  # OAuth identity is not a member of wheatrust-508121, so acquisition runs
-  # as the `claudecode@wheatrust-508121` service account (Owner). The key
-  # lives outside the repo; keep it there.
-  service_account_key: C:/Users/arnay/.config/pact/wheatrust-sa.json
+  # user credentials from `earthengine authenticate`. T-119: SA keys can't be
+  # used — service accounts have no Drive storage quota, so `Export.*.toDrive`
+  # fails ("Service accounts do not have storage quota"). Acquisition runs on
+  # the stored user creds instead (Google account `atharvanayak946@gmail.com`,
+  # Owner on wheatrust-508121). Re-auth: `earthengine authenticate` as that
+  # account.
+  service_account_key: null
   # S2 SCL classes treated as valid (Sen2Cor scene classification):
   # 4 vegetation, 5 bare soil, 6 water, 7 unclassified, 11 snow/ice.
   # Excludes 3 cloud-shadow, 8/9 cloud med/high-prob, 10 cirrus, 1 saturated,
