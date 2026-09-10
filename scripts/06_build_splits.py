@@ -32,7 +32,14 @@ def main() -> None:
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
-    cfg = load_config(overrides=[f"region={args.region}"])
+    overrides = [f"region={args.region}"]
+    # A provisional slice store may leave a covered feature constant or absent
+    # (e.g. the GEE pilot never computes `dpsvi`; `cloud_proximity_px` is a
+    # thresholded proxy). Let fit_normalizer store an identity transform for
+    # those rather than abort — never on a production build.
+    if load_config(overrides=overrides).region.get("provisional"):
+        overrides.append("+splits.normalize.allow_degenerate_passthrough=true")
+    cfg = load_config(overrides=overrides)
     paths = get_paths(cfg)
     prefix = str(cfg.region.name)
 

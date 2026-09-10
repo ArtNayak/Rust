@@ -29,6 +29,7 @@ def peer_reference(
     neigh: dict[str, Neighbourhood],
     method: str = "healthy_quantile",
     q: float = 0.75,
+    query_parcels: set[str] | None = None,
 ) -> pd.DataFrame:
     """Per-row peer reference: the qth quantile of matched neighbours' values.
 
@@ -40,11 +41,17 @@ def peer_reference(
         method: `"median"` (q fixed at 0.5) or `"healthy_quantile"` (uses
             `q`) — ADR-0013's mitigation for peer contamination.
         q: Quantile for `"healthy_quantile"`. Ignored for `"median"`.
+        query_parcels: if given, only compute a reference for rows whose
+            `parcel_id` is in this set — every other row is left `NaN`. The
+            neighbour *pool* is still the full `obs`. Use when only a subset
+            of parcels' residuals is ever consumed (the per-fold overlay only
+            needs bag parcels); the maths for a computed row is identical.
 
     Returns:
         Same index and feature columns as `obs`. A row is `NaN` where the
-        parcel has no `neigh` entry or none of its neighbours have any
-        observation in `obs` — permitted by C-05's "residual columns,
+        parcel has no `neigh` entry, none of its neighbours have any
+        observation in `obs`, or (with `query_parcels`) the parcel is not a
+        query parcel — all permitted by C-05's "residual columns,
         insufficient neighbours" NaN rule, never fabricated (R7).
 
     Raises:
@@ -59,29 +66,42 @@ def peer_reference(
     quantile = 0.5 if method == "median" else q
     feature_cols = [c for c in obs.columns if c not in _KEY_COLS]
 
-    by_parcel = {pid: g for pid, g in obs.groupby("parcel_id")}
-    ref_rows = []
-    for _, row in obs.iterrows():
-        tau = row["tau_gdd"]
-        neighbour_ids = neigh[row["parcel_id"]].neighbour_ids if row["parcel_id"] in neigh else []
+    # Per parcel: its obs sorted by thermal time, as (tau[], features[m, f]).
+    # nearest-tau matching is order-independent, so sorting is safe and lets
+    # the lookup be a vectorised searchsorted rather than an idxmin per row.
+    tau_all = obs["tau_gdd"].to_numpy(dtype=float)
+    feat_all = obs[feature_cols].to_numpy(dtype=float)
+    pos_by_parcel: dict[str, np.ndarray] = {}
+    arr_by_parcel: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for pid, g in obs.groupby("parcel_id", sort=False):
+        pos = obs.index.get_indexer(g.index)
+        spos = pos[np.argsort(tau_all[pos], kind="stable")]
+        pos_by_parcel[str(pid)] = spos
+        arr_by_parcel[str(pid)] = (tau_all[spos], feat_all[spos])
 
-        # ponytail: O(k) nearest-tau lookup per obs row (no interpolation, no
-        # new model) -- fine at per-fold observation counts; index by tau_gdd
-        # with searchsorted if this becomes a hot path at scale.
-        matched = []
-        for nb in neighbour_ids:
-            g = by_parcel.get(nb)
-            if g is None or g.empty:
-                continue
-            nearest = (g["tau_gdd"] - tau).abs().idxmin()
-            matched.append(g.loc[nearest, feature_cols])
+    ref = np.full((len(obs), len(feature_cols)), np.nan, dtype=float)
+    for pid, spos in pos_by_parcel.items():
+        if query_parcels is not None and pid not in query_parcels:
+            continue
+        nb_ids = neigh[pid].neighbour_ids if pid in neigh else []
+        nb_arrs = [arr_by_parcel[nb] for nb in nb_ids if nb in arr_by_parcel]
+        nb_arrs = [a for a in nb_arrs if a[0].size]
+        if not nb_arrs:
+            continue
+        taus = tau_all[spos]  # [m], already tau-sorted
+        stacked = np.empty((len(nb_arrs), taus.size, len(feature_cols)), dtype=float)
+        for j, (nt, nf) in enumerate(nb_arrs):
+            if nt.size == 1:
+                pick = np.zeros(taus.size, dtype=int)
+            else:
+                hi = np.clip(np.searchsorted(nt, taus), 1, nt.size - 1)
+                lo = hi - 1
+                pick = np.where(np.abs(nt[lo] - taus) <= np.abs(nt[hi] - taus), lo, hi)
+            stacked[j] = nf[pick]
+        with np.errstate(all="ignore"):  # all-NaN neighbour column → NaN, as before
+            ref[spos] = np.nanquantile(stacked, quantile, axis=0)
 
-        if matched:
-            ref_rows.append(pd.DataFrame(matched).quantile(quantile))
-        else:
-            ref_rows.append(pd.Series(np.nan, index=feature_cols))
-
-    return pd.DataFrame(ref_rows, index=obs.index, columns=feature_cols)
+    return pd.DataFrame(ref, index=obs.index, columns=feature_cols)
 
 
 def peer_residual(obs: pd.DataFrame, ref: pd.DataFrame, cols: list[str]) -> pd.DataFrame:

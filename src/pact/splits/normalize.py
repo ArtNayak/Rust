@@ -29,8 +29,11 @@ import numpy as np
 import pandas as pd
 
 from pact.core.exceptions import MissingDataError, PactError
+from pact.core.logging import get_logger
 from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
 from pact.splits.regimes import _frame_hash
+
+_LOGGER = get_logger(__name__)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -89,6 +92,13 @@ class Normalizer:
     (`NORMALIZED_FEATURES` flattened). Every `scale` value is strictly
     positive — a zero-spread train column raises at fit time, it is never
     stored. `apply_normalizer` computes ``(x - center) / scale`` per column.
+
+    `passthrough_cols` names covered columns that had no usable train
+    spread (all-NaN or constant) and were stored as an identity transform
+    (`center=0.0`, `scale=1.0`) rather than raising. Only possible when
+    `cfg.splits.normalize.allow_degenerate_passthrough` is set — a
+    provisional-store escape hatch (e.g. a GEE pilot where `dpsvi` is not
+    computed); empty on a production fit.
     """
 
     regime: str
@@ -98,6 +108,7 @@ class Normalizer:
     scale: dict[str, float]
     n_train_rows: int
     data_hash: str
+    passthrough_cols: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -112,6 +123,7 @@ class Normalizer:
             scale={str(k): float(v) for k, v in d["scale"].items()},
             n_train_rows=int(d["n_train_rows"]),
             data_hash=str(d["data_hash"]),
+            passthrough_cols=tuple(str(c) for c in d.get("passthrough_cols", ())),
         )
 
 
@@ -141,13 +153,16 @@ def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg: DictConfig) -> Normalizer
             zero spread across the train slice
             (`reason_code="zero_variance_column"`).
     """
-    method = str(cfg.splits.get("normalize", {}).get("method", "robust"))
+    norm_cfg = cfg.splits.get("normalize", {})
+    method = str(norm_cfg.get("method", "robust"))
     if method not in _METHODS:
         raise PactError(
             f"fit_normalizer: unknown method {method!r}, expected one of {_METHODS}.",
             stage=_STAGE,
             reason_code="unknown_normalize_method",
         )
+    allow_passthrough = bool(norm_cfg.get("allow_degenerate_passthrough", False))
+    passthrough: list[str] = []
 
     train = obs[obs["parcel_id"].isin(set(fold.train_parcel_ids))]
     if train.empty:
@@ -162,26 +177,39 @@ def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg: DictConfig) -> Normalizer
     scale: dict[str, float] = {}
     for col in sorted(_COVERED):
         vals = pd.to_numeric(train[col], errors="coerce").dropna().to_numpy(dtype=float)
+        degenerate = None
         if vals.size == 0:
-            raise MissingDataError(
-                f"fit_normalizer: covered column {col!r} has no non-NaN value in "
-                f"{fold.regime} fold {fold.fold_id}'s train slice.",
-                stage=_STAGE,
-                reason_code="no_train_data_for_column",
-            )
+            degenerate = "no non-NaN value"
         if method == "robust":
-            p25, p50, p75 = np.percentile(vals, [25.0, 50.0, 75.0])
+            p25, p50, p75 = (
+                np.percentile(vals, [25.0, 50.0, 75.0]) if vals.size else (0.0, 0.0, 0.0)
+            )
             c, s = float(p50), float(p75 - p25)
         else:  # zscore
-            c, s = float(np.mean(vals)), float(np.std(vals))  # ddof=0 — StandardScaler convention
-        if s <= 0.0:
-            raise PactError(
-                f"fit_normalizer: covered column {col!r} has zero spread "
-                f"({method}, n={vals.size}) across {fold.regime} fold {fold.fold_id}'s "
-                f"train slice — a constant training feature is a real data problem.",
-                stage=_STAGE,
-                reason_code="zero_variance_column",
+            c, s = (float(np.mean(vals)), float(np.std(vals))) if vals.size else (0.0, 0.0)
+        if degenerate is None and s <= 0.0:
+            degenerate = f"zero spread ({method}, n={vals.size})"
+        if degenerate is not None:
+            if not allow_passthrough:
+                exc = MissingDataError if vals.size == 0 else PactError
+                rc = "no_train_data_for_column" if vals.size == 0 else "zero_variance_column"
+                raise exc(
+                    f"fit_normalizer: covered column {col!r} has {degenerate} across "
+                    f"{fold.regime} fold {fold.fold_id}'s train slice — a constant/absent "
+                    f"training feature is a real data problem.",
+                    stage=_STAGE,
+                    reason_code=rc,
+                )
+            _LOGGER.warning(
+                "fit_normalizer: %s fold %d — covered column %r has %s; storing an "
+                "identity transform (allow_degenerate_passthrough).",
+                fold.regime,
+                fold.fold_id,
+                col,
+                degenerate,
             )
+            c, s = 0.0, 1.0
+            passthrough.append(col)
         center[col], scale[col] = c, s
 
     return Normalizer(
@@ -192,6 +220,7 @@ def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg: DictConfig) -> Normalizer
         scale=scale,
         n_train_rows=len(train),
         data_hash=_frame_hash(train, key="obs_id"),
+        passthrough_cols=tuple(passthrough),
     )
 
 

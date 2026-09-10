@@ -150,6 +150,22 @@ def test_fit_normalizer_zero_variance_column_raises() -> None:
     assert exc.value.reason_code == "zero_variance_column"
 
 
+def test_fit_normalizer_degenerate_passthrough_when_allowed() -> None:
+    fold = _fold(["p0", "p1"])
+    obs = _obs(["p0", "p1"], seed=3)
+    obs["ndvi"] = 0.5  # constant
+    obs["dpsvi"] = np.nan  # absent
+    cfg = OmegaConf.create(
+        {"splits": {"normalize": {"method": "robust", "allow_degenerate_passthrough": True}}}
+    )
+    norm = fit_normalizer(obs, fold, cfg)
+    assert set(norm.passthrough_cols) == {"ndvi", "dpsvi"}
+    for c in ("ndvi", "dpsvi"):
+        assert norm.center[c] == 0.0 and norm.scale[c] == 1.0
+    # a well-behaved column is still normalized normally
+    assert norm.scale["b08"] > 0.0 and "b08" not in norm.passthrough_cols
+
+
 def test_fit_normalizer_empty_train_raises() -> None:
     fold = _fold(["not-in-obs"])
     with pytest.raises(MissingDataError, match="train parcel") as exc:
@@ -232,6 +248,8 @@ def test_normalizer_json_roundtrip(tmp_path) -> None:
         "scale",
         "n_train_rows",
         "data_hash",
+        "passthrough_cols",
     }
+    assert on_disk["passthrough_cols"] == []  # production fit — nothing degenerate
     assert set(on_disk["center"]) == set(on_disk["scale"]) == set(_COV)
     assert min(on_disk["scale"].values()) > 0

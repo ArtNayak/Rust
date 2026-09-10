@@ -15,6 +15,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyproj
+from scipy.spatial import cKDTree
 
 from pact.core.exceptions import PactError
 
@@ -95,21 +96,32 @@ def build_neighbourhoods(
         .to_numpy(dtype=np.float64)
     )
 
+    # Spatial prefilter: a local equirectangular projection (metres) + a KD-tree
+    # over the train parcels. `max_km` is small (10) and the distortion over
+    # that span at this latitude is well under a percent, so the ball query
+    # never drops a real neighbour; the exact geodesic distance is still what
+    # ranks the survivors. Turns the old O(n * n_train) pyproj sweep — ~1e9
+    # inversions at 30k parcels/fold — into O(n log n_train + n * c).
+    lat0 = float(np.nanmean(lats))
+    mx = np.radians(lons) * 6_371_000.0 * np.cos(np.radians(lat0))
+    my = np.radians(lats) * 6_371_000.0
+    train_idx = np.nonzero(train_mask & ~np.isnan(sow_days))[0]
+    tree = cKDTree(np.column_stack([mx[train_idx], my[train_idx]])) if train_idx.size else None
+    radius_m = max_km * 1000.0 * 1.02
+
     result: dict[str, Neighbourhood] = {}
     for i, pid in enumerate(parcel_ids):
-        if np.isnan(sow_days[i]):
+        if np.isnan(sow_days[i]) or tree is None:
             continue
 
-        # ponytail: O(n_train) per query parcel (O(n^2) total) via vectorized
-        # pyproj calls -- fine at per-fold parcel counts (thousands); switch to
-        # a projected-CRS KD-tree prefilter if a fold ever grows past that.
-        eligible = train_mask & (parcel_ids != pid) & ~np.isnan(sow_days)
-        eligible &= np.abs(sow_days - sow_days[i]) <= sow_tol_days
-        if not eligible.any():
+        local = tree.query_ball_point([mx[i], my[i]], r=radius_m)
+        cand_idx = train_idx[local]
+        cand_idx = cand_idx[cand_idx != i]
+        cand_idx = cand_idx[np.abs(sow_days[cand_idx] - sow_days[i]) <= sow_tol_days]
+        if cand_idx.size == 0:
             result[pid] = Neighbourhood(fold_id, [], 0, 0.0, True)
             continue
 
-        cand_idx = np.nonzero(eligible)[0]
         _, _, dist_m = _GEOD.inv(
             np.full(cand_idx.shape, lons[i]),
             np.full(cand_idx.shape, lats[i]),

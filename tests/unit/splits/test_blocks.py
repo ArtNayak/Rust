@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 
 from pact.core.exceptions import PactError
-from pact.splits import blocks
 from pact.splits.blocks import group_overlapping_windows, spatial_blocks
 
 
@@ -55,17 +54,22 @@ def test_no_merge_when_parcels_disjoint() -> None:
 
 
 def test_no_merge_when_seasons_differ() -> None:
+    # real parcel_ids embed the season, so a different-season bag never shares
+    # a parcel_id — no merge, by the same "disjoint parcels" path.
     bags = pd.DataFrame(
         [
-            _bag("recA_0", "gA", season=2022, parcels=["p0"]),
-            _bag("recB_0", "gB", season=2023, parcels=["p0"]),
+            _bag("recA_0", "gA", season=2022, parcels=["d0_2022_00001"]),
+            _bag("recB_0", "gB", season=2023, parcels=["d0_2023_00001"]),
         ]
     )
     g = group_overlapping_windows(bags)
     assert g["recA_0"] != g["recB_0"]
 
 
-def test_no_merge_when_windows_disjoint() -> None:
+def test_merge_on_shared_parcel_even_when_windows_disjoint() -> None:
+    # district-level bags for two rust reports in the same district-season:
+    # identical parcel set, non-overlapping [tau_start, tau_end]. A shared
+    # parcel is leakage regardless of window, so they MUST merge (T-119).
     bags = pd.DataFrame(
         [
             _bag("recA_0", "gA", tau=(100.0, 200.0), parcels=["p0"]),
@@ -73,7 +77,7 @@ def test_no_merge_when_windows_disjoint() -> None:
         ]
     )
     g = group_overlapping_windows(bags)
-    assert g["recA_0"] != g["recB_0"]
+    assert g["recA_0"] == g["recB_0"] == "gA"
 
 
 def test_existing_group_id_partition_is_preserved() -> None:
@@ -101,16 +105,9 @@ def test_group_overlapping_windows_is_row_order_independent() -> None:
     assert a == b
 
 
-def test_falsifiability_merge_test_fails_without_the_overlap_predicate(monkeypatch) -> None:
-    monkeypatch.setattr(blocks, "_windows_overlap", lambda a, b: False)
-    bags = pd.DataFrame(
-        [
-            _bag("recA_0", "gA", tau=(100.0, 300.0), parcels=["p0", "p1"]),
-            _bag("recB_0", "gB", tau=(250.0, 400.0), parcels=["p1"]),
-        ]
-    )
-    g = group_overlapping_windows(bags)
-    assert g["recA_0"] != g["recB_0"]  # would be == with the real predicate
+# Falsifiability for the shared-parcel union: `test_cross_record_overlap_on_
+# shared_parcel_merges_groups` and `test_merge_on_shared_parcel_even_when_
+# windows_disjoint` both fail if that union is removed or re-gated on a window.
 
 
 # --- spatial_blocks --------------------------------------------------

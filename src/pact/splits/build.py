@@ -158,8 +158,30 @@ def merge_fold_overlay(obs: pd.DataFrame, overlay: pd.DataFrame) -> pd.DataFrame
 # --- per-fold peer residuals (the overlay content) ---------------------
 
 
+def _capped_bag_parcels(bags: pd.DataFrame, cfg: DictConfig) -> set[str]:
+    """Every parcel `BagDataset` can tokenise — each bag's `parcel_ids` run
+    through the same instance cap (`bagset._cap_seed` / `max_instances_per_bag`).
+    Mirrors `bagset._cap_parcels`; inlined so `build` stays torch-free."""
+    import hashlib
+
+    cap = int(cfg.get("datasets", {}).get("max_instances_per_bag", 64))
+    seed = int(cfg.get("seed", 0))
+    keep: set[str] = set()
+    for bag_id, pids in zip(bags["bag_id"], bags["parcel_ids"], strict=True):
+        ids = [str(p) for p in list(pids)]
+        if len(ids) > cap:
+            digest = hashlib.sha256(f"{bag_id}:{seed}".encode()).digest()
+            rng = np.random.default_rng(int.from_bytes(digest[:8], "big"))
+            ids = list(rng.choice(sorted(ids), size=cap, replace=False))
+        keep.update(ids)
+    return keep
+
+
 def _fold_overlay(
-    obs: pd.DataFrame, parcels: gpd.GeoDataFrame, fold: Fold
+    obs: pd.DataFrame,
+    parcels: gpd.GeoDataFrame,
+    fold: Fold,
+    query_parcels: set[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Neighbourhood]]:
     """`(overlay, neighbourhoods)` for one fold.
 
@@ -168,6 +190,11 @@ def _fold_overlay(
     Pure sequencing: `build_neighbourhoods` (train mask) → `peer_reference` →
     `peer_residual`, exactly as `05_build_featurestore._references_stage` does
     for the single-fold pilot, but with the real per-fold train mask.
+
+    `query_parcels` (the capped bag parcels — everything `BagDataset` will
+    actually read a residual for) narrows the `peer_reference` compute to
+    those; every other `obs_id` stays `NaN` in the overlay, which it always
+    was going to be after the merge. The neighbour pool is unchanged.
     """
     pcl = parcels.reset_index(drop=True)
     train = set(fold.train_parcel_ids)
@@ -183,7 +210,7 @@ def _fold_overlay(
         if not m.any():
             continue
         sub = obs.loc[m, ["parcel_id", "tau_gdd", *cols.keys()]].copy()
-        ref = peer_reference(sub, neigh)
+        ref = peer_reference(sub, neigh, query_parcels=query_parcels)
         resid = peer_residual(sub, ref, list(cols))
         for src, dst in cols.items():
             overlay.loc[m, dst] = resid[src].to_numpy()
@@ -219,6 +246,7 @@ def build_all_splits(
         folds for (too few districts / seasons) maps to an empty list.
     """
     wanted = list(regimes) if regimes is not None else list(SplitRegime)
+    query_parcels = _capped_bag_parcels(bags, cfg)
     out: dict[str, list[AuditReport]] = {}
     for raw_regime in wanted:
         regime = SplitRegime(raw_regime)
@@ -239,7 +267,7 @@ def build_all_splits(
         reports: list[AuditReport] = []
         for fold in folds:
             write_normalizer(fit_normalizer(obs, fold, cfg), paths)
-            overlay, neigh = _fold_overlay(obs, parcels, fold)
+            overlay, neigh = _fold_overlay(obs, parcels, fold, query_parcels)
             write_fold_overlay(overlay, str(regime), fold.fold_id, paths)
             write_neighbourhoods(neigh, str(regime), fold.fold_id, paths)
             report = leakage_audit(fold, {"folds": folds, "bags": bags, "neighbourhoods": neigh})
