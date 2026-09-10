@@ -79,6 +79,11 @@ def _parcels(cfg) -> gpd.GeoDataFrame:
     to contain a bag's specific member parcels, and `BagDataset` raises on a
     bag parcel with no obs. The sample then tops up each district-season to
     `parcel_sample_n` for the reference stage's peer pool.
+
+    When a bags file exists the parcel set is also restricted to the
+    `(district, season)` cells that actually carry a bag — a GEE per-parcel
+    export for a cell with no bag is pure quota/time waste (the feature store
+    only feeds `BagDataset`). Drop the bags file to fetch every cell.
     """
     path = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_parcels.parquet"
     g = gpd.read_parquet(path)
@@ -105,7 +110,16 @@ def _parcels(cfg) -> gpd.GeoDataFrame:
     bags_path = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_bags.parquet"
     must_keep: set[str] = set()
     if bags_path.exists():
-        bags = pd.read_parquet(bags_path, columns=["bag_id", "parcel_ids"])
+        bags = pd.read_parquet(bags_path, columns=["bag_id", "district", "season", "parcel_ids"])
+        cells = set(zip(bags["district"], bags["season"].astype(int), strict=True))
+        before = len(g)
+        g = g[[(d, int(s)) in cells for d, s in zip(g["district"], g["season"], strict=True)]]
+        _LOGGER.info(
+            "_parcels: restricted to %d bag-bearing cell(s) — %d/%d parcels",
+            len(cells),
+            len(g),
+            before,
+        )
         for row in bags.itertuples():
             ids = [str(p) for p in row.parcel_ids]
             if len(ids) > cap:
@@ -225,6 +239,25 @@ def _meteo_stage(cfg) -> None:
 
 
 _STATE = {"Ambala": "Haryana", "Sirsa": "Haryana"}
+
+
+def _state_of(cfg, district: str) -> str:
+    """District → state. `cfg.region.state` (single-state slices) wins; else the
+    pilot's hardcoded map; else the geocoded bags frame."""
+    st = cfg.region.get("state")
+    if st:
+        return str(st)
+    if district in _STATE:
+        return _STATE[district]
+    import pandas as pd
+
+    b = pd.read_parquet(
+        get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_bags.parquet",
+        columns=["district", "state"],
+    )
+    return str(b.loc[b["district"] == district, "state"].iloc[0])
+
+
 _PASS_CODE = {"asc": 0.0, "desc": 1.0}
 _S2_BANDS_L = ["b02", "b03", "b04", "b05", "b06", "b07", "b08", "b8a", "b11", "b12"]
 
@@ -356,7 +389,7 @@ def _anchor_stage(cfg) -> None:
         }
 
     out = parcels.merge(adf.drop(columns=["district", "season"]), on="parcel_id", how="left")
-    out["state"] = out["district"].map(_STATE)
+    out["state"] = out["district"].map(lambda d: _state_of(cfg, d))
     out.to_parquet(_anchored_path(cfg))
     rpath = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_fallback_rate.json"
     rpath.write_text(json.dumps(report, indent=2))
@@ -367,10 +400,28 @@ def _obs_parquet(cfg, modality: str, district: str, season: int):
     return _gee_dir(cfg) / f"{cfg.region.name}_obs_{modality}_{district}_{season}.parquet"
 
 
+def _bag_cells(cfg) -> set[tuple[str, int]] | None:
+    """`(district, season)` cells that carry a bag — or None if no bags file yet.
+
+    Every district×season iterator below is filtered to this so a GEE export /
+    anchor fit never runs for a cell the feature store would only build to feed
+    an empty `BagDataset`. Drop `{region}_bags.parquet` to process every cell.
+    """
+    import pandas as pd
+
+    p = get_paths(cfg).processed / "parcels" / f"{cfg.region.name}_bags.parquet"
+    if not p.exists():
+        return None
+    b = pd.read_parquet(p, columns=["district", "season"])
+    return set(zip(b["district"], b["season"].astype(int), strict=True))
+
+
 def _iter_ds(cfg):
+    cells = _bag_cells(cfg)
     for drow in _district_polygons(cfg).itertuples():
         for season in (int(s) for s in cfg.region.seasons):
-            yield drow.district, season
+            if cells is None or (drow.district, season) in cells:
+                yield drow.district, season
 
 
 def _thermaltime_stage(cfg) -> None:
@@ -511,7 +562,7 @@ def _write_stage(cfg) -> None:
     frames: list[pd.DataFrame] = []
 
     for district, season in _iter_ds(cfg):
-        state = _STATE[district]
+        state = _state_of(cfg, district)
         # --- optical (drop rows with a band mean outside C-05's [0, 1.6] —
         #     bright-target / shadow-edge pixels GEE's SCL mask missed;
         #     ADR-0028 quarantine, not clip)
