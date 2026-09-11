@@ -3,7 +3,20 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-062 DONE (2026-09-11) — Calibration (M15).** `evaluation/calibration.py`:
+**Current task:** **T-063 DONE (2026-09-11) — Statistics (M15).** `evaluation/statistics.py` extended:
+`TestResult` (frozen, `mde` always populated), `mcnemar` (continuity-corrected, reuses T-021's
+`minimum_detectable_effect` at the observed discordant rate, `b+c=0` → "no evidence" not a crash),
+`paired_bootstrap_blocks` (resamples `blocks` not bags per ADR-0021, seeded, CI + `mde=z·SE` from its
+own bootstrap variance), `delong` (direct O(m·n) structural-components form), `holm_bonferroni`
+(step-down, `PactError` on empty input). 10 tests; **falsifiability run caught every deliberate break**
+(Holm's `stopped` gate, McNemar's `-1` continuity term, DeLong's covariance sign) — each confirmed to
+fail its test before reverting. DoD's Monte Carlo coverage check independently measured **91% empirical
+coverage** of a nominal-95% CI over 200 replicates. 776 pass; ruff/format clean; `mypy src/pact` (the
+project's actual configured target) clean. **T-061/062/063 (all of M15's declared metrics/calibration/
+statistics infra) now complete. Stopping here per operator instruction — T-064 (seed aggregation) and
+T-065+ (B1–B6 baseline training) stay held until the 3 P5 prerequisites (production CDSE/SNAP store, real
+R5 region set, general per-fold wheat-mask refit) are explicitly cleared or the hold is revised.**
+Prior: **T-062 DONE (2026-09-11) — Calibration (M15).** `evaluation/calibration.py`:
 `reliability_curve`/`expected_calibration_error` (count-weighted, empty bins omitted not NaN-filled)/
 `threshold_sweep` (full curve). 7 tests; falsifiability run **caught a real gap** (all fixtures had equal
 bin counts, so a de-weighted ECE still passed) — fixed with an unequal-count test before reverting. 766
@@ -2694,7 +2707,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-061 Metrics | DONE | `evaluation/metrics.py`: `balanced_accuracy` (PRIMARY), `macro_f1`, `mcc`, `pr_auc`/`roc_auc` (binarized at severity>=3 per C-12 `p_binary`), `per_severity_recall` (NaN on absent class), `confusion` (fixed K×K shape), `generalization_gap`, `METRIC_REGISTRY`/`get_metric` (raises `PactError` on unregistered name). 14 tests, falsifiability-verified. 759 pass. **T-062/T-063 next; T-064+ held on P5 prereqs — operator instruction 2026-09-11.** Completed 2026-09-11 — see Task log. |
 | T-062 Calibration | DONE | `evaluation/calibration.py`: `reliability_curve` (equal-width bins, empty bins omitted), `expected_calibration_error` (count-weighted, reuses `reliability_curve`), `threshold_sweep` (full curve, any `(y,yhat)` metric). 7 tests — falsifiability run **caught a genuine gap** (equal-bin-count fixtures passed even de-weighted), fixed with an unequal-bin-count test before reverting. 766 pass. **T-063 next; T-064+ still held on P5 prereqs.** Completed 2026-09-11 — see Task log. |
-| T-063 Statistics | TODO | |
+| T-063 Statistics | DONE | `evaluation/statistics.py` extended: `TestResult`, `mcnemar` (continuity-corrected, reuses T-021's `minimum_detectable_effect`), `paired_bootstrap_blocks` (blocks not bags, seeded, CI+MDE from its own SE), `delong` (direct O(m·n) form), `holm_bonferroni` (step-down). 10 tests; falsifiability caught every deliberate break (Holm gate, McNemar correction term, DeLong covariance sign); DoD's Monte Carlo coverage check measured 91% empirical coverage of a nominal-95% CI. 776 pass. **T-064+ still held on the 3 P5 prerequisites — stopping here per operator instruction, reporting.** Completed 2026-09-11 — see Task log. |
 | T-064 Seed aggregation | TODO | Raises below 5 seeds |
 | T-065 B1/B2 index baselines | TODO | |
 | T-066 B3 XGBoost | TODO | |
@@ -2809,6 +2822,34 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - New ADRs proposed: none.
 - Follow-ups filed: none.
 - Verification: 766/766 tests pass (759 + 7 new). **Falsifiability caught a real test gap, not just confirmed one:** the first `test_ece_...` pair passed even with `expected_calibration_error` temporarily de-weighted to a plain per-bin mean (`gap.mean()` instead of count-weighted), because every existing fixture happened to have equal bin counts — added `test_ece_is_count_weighted_not_bin_averaged` (unequal bin sizes, 90 vs 10) before reverting; it fails against the broken version (0.5 obtained vs 0.1 expected) and passes against the real one. `ruff check`/`ruff format --check`/`mypy` clean.
+
+### T-063 — Statistics (M15)
+**Status:** DONE
+**Started:** 2026-09-11   **Completed:** 2026-09-11
+
+**Plan**
+
+- **Files modified:** `src/pact/evaluation/statistics.py` (T-021 already lives here; this extends it — its own docstring says "T-063 extends this file; it should reuse this function, not reimplement it").
+- **Files created:** `tests/unit/evaluation/test_statistics.py` additions (existing file, new tests appended — same file T-021 already put its tests in).
+- **Public API added:** `TestResult` (frozen dataclass: `statistic`, `p_value`, `mde`, `method`, `n`, `ci: tuple[float,float]|None=None`); `mcnemar(y, pred_a, pred_b, correction=True) -> TestResult`; `paired_bootstrap_blocks(y, pred_a, pred_b, blocks, metric, n=10_000, seed=0, alpha=0.05) -> TestResult`; `delong(y, score_a, score_b) -> TestResult`; `holm_bonferroni(pvals: dict[str,float], alpha=0.05) -> dict[str,bool]`.
+- **Contracts touched:** none written; `mcnemar`/`paired_bootstrap_blocks` consume the same binary-correctness convention T-061/T-062 already settled (severity binarized by caller); `paired_bootstrap_blocks`'s `blocks` arg is C-12's `block_id` column (ADR-0021 item 2 — ADR text, not code, since nothing is read from disk here).
+- **Design decisions (recorded, not open questions):**
+  1. **p-values via `scipy.stats.chi2`/`norm`** (scipy already pinned; more direct than re-deriving the chi²-as-squared-normal identity T-021 used, since T-021's own stdlib-only reasoning was "no new dependency for one identity" — scipy isn't new here, just a different submodule).
+  2. **MDE per test type, not one formula everywhere:** `mcnemar` reuses T-021's `minimum_detectable_effect` with the *observed* discordant rate (the formula it was built for). `paired_bootstrap_blocks` and `delong` instead report `mde = z_(1-alpha/2) * (observed standard error)` — the bootstrap SE for the former, the DeLong-covariance SE for the latter — because McNemar's binary-discordance formula doesn't apply to an arbitrary metric difference or an AUC difference. All three are genuine "minimum effect distinguishable from zero at this test's own precision," satisfying ADR-0021 item without forcing one test's formula onto another.
+  3. **DeLong via the direct O(m·n) structural-components definition**, not the O(n log n) midrank shortcut — same statistic, simpler to get right, and cheap at bag-count scale (hundreds, not millions).
+  4. **Zero-discordant-pairs / zero-variance edge cases** (`mcnemar` with b+c=0, `delong` with var_diff<=0) return `statistic=0, p_value=1.0` rather than raising or dividing by zero — "no evidence of a difference," not an error.
+- **Tests to add:** `holm_bonferroni` against a hand-computed step-down example (Wikipedia-style, 4 p-values, 2 rejected); `mcnemar` against an independently-formula-derived expected statistic/p-value (test reimplements the textbook formula itself, not by calling production code) plus the b+c=0 edge case; `delong` cross-checked against a from-scratch brute-force double-loop reference implementation written only in the test file (independent of the production vectorized version) on a small (5 pos/5 neg) synthetic set, plus identical-scores -> p=1.0; `paired_bootstrap_blocks` — determinism (same seed -> same result), and **the DoD's nominal-coverage check**: ~200 replicate synthetic datasets with a known true accuracy gap (0.1), each block-bootstrapped, asserting the empirical 95% CI covers the true value close to 95% of the time (loose band, e.g. [0.85, 1.0], to avoid Monte-Carlo flakiness at 200 replicates).
+- **Risks / what could break:** the coverage test is inherently a Monte Carlo check — sized (replicates × bootstrap resamples) to stay fast and the coverage band left deliberately wide so it doesn't flake on an unlucky RNG draw while still being a real statistical assertion, not a smoke test.
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md`.
+
+**Actual**
+- What was built: `TestResult` (frozen dataclass, `mde` always populated); `mcnemar` (continuity-corrected, `scipy.stats.chi2` p-value, reuses T-021's `minimum_detectable_effect` at the observed discordant rate, `b+c=0` → `statistic=0,p=1.0,mde=nan` rather than dividing by zero); `paired_bootstrap_blocks` (resamples unique `blocks` with replacement, `n=10_000` default resamples, seeded, two-sided percentile CI + p-value, `mde = z·SE` from the bootstrap distribution's own std); `delong` (direct O(m·n) structural-components form, `scipy.stats.norm` p-value, `var_diff<=0` → `p=1.0` not a crash); `holm_bonferroni` (step-down, `PactError` on empty input). 10 new tests in `tests/unit/evaluation/test_statistics.py`.
+- Deviations from plan: none — matches the plan's design decisions exactly.
+- Decisions taken: as recorded in the plan (scipy for p-values, per-test MDE formulas, direct DeLong form, zero-variance edge cases return "no evidence" not an error).
+- Defaults assumed: none.
+- New ADRs proposed: none.
+- Follow-ups filed: none.
+- Verification: 776/776 pass (766 + 10 new, incl. the DoD coverage test at ~3s). **Falsifiability run on every non-trivial branch, each confirmed to fail its test before being reverted:** Holm's step-down `stopped` gate removed → `test_holm_bonferroni_hand_computed_step_down` failed (D flipped True); McNemar's continuity correction (`-1`) removed → `test_mcnemar_matches_independently_derived_formula` failed (4.8 vs expected 4.033); DeLong's covariance sign (`-2*s[0,1]` → `+2*s[0,1]`) flipped → `test_delong_matches_brute_force_reference` failed (-1.386 vs expected -0.834). The DoD's own Monte Carlo coverage check independently printed **91% empirical coverage** for a nominal 95% CI over 200 replicates (well inside the test's [0.85,1.0] band, and not near either edge — a real pass, not a lucky one). `ruff check`/`ruff format --check` clean; `mypy src/pact` (the project's actual configured target — `files = ["src/pact"]`, tests aren't type-checked) clean on `statistics.py`. No file outside the declared M15 structure. No new magic numbers (alpha=0.05, correction, discordant-rate-0.25 are all ADR-0021/pre-existing-T-021 constants, not invented here).
 
 ### T-002 — Environment and tooling
 **Status:** IN_PROGRESS
