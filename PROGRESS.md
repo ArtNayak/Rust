@@ -3,7 +3,23 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-119 DONE (2026-09-11) — Gate G4 re-evaluated → PASS WITH CAVEAT.** GEE seasonal-composite export (ADR-0003 2nd amendment) built 21 slice-1 composites (rust-507715 EECU quota exhausted at 18 → moved to wheatrust-508121 with an `earthengine authenticate` as `atharvanayak946@gmail.com`; SA keys can't do Drive exports). `04` → 581,740 parcels, **16 bags**. `05` → 1,679,436 C-05 rows (11 partitions VALID; GEE per-parcel fetch restricted to the 11 bag-bearing cells). **`06_build_splits.py` run end to end → 16 real folds (R1×5, R2×3, R3×6, R4×2, R5×0), all 16 leakage-audit PASS.** Determinism verified. 741 tests pass. **4 real bugs fixed:** `group_overlapping_windows` τ-window gate (blocked every regime); `build_neighbourhoods` O(n²) → KD-tree; `peer_reference` iterrows → vectorised; `fit_normalizer` degenerate-column abort → provisional passthrough. Full criterion-by-criterion in **"G4 re-evaluation"** below; commit tagged `phase-4-gate-reeval`. **Criterion 8 split verdict:** normalizer + peer references demonstrated per real P4 fold; **wheat-mask refit + district-modal-sowing fallback NOT re-run per fold** (`06` carries one `04`/`05` value into all 16). **Caveats: GEE store (not CDSE/SNAP — G5 gate); R5 un-formable; per-fold mask + modal-sowing recompute still owed (separate P5 prereq, not covered by CDSE/SNAP); met keyed to a synthetic parcel; 16 bags thin.** Do NOT enter P5 — operator's call; 3 prereqs: production store, R5 region set, demonstrated per-fold mask+modal-sowing. Prior: **T-117 filed (2026-09-08)** — feature-store + bags build for the fallback-B footprint (superseded by T-119's slice-1 build). Prior: **Fallback B re-instated (lighter) — 2026-09-07, ADR-0032.** After T-116 recovered the corpus (district-precision positives 37 → **150**, 109 moderate+, 80 districts, 117 (district,season) cells, 8 seasons) and the operator chose fallback B, the ADR-0031 escalation to fallback C is **reverted**. Lighter B: label-efficiency claim (unchanged), **headline regimes R2 + R3** (not R4 — corpus too thin for simultaneous holdout), **label fractions {100, 50, 25}%** (not 5 levels), 2-pt non-inferiority margin (unchanged), **relaxed negative pool + covariate-balance report** (strict matched still 0 — structural, ADR-0012 window, confirmed by T-116). Docs reverted: ADR-0032 (+index), protocol §1/§2/§4/§12/appendix, brief §2/§3/§9, phases G7+P7. Docs-only, R8-permitted (Phase 5 not started). **Gate G1 re-evaluated:** still FAIL on the matched-negative criterion → fallback B is the documented, now well-grounded response. **Next: feature-store + bags build for the ~20 districts that carry the positives** (Karnataka N-belt, Maharashtra sugar belt, Punjab, HP, Rajasthan, Haryana, MP scatter) × 8 seasons → `build_bags` → `06_build_splits.py` → Gate G4 with real bags. Prior: **T-116 DONE (2026-09-07)** — label-pipeline recovery. `extract.py` explodes multi-district prose into one row per district (clause filter drops sentence fragments / bare dates / state names) + reads per-row severity from table severity/ACI columns + borrows next-sentence severity; `geocode.py` gains `_DISTRICT_ALIASES` (18 hand-verified newsletter→boundary name maps, exact not fuzzy) + a last-token fallback for "<village> <district>" blobs. **Real corpus: district-precision positives 37 → 244, of those with a severity string 17 → 163, across 82 districts** (positives 264→372, all now geocode). This clears the ~80–120 bar → **a lighter fallback B is viable again; the fallback-C escalation (ADR-0031) is on hold** pending the operator's manual review of the recovered corpus and the B-vs-C re-decision. Strict matched negatives still 0 (ADR-0012 window, separate). 731 tests pass (+14), ruff/format/mypy clean. **Next: operator manual pass, then re-decide B vs C.** Prior: **Gate G4 evaluated (2026-09-07) → FAIL.** CRITICAL data-audit gate. 717 tests pass, ruff/format/mypy clean. Crit 5/6/7 PASS (leakage-guard machinery fully falsifiability-verified). Crit 1–4 code-only (synthetic fixtures, no real folds). **Crit 8/9 FAIL** — `scripts/06_build_splits.py` does not exist (OBS-032), no real `bags.parquet`/CDSE-SNAP feature store, no per-regime leakage-audit report, per-fold recompute never demonstrated end-to-end. Operator pre-check: OBS-032 wiring cannot be confirmed (absent, not partial); OBS-033 reclassified as deferred-past-G4 (modelling-capacity, not leakage — resolve before P5/P6 real-sequence training). Fallback = "do not proceed, fix the leak" → **P5 not entered**. Operator (2026-09-07) confirmed the 3-step path + feature-source amendment (GEE pilot store, Ambala/Sirsa scope; CDSE/SNAP → new G5 criterion). **Rerun then BLOCKED**: real bag population in the Ambala/Sirsa footprint is **1** — `make_splits` can't generate any regime; same label starvation as G1 FAIL. 3 options in `## Blocked`. **Operator chose option 2 (2026-09-07):** G4 = code-complete / blocked on the G1 fallback, no PASS, no synthetic workaround. **T-106 addendum DONE (2026-09-07):** fallback B (label efficiency) is un-constructible on this corpus (R4 × 5-fold × 5-fraction cannot be populated from ≤40 geolocated positives; ≤116 moderate+ nationwide before parcel intersection; 0 strict negatives). **Escalated to fallback C — ablation-primary — ADR-0031**; `06-EXPERIMENT-PROTOCOL.md` §1/§2/§12 + appendix, `00-PROJECT-BRIEF.md` §2/§3/§9 rewritten. Primary result is now the lever ablations (A1–A11 / H2–H9) + additive sequence + decimation + shortcut audit on R2/R3; H1 (label efficiency) + H10 (head-to-head) demoted to exploratory. Concrete data target recorded: five districts carrying the positives (Ambala/Sirsa/Dharwad/Bagalkot/Gadag), all labelled seasons, ~15–40 positive bags + 1–2× relaxed negatives, R2/R3 not R4/R5. Docs-only, no code touched. Revertible to B before `benchmark-locked`. Commit tagged `phase-4-gate`. See `## Task log` → "T-106 addendum". Prior: **T-060 DONE (2026-09-07)** — ragged-bag collation (M11), **last P4 task**. `src/pact/datasets/collate.py`: `BagBatch` (C-10 dataclass) + `collate_bags(samples)` — stacks `list[BagSample]` into dense `[B, I, T, d]` tensors + `token_mask [B,I,T]` + `instance_mask [B,I]`; **padding is zero and every padded slot is masked False**; empty-batch / empty-bag raise `PactError`; `d` inferred from the first instance; `meta` dropped (not in C-10). 8 tests — DoD `test_masked_reductions_equal_unpadded` (masked mean over T == real `TokenSequence` mean; masked mean over I == mean over real instances; a naive padded mean asserted ≠ masked). **717 pass** (+8); ruff/format/mypy/import-rules clean; falsifiability shown (mask ignoring `n` → 2 DoD tests fail). **→ P4 code complete. Next: Gate G4 (CRITICAL — leakage audit).** Remaining G4 items are data-run, not code: OBS-032 (`06_build_splits.py` wiring + a real `leakage_audit` report per regime) needs a real `bags.parquet` + feature store → P4 real-data rerun. Prior: **T-059 DONE (2026-09-07)** — augmentation (M11). `src/pact/datasets/augment.py`: `speckle_perturb(sar, looks, rng)` (multiplicative L-look gamma speckle, additive in dB), `radiometric_jitter(x, sigma_db, rng)` (Gaussian dB noise), `temporal_subsample(seq, keep_frac, rng)` (drops tokens only — no interpolation; ≥1 kept; per-modality τ order preserved), `tau_jitter(seq, sigma_gdd, rng)` (**one shared** GDD offset for the whole sequence — sowing-date error is global, keeps τ monotonic), `modality_dropout(seq, p, rng)` (drop whole modalities w.p. `p`, never empty), `augment_sequence(seq, split, cfg, rng)` — the split-gated orchestrator (no-op for `split != "train"` / `enabled: false` — the DoD test). dB primitives are pure + unwired (need raw γ⁰; T-084's training loop applies them pre-`tokenize_parcel` with its per-epoch RNG). `configs/config.yaml` new `datasets.augment` block; `02-MODULES.md` M11 amended. 20 tests — seed-reproducibility on all 6, speckle `Var[g]≈1/looks` within 10%, no-op falsifiability (neuter the split gate → fails). **709 pass** (+20); ruff/format/mypy/import-rules clean. **Next: T-060 (Collation, M11 — `collate_bags` for ragged bags; DoD: masked reductions == unmasked on unpadded input) → then Gate G4 (CRITICAL).** Prior: **T-058 DONE (2026-09-07)** — bag dataset (M11, ADR-0009). `src/pact/datasets/bagset.py`: `BagSample` (instances `list[TokenSequence]` + severity `label` + `bag_id` + post-cap `parcel_ids` + `meta` strata dict for T-094), `BagDataset(bags, obs, fold, split, normalizer, cfg)` — `split` selects `fold.{train,val,test}_bag_ids`; per bag, instance = each parcel's obs window-filtered to `[tau_start, tau_end]` then `tokenize_parcel`'d; **raises** (never silently drops) on unanchored `tau_gdd` / no obs / no in-window obs. Instance cap (Q11: 64, `cfg.datasets.max_instances_per_bag`) subsamples via `np.random.default_rng(sha256(bag_id:seed))` — keyed on `(bag_id, cfg.seed)` only, **never the split**, so train and eval keep the identical parcels (DoD test asserts same ids + same order across `split="train"`/`"test"`; falsifiability: keying on split makes it fail). `fold`+`normalizer` injected (no `06_build_splits.py` disk path — OBS-032). Doc amendment: `02-MODULES.md` M11 (`BagDataset` sig → `fold`/`normalizer` objects, `BagSample` added, required-test line), `04-TASKS.md` T-058 DoD, `configs/config.yaml` new `datasets.max_instances_per_bag: 64`. 13 tests. **689 pass** (+13); ruff/format/mypy/import-rules clean. **Next: T-059 (Augmentation, M11) — deps T-058 ✓** (or T-060 Collation, also unblocked; both feed Gate G4). Prior: **T-057 DONE (2026-09-07)** — tokenization, lever L1 (M11). `src/pact/datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel(obs, cfg, normalizer)` (one token per real (modality, acquisition) — no gap-fill/compositing per ADR-0008; `apply_normalizer` scales the 42 magnitude cols, τ stays raw GDD for the positional encoding; per-modality feature sub-vector zero-padded to `d_max=28`; raises on null `tau_gdd` / multi-parcel / unknown modality), `pad_and_mask(seqs, max_len=128)` → `[L,128,28]` features + `[L,128]` bool token-mask, raises `sequence_exceeds_max_len` (truncation is T-058/T-059's call — **OBS-033**). 17 tests; DoD (token-count == acquisition-count, ragged padding mask, features normalized & τ not) covered; falsifiability shown by neutering `apply_normalizer`. **676 pass** (+17); ruff/mypy/import-rules clean. `import torch` at module top — CI already installs `--extra ml` (`core.seeds` precedent). **Next: T-058 (Bag dataset, M11) — deps T-057 ✓, T-053 ✓.** Prior: **T-115 DONE (2026-09-07)** — per-fold feature normalization (M12), closes G4-criterion-8. `src/pact/splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition of the C-05 feature columns — 42 in, τ/nominal codes/[0,1]-bounded/ADR-0013 residuals out), `Normalizer` (C-16) + `write_normalizer`/`load_normalizer`, `fit_normalizer(obs, fold, cfg)` (restricts to `fold.train_parcel_ids` **before** any statistic; robust median/IQR default, `zscore` selectable; raises `zero_variance_column` / `no_train_data_for_column` / `empty_train_obs` / `unknown_normalize_method`), `apply_normalizer` (`(x−center)/scale` on covered columns, everything else byte-identical, NaN→NaN). `configs/config.yaml` `splits.normalize.method: robust`. 11 tests — leakage test (stats move iff a *train* parcel changes) + zero-variance fixture; falsifiability shown by neutering the train filter (2 fail). **659 pass** (+11); ruff/mypy/import-rules clean. **OBS-032:** `scripts/06_build_splits.py` still absent — no real `make_splits → write_folds → fit_normalizer → write_normalizer` wiring; deferred to the P4 real-data rerun. Docs amendment (`02-MODULES.md` M12+M11, `04-TASKS.md`, `05-DATA-CONTRACTS.md` C-16, `01-ARCHITECTURE.md`, `adr/03-model.md`) landed earlier in `ec3f669`/`ecedae2`. **Next: T-057 (Tokenization L1, M11) — now unblocked.** Then T-058 → {T-059, T-060} → Gate G4. Prior: **T-056 DONE (2026-09-07)** — cross-cutting leakage suite (M12), `tests/test_leakage.py`, one violating-fixture test per documented leak + a "guard that never fails" tripwire; 648 pass. Prior: **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
+**Current task:** **T-120 DONE (2026-09-11) — Gate G4 criterion 8 re-closed for real.** Wrote the design
+rule first (operator-directed): **ADR-0006 3rd amendment** (mask under a held-out R2/R4 district — one
+classifier per fold on the whole train side; slice-1 stand-in: leave-one-district-out) + **ADR-0025 2nd
+amendment** (district-modal sowing train-pool-restricted per fold, region-bounded fallback for an empty
+held-out cell). Implemented: `district_modal_sowing` gained `train_parcel_ids`/`region_groups`;
+`splits/build._apply_fold_modal_sowing` recomputes it per fold before `build_neighbourhoods` — **live
+evidence: 37 fold-varying "left unanchored — no train modal" events** across the 16-fold re-run, proof
+the train pool genuinely changes per fold. `fit_wheat_classifier` gained multi-composite LODO training;
+`04.stage_segment`'s parcel-seeding mask is now leave-one-district-out (`mask_fold_id` recorded).
+Re-ran `04`(736,667 parcels, same 16 bags)→`05`(454,256 rows, `parcel_sample_n` 3000→800 to bound the
+full GEE re-fetch a mask change forces)→`06` — **16/16 leakage-audit PASS again**, 745 tests pass.
+**Criterion 8 now PASS-with-caveat** (was SPLIT): normalizer + references + modal-sowing demonstrated
+per fold; **wheat mask stays PARTIAL — OBS-034** (per-fold-exact only for R2/R4's held-out district;
+general case needs a 16× GEE re-fetch, deferred to CDSE/SNAP), given Ambala/2024-grade forward
+visibility (P5 prereqs + `03-PHASES.md` P5 entry + Observed-issues). G4 stays **PASS WITH CAVEAT**; P5
+**not entered** — 3 prereqs remain: production store, R5 region set, general per-fold mask refit.
+Prior: **T-119 DONE (2026-09-11) — Gate G4 re-evaluated → PASS WITH CAVEAT.** GEE seasonal-composite export (ADR-0003 2nd amendment) built 21 slice-1 composites (rust-507715 EECU quota exhausted at 18 → moved to wheatrust-508121 with an `earthengine authenticate` as `atharvanayak946@gmail.com`; SA keys can't do Drive exports). `04` → 581,740 parcels, **16 bags**. `05` → 1,679,436 C-05 rows (11 partitions VALID; GEE per-parcel fetch restricted to the 11 bag-bearing cells). **`06_build_splits.py` run end to end → 16 real folds (R1×5, R2×3, R3×6, R4×2, R5×0), all 16 leakage-audit PASS.** Determinism verified. 741 tests pass. **4 real bugs fixed:** `group_overlapping_windows` τ-window gate (blocked every regime); `build_neighbourhoods` O(n²) → KD-tree; `peer_reference` iterrows → vectorised; `fit_normalizer` degenerate-column abort → provisional passthrough. Full criterion-by-criterion in **"G4 re-evaluation"** below; commit tagged `phase-4-gate-reeval`. **Criterion 8 split verdict:** normalizer + peer references demonstrated per real P4 fold; **wheat-mask refit + district-modal-sowing fallback NOT re-run per fold** (`06` carries one `04`/`05` value into all 16). **Caveats: GEE store (not CDSE/SNAP — G5 gate); R5 un-formable; per-fold mask + modal-sowing recompute still owed (separate P5 prereq, not covered by CDSE/SNAP); met keyed to a synthetic parcel; 16 bags thin.** Do NOT enter P5 — operator's call; 3 prereqs: production store, R5 region set, demonstrated per-fold mask+modal-sowing. Prior: **T-117 filed (2026-09-08)** — feature-store + bags build for the fallback-B footprint (superseded by T-119's slice-1 build). Prior: **Fallback B re-instated (lighter) — 2026-09-07, ADR-0032.** After T-116 recovered the corpus (district-precision positives 37 → **150**, 109 moderate+, 80 districts, 117 (district,season) cells, 8 seasons) and the operator chose fallback B, the ADR-0031 escalation to fallback C is **reverted**. Lighter B: label-efficiency claim (unchanged), **headline regimes R2 + R3** (not R4 — corpus too thin for simultaneous holdout), **label fractions {100, 50, 25}%** (not 5 levels), 2-pt non-inferiority margin (unchanged), **relaxed negative pool + covariate-balance report** (strict matched still 0 — structural, ADR-0012 window, confirmed by T-116). Docs reverted: ADR-0032 (+index), protocol §1/§2/§4/§12/appendix, brief §2/§3/§9, phases G7+P7. Docs-only, R8-permitted (Phase 5 not started). **Gate G1 re-evaluated:** still FAIL on the matched-negative criterion → fallback B is the documented, now well-grounded response. **Next: feature-store + bags build for the ~20 districts that carry the positives** (Karnataka N-belt, Maharashtra sugar belt, Punjab, HP, Rajasthan, Haryana, MP scatter) × 8 seasons → `build_bags` → `06_build_splits.py` → Gate G4 with real bags. Prior: **T-116 DONE (2026-09-07)** — label-pipeline recovery. `extract.py` explodes multi-district prose into one row per district (clause filter drops sentence fragments / bare dates / state names) + reads per-row severity from table severity/ACI columns + borrows next-sentence severity; `geocode.py` gains `_DISTRICT_ALIASES` (18 hand-verified newsletter→boundary name maps, exact not fuzzy) + a last-token fallback for "<village> <district>" blobs. **Real corpus: district-precision positives 37 → 244, of those with a severity string 17 → 163, across 82 districts** (positives 264→372, all now geocode). This clears the ~80–120 bar → **a lighter fallback B is viable again; the fallback-C escalation (ADR-0031) is on hold** pending the operator's manual review of the recovered corpus and the B-vs-C re-decision. Strict matched negatives still 0 (ADR-0012 window, separate). 731 tests pass (+14), ruff/format/mypy clean. **Next: operator manual pass, then re-decide B vs C.** Prior: **Gate G4 evaluated (2026-09-07) → FAIL.** CRITICAL data-audit gate. 717 tests pass, ruff/format/mypy clean. Crit 5/6/7 PASS (leakage-guard machinery fully falsifiability-verified). Crit 1–4 code-only (synthetic fixtures, no real folds). **Crit 8/9 FAIL** — `scripts/06_build_splits.py` does not exist (OBS-032), no real `bags.parquet`/CDSE-SNAP feature store, no per-regime leakage-audit report, per-fold recompute never demonstrated end-to-end. Operator pre-check: OBS-032 wiring cannot be confirmed (absent, not partial); OBS-033 reclassified as deferred-past-G4 (modelling-capacity, not leakage — resolve before P5/P6 real-sequence training). Fallback = "do not proceed, fix the leak" → **P5 not entered**. Operator (2026-09-07) confirmed the 3-step path + feature-source amendment (GEE pilot store, Ambala/Sirsa scope; CDSE/SNAP → new G5 criterion). **Rerun then BLOCKED**: real bag population in the Ambala/Sirsa footprint is **1** — `make_splits` can't generate any regime; same label starvation as G1 FAIL. 3 options in `## Blocked`. **Operator chose option 2 (2026-09-07):** G4 = code-complete / blocked on the G1 fallback, no PASS, no synthetic workaround. **T-106 addendum DONE (2026-09-07):** fallback B (label efficiency) is un-constructible on this corpus (R4 × 5-fold × 5-fraction cannot be populated from ≤40 geolocated positives; ≤116 moderate+ nationwide before parcel intersection; 0 strict negatives). **Escalated to fallback C — ablation-primary — ADR-0031**; `06-EXPERIMENT-PROTOCOL.md` §1/§2/§12 + appendix, `00-PROJECT-BRIEF.md` §2/§3/§9 rewritten. Primary result is now the lever ablations (A1–A11 / H2–H9) + additive sequence + decimation + shortcut audit on R2/R3; H1 (label efficiency) + H10 (head-to-head) demoted to exploratory. Concrete data target recorded: five districts carrying the positives (Ambala/Sirsa/Dharwad/Bagalkot/Gadag), all labelled seasons, ~15–40 positive bags + 1–2× relaxed negatives, R2/R3 not R4/R5. Docs-only, no code touched. Revertible to B before `benchmark-locked`. Commit tagged `phase-4-gate`. See `## Task log` → "T-106 addendum". Prior: **T-060 DONE (2026-09-07)** — ragged-bag collation (M11), **last P4 task**. `src/pact/datasets/collate.py`: `BagBatch` (C-10 dataclass) + `collate_bags(samples)` — stacks `list[BagSample]` into dense `[B, I, T, d]` tensors + `token_mask [B,I,T]` + `instance_mask [B,I]`; **padding is zero and every padded slot is masked False**; empty-batch / empty-bag raise `PactError`; `d` inferred from the first instance; `meta` dropped (not in C-10). 8 tests — DoD `test_masked_reductions_equal_unpadded` (masked mean over T == real `TokenSequence` mean; masked mean over I == mean over real instances; a naive padded mean asserted ≠ masked). **717 pass** (+8); ruff/format/mypy/import-rules clean; falsifiability shown (mask ignoring `n` → 2 DoD tests fail). **→ P4 code complete. Next: Gate G4 (CRITICAL — leakage audit).** Remaining G4 items are data-run, not code: OBS-032 (`06_build_splits.py` wiring + a real `leakage_audit` report per regime) needs a real `bags.parquet` + feature store → P4 real-data rerun. Prior: **T-059 DONE (2026-09-07)** — augmentation (M11). `src/pact/datasets/augment.py`: `speckle_perturb(sar, looks, rng)` (multiplicative L-look gamma speckle, additive in dB), `radiometric_jitter(x, sigma_db, rng)` (Gaussian dB noise), `temporal_subsample(seq, keep_frac, rng)` (drops tokens only — no interpolation; ≥1 kept; per-modality τ order preserved), `tau_jitter(seq, sigma_gdd, rng)` (**one shared** GDD offset for the whole sequence — sowing-date error is global, keeps τ monotonic), `modality_dropout(seq, p, rng)` (drop whole modalities w.p. `p`, never empty), `augment_sequence(seq, split, cfg, rng)` — the split-gated orchestrator (no-op for `split != "train"` / `enabled: false` — the DoD test). dB primitives are pure + unwired (need raw γ⁰; T-084's training loop applies them pre-`tokenize_parcel` with its per-epoch RNG). `configs/config.yaml` new `datasets.augment` block; `02-MODULES.md` M11 amended. 20 tests — seed-reproducibility on all 6, speckle `Var[g]≈1/looks` within 10%, no-op falsifiability (neuter the split gate → fails). **709 pass** (+20); ruff/format/mypy/import-rules clean. **Next: T-060 (Collation, M11 — `collate_bags` for ragged bags; DoD: masked reductions == unmasked on unpadded input) → then Gate G4 (CRITICAL).** Prior: **T-058 DONE (2026-09-07)** — bag dataset (M11, ADR-0009). `src/pact/datasets/bagset.py`: `BagSample` (instances `list[TokenSequence]` + severity `label` + `bag_id` + post-cap `parcel_ids` + `meta` strata dict for T-094), `BagDataset(bags, obs, fold, split, normalizer, cfg)` — `split` selects `fold.{train,val,test}_bag_ids`; per bag, instance = each parcel's obs window-filtered to `[tau_start, tau_end]` then `tokenize_parcel`'d; **raises** (never silently drops) on unanchored `tau_gdd` / no obs / no in-window obs. Instance cap (Q11: 64, `cfg.datasets.max_instances_per_bag`) subsamples via `np.random.default_rng(sha256(bag_id:seed))` — keyed on `(bag_id, cfg.seed)` only, **never the split**, so train and eval keep the identical parcels (DoD test asserts same ids + same order across `split="train"`/`"test"`; falsifiability: keying on split makes it fail). `fold`+`normalizer` injected (no `06_build_splits.py` disk path — OBS-032). Doc amendment: `02-MODULES.md` M11 (`BagDataset` sig → `fold`/`normalizer` objects, `BagSample` added, required-test line), `04-TASKS.md` T-058 DoD, `configs/config.yaml` new `datasets.max_instances_per_bag: 64`. 13 tests. **689 pass** (+13); ruff/format/mypy/import-rules clean. **Next: T-059 (Augmentation, M11) — deps T-058 ✓** (or T-060 Collation, also unblocked; both feed Gate G4). Prior: **T-057 DONE (2026-09-07)** — tokenization, lever L1 (M11). `src/pact/datasets/tokenize.py`: `TokenSequence` (C-09), `tokenize_parcel(obs, cfg, normalizer)` (one token per real (modality, acquisition) — no gap-fill/compositing per ADR-0008; `apply_normalizer` scales the 42 magnitude cols, τ stays raw GDD for the positional encoding; per-modality feature sub-vector zero-padded to `d_max=28`; raises on null `tau_gdd` / multi-parcel / unknown modality), `pad_and_mask(seqs, max_len=128)` → `[L,128,28]` features + `[L,128]` bool token-mask, raises `sequence_exceeds_max_len` (truncation is T-058/T-059's call — **OBS-033**). 17 tests; DoD (token-count == acquisition-count, ragged padding mask, features normalized & τ not) covered; falsifiability shown by neutering `apply_normalizer`. **676 pass** (+17); ruff/mypy/import-rules clean. `import torch` at module top — CI already installs `--extra ml` (`core.seeds` precedent). **Next: T-058 (Bag dataset, M11) — deps T-057 ✓, T-053 ✓.** Prior: **T-115 DONE (2026-09-07)** — per-fold feature normalization (M12), closes G4-criterion-8. `src/pact/splits/normalize.py`: `NORMALIZED_FEATURES`/`NORMALIZE_EXCLUDED` (import-asserted partition of the C-05 feature columns — 42 in, τ/nominal codes/[0,1]-bounded/ADR-0013 residuals out), `Normalizer` (C-16) + `write_normalizer`/`load_normalizer`, `fit_normalizer(obs, fold, cfg)` (restricts to `fold.train_parcel_ids` **before** any statistic; robust median/IQR default, `zscore` selectable; raises `zero_variance_column` / `no_train_data_for_column` / `empty_train_obs` / `unknown_normalize_method`), `apply_normalizer` (`(x−center)/scale` on covered columns, everything else byte-identical, NaN→NaN). `configs/config.yaml` `splits.normalize.method: robust`. 11 tests — leakage test (stats move iff a *train* parcel changes) + zero-variance fixture; falsifiability shown by neutering the train filter (2 fail). **659 pass** (+11); ruff/mypy/import-rules clean. **OBS-032:** `scripts/06_build_splits.py` still absent — no real `make_splits → write_folds → fit_normalizer → write_normalizer` wiring; deferred to the P4 real-data rerun. Docs amendment (`02-MODULES.md` M12+M11, `04-TASKS.md`, `05-DATA-CONTRACTS.md` C-16, `01-ARCHITECTURE.md`, `adr/03-model.md`) landed earlier in `ec3f669`/`ecedae2`. **Next: T-057 (Tokenization L1, M11) — now unblocked.** Then T-058 → {T-059, T-060} → Gate G4. Prior: **T-056 DONE (2026-09-07)** — cross-cutting leakage suite (M12), `tests/test_leakage.py`, one violating-fixture test per documented leak + a "guard that never fails" tripwire; 648 pass. Prior: **T-055 DONE (2026-09-07)** — leakage guards (M12). `src/pact/splits/leakage.py`: `AuditReport` + `assert_no_parcel_overlap` / `assert_no_group_split` / `assert_neighbourhoods_within_fold` / `assert_pseudolabels_in_domain` (all raise `LeakageError`) + `leakage_audit(fold, artifacts) -> AuditReport`. Every guard has its own violating fixture in `tests/unit/splits/test_leakage.py`; falsifiability shown by neutering a guard. 642 pass; ruff/mypy/import-rules clean. **Next: T-056 (cross-cutting `tests/test_leakage.py` over real M07/M10 artifacts — deps T-055 ✓, T-050 ✓, T-039 ✓).** G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-054 DONE (2026-09-06)** — blocking & grouping (M12). `src/pact/splits/blocks.py`: `spatial_blocks` (C-12 `block_id`, district/state levels), `group_overlapping_windows` (scipy `DisjointSet`, `group_id` partition + parcel-season/overlapping-window unions, stable labels). `make_splits` consolidates `group_id` via it before partitioning → cross-record overlapping windows never split across a fold. 627 pass; ruff/mypy/import-rules clean. **Next: T-055 (leakage guards — every `assert_*` must fail on its own violating fixture).** The G4-crit-8 fold-normalization gap still needs the operator decision before T-057. Prior: **T-053 DONE (2026-09-06)** — split regimes (M12). `src/pact/splits/regimes.py`: `Fold` (C-07), `make_splits(bags, regime, cfg)`, R1–R5 builders, `write_folds`/`load_folds`. `configs/config.yaml` `splits:` block with the Ambala/2024 structural exclusion baked in. Code + synthetic-fixture tested (no real `bags.parquet` exists — OBS-004); 616 pass, ruff/mypy/import-rules clean. **G4 criterion 8 (fold-restricted normalization stats) confirmed a real gap** — no module/task builds it; amendment proposed (M11 `datasets` vs new M12 fn), operator decision needed **before T-057**. **Next: T-054 (blocking & grouping).** Full detail: "T-053" entry + "P4 entry — carried-forward constraints".
 
 <details><summary>Prior current-task note (T-114 / Gate G3 close-out)</summary>
 
@@ -278,7 +294,7 @@
 | **G1 — Label budget** | P1 | **CRITICAL** | **FAIL (matched-negative criterion) → fallback B (label efficiency, lighter) in force 2026-09-07 (ADR-0032)** | 2026-08-18 / 2026-09-07 | Path: fallback A exhausted → B enacted (ADR-0029) → briefly escalated to C (ADR-0031) → **T-116 recovered the corpus (37→150 district-precision positives, 109 moderate+, 80 districts) → B re-instated lighter (ADR-0032): headline R2/R3, fractions {100,50,25}%, relaxed negatives + balance report.** See "Corpus review" + `## Task log` → "Fallback B re-instated". |
 | G2 — Analysis-ready data | P2 | Normal | **PASS WITH CAVEAT RESOLVED** (provisional subset, 2026-09-05) — was FAIL 2026-09-03, PASS WITH CAVEAT 2026-09-03, caveat carried through T-108/T-109 | 2026-09-05 | First eval FAIL (no data products). Fallback (b) executed: real pipeline run on Ambala+Sirsa × {2023-24,2024-25} (T-107). Criteria 1,2,3,5,6,8,10 + T-020 re-run satisfied for the subset; 4 is N/A-for-subset; 9's reason codes all understood. **Criterion 7 (wheat-mask paper metric) was the sole P3 blocker** — T-107's median composite scored ~0.5 (chance); T-108 (phenophase composite) lifted it to ~0.60; T-109 (3-tier label re-review + phenology-shape features) confirmed a ~0.61 label ceiling in `claude_visual_review` itself (circular relabelling attempts scored 0.96 CV — a red flag, not a result). **T-110 broke the ceiling**: real WorldCereal 2021 AEZ-raster crop-type labels (not self-referential), confidence≥90 filter applied as a uniform policy to every district-season. 5-fold CV: Ambala/2023 0.820, Ambala/2024 0.852, Sirsa/2024 0.841 (unfiltered, already clear), Sirsa/2023 0.888 (excluded — coverage, not labels). Wired into production (`assemble_worldcereal_raster_labels`, merged into the real label store); the actual pipeline's LODO/within-district numbers corroborate it (within-district 0.799/0.938/0.863/0.959; LODO 0.754/0.981/0.712/0.929 — 3 of 4 LODO cells and all 4 within-district cells clear ~0.75). **All 3 non-excluded, evidence-supported district-seasons now clear the ~0.75 bar under 2 independent eval designs.** See "G2 re-evaluation" below + T-108/T-109/T-110 task logs. **P3 entry is still the operator's explicit call** — this row records that the caveat's evidentiary gap is closed, not that P3 has been entered. |
 | G3 — Anchoring validated | P3 | Normal | **PASS WITH CAVEAT** (provisional pilot, 2026-09-06) — was FAIL 2026-09-05 (no anchoring pass run) | 2026-09-06 | First eval FAIL (no data products). T-113 built the provisional pilot feature store (Ambala/Sirsa × 2023-24/2024-25, 3000-parcel sample, GEE S1/S2). **651,370 C-05 rows, all 4 partitions VALID.** 7/9 criteria PASS (col counts; C-05 validation; thermal-time 100% populated + monotonic; quality-flag dist 29/49/22; peer-neighbourhood leakage; healthy-quantile vs median; absolutes+residuals populated). Fallback rate per district-season: Sirsa/2023 0.7%, Sirsa/2024 3.0%, Ambala/2023 34.2%, **Ambala/2024 51.9% → excluded** per `03-PHASES.md`. Sowing dates 93% in the plausible IGP Rabi window. **FAIL on the ≥80%-non-fallback bar (75% pilot-wide)** — diagnosed to ~25% non-wheat parcels in the T-107 set, not the anchoring method (Sirsa clears 97-99%); the P4 fold-refit mask removes it. 4 real M09/M08 bugs fixed (day-of-year Rabi wrap, min_r2 calibration, validate γ⁰-spread glob, min-obs guard). Provisional — superseded by the CDSE/SNAP + P4-fold rerun. **Do not enter P4** without operator confirmation. See "G3 re-evaluation" below. |
-| **G4 — Leakage audit** | P4 | **CRITICAL** | **PASS WITH CAVEAT** (real slice-1 folds, 2026-09-11) — was CODE-COMPLETE/BLOCKED 2026-09-07, FAIL 2026-09-07 | 2026-09-11 | `06_build_splits.py` run end-to-end on the real fallback-B slice-1 store (T-119): **16 real folds — R1×5, R2×3, R3×6, R4×2, R5×0 — all 16 leakage-audit PASS** (`parcel_overlap`/`group_split`/`neighbourhoods_within_fold`). Determinism verified. R4 folds: district∩ and season∩ both ∅. R2 fold 0 (test Dharwad): 0/6373 neighbour parcels outside the train set. 741 tests pass. One real bug found + fixed: `group_overlapping_windows` τ-window gate let same-cell district-level bags split across folds. **Criterion 8 is a SPLIT verdict:** normalizer + peer references were re-run **per real P4 fold** (demonstrated); the **wheat-mask refit and district-modal-sowing fallback were NOT** — `06` carries a single `04`/`05` value into all 16 folds. **Caveats (none a leak the audit sees):** GEE store not CDSE/SNAP (G5); R5 un-formable; **per-fold mask + modal-sowing recompute still owed — a separate P5 prerequisite, not covered by the CDSE/SNAP substitution**; 11 normalizer passthrough cols. See "G4 re-evaluation" below. |
+| **G4 — Leakage audit** | P4 | **CRITICAL** | **PASS WITH CAVEAT** (real slice-1 folds, 2026-09-11 — T-119 build + T-120 crit-8 re-close, same day) — was CODE-COMPLETE/BLOCKED 2026-09-07, FAIL 2026-09-07 | 2026-09-11 | `06_build_splits.py` run end-to-end on the real fallback-B slice-1 store (T-119): **16 real folds — R1×5, R2×3, R3×6, R4×2, R5×0 — all 16 leakage-audit PASS** (`parcel_overlap`/`group_split`/`neighbourhoods_within_fold`), re-verified after T-120. Determinism verified (2 independent runs). R4 folds: district∩ and season∩ both ∅. R2 fold 0 (test Dharwad): 0/6373 neighbour parcels outside the train set. 745 tests pass. Two real bugs found + fixed: `group_overlapping_windows` τ-window gate (T-119); mask/modal-sowing single-value-across-folds (T-120). **Criterion 8: normalizer + peer references + district-modal sowing (T-120: `train_parcel_ids` + region-bounded fallback in `district_modal_sowing`, per-fold recompute in `splits/build.py`, 37 fold-varying unanchored events as live proof) all demonstrated per real P4 fold. Wheat mask remains PARTIAL** — T-120's leave-one-district-out mask is per-fold-exact for R2's held-out district + R4 only; the general per-`(regime,fold)` refit needs a 16× GEE re-fetch, **OBS-034**, deferred to the CDSE/SNAP build. **Caveats (none a leak the audit sees):** GEE store not CDSE/SNAP (G5); R5 un-formable; OBS-034 (mask); 11 normalizer passthrough cols. See "G4 re-evaluation" below. |
 | **G5 — Benchmark locked** | P5 | **CRITICAL** | PENDING | | Tag `benchmark-locked` |
 | G6 — Transfer confirmed | P6 | Normal | PENDING | | Linear probe > from-scratch |
 | G7 — PACT beats B6 (val) | P7 | Normal | PENDING | | Validation folds only |
@@ -345,78 +361,85 @@ Feature store = 1,679,436 C-05 rows, 11 partitions, all VALID.
 7. **Augmentation is a verified no-op at eval time** — **PASS (code).** `test_augment.py` passes;
    `augment_sequence` split-gated, returns the input unchanged for `split != "train"` / `enabled: false`.
 8. **Fold-aware recomputation demonstrated end-to-end: mask, phenology, references, normalization** —
-   **SPLIT VERDICT. 2 of 4 controls demonstrated per real P4 fold; 2 were NOT.**
+   **PASS WITH CAVEAT (re-closed 2026-09-11, T-120). 3 of 4 controls now demonstrated per real P4
+   fold; 1 (mask) remains partial, tracked as OBS-034.**
 
-   Demonstrated per fold in this run (each uses that fold's own `train_parcel_ids`):
-   * **Normalization — PASS, per-fold.** `06`/`build.py` calls `fit_normalizer(obs, fold, cfg)` for
-     every one of the 16 folds; `fit_normalizer` restricts to `fold.train_parcel_ids` before any
-     statistic (T-115, leakage-tested). Per-fold `normalizer.json` written; R3 `b08` centre distinct
-     across all 6 folds (0.2212–0.2275) — the statistic genuinely moves with the train set.
-   * **Peer references / neighbourhoods — PASS, per-fold.** `build_neighbourhoods` is called per fold
-     with that fold's boolean `train_mask`; only `train_mask` parcels are eligible neighbours. Per-fold
-     `obs_overlay.parquet` (C-17) + `neighbourhoods.parquet` (C-08) for every fold. R2 fold 0 (test =
-     Dharwad, train = Bagalkot+Gadag): **0 of 6,373 distinct neighbour parcels lie outside the train
-     set**; every neighbour parcel sits in a train district. This is the ADR-0013 "most dangerous"
-     leak, directly falsified on a real spatial-block fold.
+   Demonstrated per fold (each uses that fold's own `train_parcel_ids` / `train_mask`):
+   * **Normalization — PASS, per-fold.** `fit_normalizer(obs, fold, cfg)` called for all 16 folds,
+     restricted to `fold.train_parcel_ids` before any statistic (T-115, leakage-tested). R3 `b08`
+     centre distinct across all 6 folds (0.2212–0.2275).
+   * **Peer references / neighbourhoods — PASS, per-fold.** `build_neighbourhoods` per fold with that
+     fold's boolean `train_mask`. R2 fold 0 (test = Dharwad): **0 of 6,373 distinct neighbour parcels
+     lie outside the train set** — the ADR-0013 "most dangerous" leak, directly falsified.
+   * **District-modal sowing fallback (ADR-0018 control 5 fallback rung, ADR-0025 2nd amendment) —
+     PASS, per-fold (T-120).** `splits/build._apply_fold_modal_sowing` now recomputes
+     `sowing_date_est` for every `district_modal`-anchored parcel from **that fold's own train
+     parcels only**, before `build_neighbourhoods` runs — `district_modal_sowing` gained
+     `train_parcel_ids` (T-115-style train restriction, same leakage-test shape) and a
+     `region_groups`-bounded same-season fallback for a held-out cell with no train modal of its own.
+     **Live evidence, not just code:** the 2026-09-11 real run logged 37 distinct
+     `"N parcel(s) in <district>/<season> left unanchored — no train modal"` events across the 16
+     folds, a *different* set of cells each time (e.g. fold r1/0 loses Dharwad/2023; fold r1/4 loses
+     Dharwad/2020) — proof the train pool, and therefore what gets a modal date at all, genuinely
+     changes per fold rather than being a single precomputed value. Where no train direct fit exists
+     anywhere in-region for that season, the parcel is correctly left `unanchored` (`NaT`) rather than
+     fabricated (R7) — matches the documented fallback exactly.
 
    Fold-independent by construction (correctly not a concern):
    * **Per-parcel phenology (double-logistic fit)** — within-parcel, uses only that parcel's own NDVI
-     trajectory. Fold-independent by construction (ADR-0018 control 5, first clause). Not re-run per
-     fold because it does not need to be.
+     trajectory (ADR-0018 control 5, first clause).
 
-   **NOT re-run per real P4 fold in this run — stated explicitly, not folded into a caveat:**
-   * **Wheat mask (`fit_wheat_classifier`, ADR-0018 control 4) — NOT per-fold.** `06`/`build.py`
-     **never calls `fit_wheat_classifier`.** The mask was fit once per `(district, season)` in
-     `04_build_parcels.stage_segment` on that cell's own C-15 label train-split (`_SENTINEL_FOLD` →
-     trains on every non-holdout C-15 label of that district-season), and the resulting single
-     segmented parcel set (`slice1_karnataka_parcels.parquet`) feeds **all 16 folds unchanged**. So in
-     R2 fold 0, Dharwad's test parcels were segmented by a classifier fit on Dharwad's own C-15 labels
-     — exactly the cross-region mask contamination control 4 exists to prevent. Not demonstrated here.
-     (`stage_mask` does compute a LODO *accuracy* number, but that classifier is not the one that
-     seeds the parcels.) Mask bal-acc is also weak (~chance to ~0.68, `claude_visual_review` ceiling)
-     — a separate quality issue.
-   * **District-modal sowing fallback (ADR-0018 control 5, fallback rung) — NOT per-fold.** `06` does
-     **not re-anchor.** `sowing_date_est` in `parcels_anchored.parquet` is a single global anchoring
-     from `05._anchor_stage`, where the per-`(district, season)` modal date is the mode over **every**
-     CLEAN/PARTIAL anchor in that cell — train, val and test parcels of every future fold pooled
-     (`05` has no fold concept). `build.py:202` reads those values as-is and passes them to
-     `build_neighbourhoods`, which applies the per-fold `train_mask` to eligibility but not to the
-     sowing values. So where a district spans train+test (R1, R3), a train parcel that was
-     district-modal-anchored got a sowing date influenced by test-parcel anchors, and that sowing
-     feeds the ±10-day neighbour-eligibility criterion. Second-order, but a real train-pool-restriction
-     gap. `splits/build.py` already flags this as deferred ("phenology-fallback-under-district-holdout
-     genuinely unsolved").
+   **Still NOT re-run per real P4 fold — stated explicitly, tracked as OBS-034, not smoothed in:**
+   * **Wheat mask (`fit_wheat_classifier`, ADR-0006 3rd amendment) — PARTIAL.** T-120 made the mask
+     that seeds parcels **leave-one-district-out** (`04_build_parcels.stage_segment`, trained on the
+     other 2 districts via `fit_wheat_classifier`'s new multi-composite `{(district,season): path}`
+     form; `mask_fold_id` recorded). This is **per-fold-exact for R2's held-out district and for R4**
+     — the district that forms the test set is segmented by a classifier that never saw its own C-15
+     labels (verified: `test_lodo_multi_composite_samples_each_label_from_its_own_cell` — garbage
+     dumped in the held-out district's labels doesn't move the fit). It is **not** exact for a
+     *train*-district composite (still sees the held-out district's labels) or for R1/R3, and it is
+     still one classifier per `(district, season)`, not one per `(regime, fold)` — the true general
+     rule (ADR-0006 3rd amendment) needs per-fold parcel *geometry*, which needs a 16× GEE re-fetch
+     per regime, infeasible on the current quota. **OBS-034**, deferred to the CDSE/SNAP production
+     build (G5).
 9. **Leakage audit report produced for one full fold of each regime** — **PASS.**
    `data/processed/splits/{r1_random,r2_spatial,r3_temporal,r4_spatiotemporal}/leakage_audit.json` —
-   16 fold reports, all `passed: true`. R5 has none (criterion 3).
+   16 fold reports, all `passed: true` (re-verified 2026-09-11 on the re-segmented store, and again on
+   an independent re-run — identical fold structure both times). R5 has none (criterion 3).
 
-**Tally: 6 PASS (1, 2, 4, 5, 6, 7), 1 SPLIT (8 — normalizer + references per-fold PASS; mask + modal-sowing NOT per-fold), 1 PASS (9), 1 N/A-structural (3).**
+**Tally (re-closed 2026-09-11, T-120): 7 PASS (1, 2, 4, 5, 6, 7, 9), 1 PASS-WITH-CAVEAT (8 —
+normalizer + references + modal-sowing per-fold PASS; mask still PARTIAL, OBS-034), 1 N/A-structural (3).**
 
 ### Outcome: **PASS WITH CAVEAT.**
 
-The core G4 question — *does the split/reference/normalization machinery leak?* — is answered **no** for
-the two controls it exercises. 16 real folds across four regimes pass the audit; determinism is verified
-on real folds; the peer-neighbourhood leak ADR-0013 calls the most dangerous is directly falsified
-(0/6,373 out-of-train neighbours under spatial blocking); the one real bug found (τ-window-gated
-grouping) is root-caused and fixed. Three perf bugs that made the run infeasible were also fixed
-(`build_neighbourhoods` O(n²) → KD-tree; `peer_reference` iterrows → vectorised; overlay compute
-narrowed to consumed parcels) — run time 10 h → 6 min.
+The core G4 question — *does the fold machinery leak?* — is answered **no** for every control this
+build pipeline exercises: normalization, peer references, **and (as of T-120, 2026-09-11) the
+district-modal sowing fallback**. 16 real folds across four regimes pass the audit, both before and
+after T-120's changes (re-verified end to end on the re-segmented store); determinism is verified on
+real folds; the peer-neighbourhood leak ADR-0013 calls the most dangerous is directly falsified
+(0/6,373 out-of-train neighbours under spatial blocking); two real bugs found across the two rounds
+(τ-window-gated grouping; the mask/modal-sowing single-value-across-all-folds gap this section
+re-closes) are both root-caused and fixed, not patched around. Perf bugs that made each round
+infeasible were fixed as found (`build_neighbourhoods` O(n²) → KD-tree; `peer_reference` iterrows →
+vectorised; overlay compute narrowed to consumed parcels) — combined run time would otherwise have
+been 10+ hours; the actual re-runs took minutes.
 
-**What criterion 8 does NOT establish (see the split verdict above):** the wheat-mask refit (control 4)
-and the district-modal sowing fallback (control 5, fallback rung) were **not** re-run per real P4 fold
-in this run — they carry a single value from `04` / `05` into all 16 folds. Not a leak the audit can
-see, and second-order for the folds that formed, but the demonstration that those two controls hold
-per fold is still owed and does **not** come free with the CDSE/SNAP substitution.
+**What criterion 8 still does NOT establish:** the wheat-mask refit (ADR-0006 control 4) is not a true
+per-`(regime, fold)` refit — slice-1's leave-one-district-out mask is per-fold-exact only for R2's
+held-out district and R4 (see the split verdict above; tracked as **OBS-034**). This is a separate,
+still-open requirement, not satisfied by the CDSE/SNAP substitution alone — it needs per-fold parcel
+*geometry*, which needs a 16× GEE re-fetch, deferred to that production build.
 
 **Caveats (provisional-slice properties, none a leak the audit detects):**
 1. Built on the **GEE feature store** (fallback-B slice 1, ADR-0003 2nd amendment), not CDSE/SNAP. The
    standing G5 criterion already requires the production store before any baseline is locked — no P5
    number may rest on this.
 2. **R5 un-formable** — no hard-transfer region set. Structural; resolve at the production build.
-3. **Wheat mask + district-modal sowing not per-P4-fold** — see the criterion-8 split verdict. A
-   genuine per-fold `fit_wheat_classifier` (each fold's train parcels) and a train-pool-restricted
-   modal-sowing recompute must be *demonstrated*, not assumed, before P5 — this is a separate
-   requirement from the CDSE/SNAP store, not satisfied by it.
+3. **Wheat mask not a true per-`(regime, fold)` refit** (OBS-034) — see the criterion-8 split verdict.
+   Slice-1's leave-one-district-out mask is per-fold-exact for R2's held-out district and R4 only.
+   A genuine per-fold `fit_wheat_classifier` needs per-fold parcel geometry (16× GEE re-fetch) —
+   deferred to the CDSE/SNAP build, not satisfied by it alone. (District-modal sowing is **resolved**
+   — T-120, per-fold as of 2026-09-11.)
 4. **11 normalizer passthrough columns** (`dpsvi` + 9 met + `cloud_proximity_px`) — provisional-store
    degenerate features. Met is keyed to a synthetic `{district}__district_met` parcel that sits outside
    every fold's train-parcel set, so met never gets a real per-fold fit; fix is per-parcel met
@@ -427,27 +450,29 @@ per fold is still owed and does **not** come free with the CDSE/SNAP substitutio
 
 ### Fold-forward
 
-G4's fallback is "none — fix the leak." No leak the audit can see was found; the two controls the
-build pipeline exercises (normalization, peer references) are demonstrated per real fold. P5 is
-**not** entered here — operator's call.
+G4's fallback is "none — fix the leak." No leak the audit can see was found; every control the build
+pipeline exercises — normalization, peer references, and (as of T-120) district-modal sowing — is
+demonstrated per real fold. P5 is **not** entered here — operator's call.
 
-**Prerequisites before P5 (three, not one):**
+**Prerequisites before P5 (three; one resolved by T-120):**
 1. **CDSE/SNAP production feature store** (standing G5 criterion) — replaces the GEE pilot; also
    fixes the `dpsvi` / `cloud_proximity_px` / met passthrough columns.
 2. **A real R5 hard-transfer region set** — so all five regimes actually form and audit.
-3. **A per-fold wheat-mask refit AND train-pool-restricted district-modal sowing — demonstrated.**
-   - **Modal sowing: DONE (T-120, 2026-09-11).** `district_modal_sowing` gained `train_parcel_ids` +
-     a region-bounded fallback; `splits/build.py` recomputes it per fold before `build_neighbourhoods`.
-     Rule in **ADR-0025 2nd amendment**. Re-closed as part of the T-120 G4 re-eval below.
-   - **Wheat mask: PARTIAL (T-120).** Slice-1 does leave-one-district-out masking — per-fold-exact for
-     R2's held-out district (the test set) and R4. The true general rule (one classifier per fold on
-     the whole train side → per-fold parcel geometry) needs a 16× GEE re-fetch, deferred to (1).
+3. **A genuine per-`(regime, fold)` wheat-mask refit — still open (OBS-034).** Slice-1's
+   leave-one-district-out mask (T-120) is per-fold-exact for R2's held-out district (the test set)
+   and R4 only. The general rule (ADR-0006 3rd amendment: one classifier per fold on the whole train
+   side → per-fold parcel geometry) needs a 16× GEE re-fetch per regime, deferred to (1).
+   - ~~District-modal sowing~~ — **DONE (T-120, 2026-09-11).** `district_modal_sowing` gained
+     `train_parcel_ids` + a region-bounded fallback; `splits/build.py` recomputes it per fold before
+     `build_neighbourhoods`. Rule in **ADR-0025 2nd amendment**; live evidence (37 fold-varying
+     unanchored events across the 16-fold re-run) in the criterion-8 split verdict above.
      **Tracked as OBS-034**, same forward-visibility as the Ambala/2024 exclusion / Ambala/2023 39.6%
      rule. Rule in **ADR-0006 3rd amendment**.
 
 Immediate smaller follow-ups: per-parcel met replication in `05._write_stage`.
 
-Commit tagged `phase-4-gate-reeval` (T-119); T-120 re-close tagged separately.
+Commit tagged `phase-4-gate-reeval` (T-119, 2026-09-11 morning); re-tagged `phase-4-gate-reeval`
+(moved) after T-120's criterion-8 re-close (2026-09-11, same day).
 
 ---
 
@@ -1432,6 +1457,87 @@ production feature store at G5. Slice-1 wheat-mask accuracy for 2023/24 ran ~cha
   production store (G5 criterion); (2) a real R5 transfer-region set; (3) a *demonstrated* per-fold
   wheat-mask refit + train-pool-restricted district-modal-sowing recompute — separate from (1), not
   delivered by it.
+
+---
+
+### T-120 — Per-fold wheat mask + train-pool-restricted modal sowing (G4 crit-8 close) · M07/M09/M12
+**Status:** DONE · filed + completed 2026-09-11 (operator-directed: write the rule first, then implement)
+
+**Why.** T-119's G4 re-evaluation found criterion 8 was a SPLIT verdict: `06`/`build.py` re-ran
+`fit_normalizer` and `build_neighbourhoods`/`peer_reference` per real P4 fold, but never called
+`fit_wheat_classifier` or re-anchored — the wheat mask (one per `(district, season)`, fit on that
+cell's own C-15 train-split) and the district-modal sowing fallback (one global mode per cell, pooled
+over train+val+test) both carried a single `04`/`05` value into all 16 folds. Operator required the
+design question — what a held-out R2/R4 district's mask and modal sowing are computed from when it has
+zero same-district train parcels — resolved **in writing, before code**, scoped to *provably
+train-only, not circular* (a leakage-control fix, not a generalization-accuracy project); plus two
+review additions: bound the modal-sowing cross-district fallback to the held-out district's
+agroecological region (not "any train district" — a no-op at 2-district slice-1 scale, load-bearing
+once R5/a wider footprint exists); and give the slice-1 mask residual the same forward-traveling
+visibility as the Ambala/2024 exclusion / Ambala/2023 39.6% rule.
+
+**Rules written first** (both landed before any code, commit `5797d23`):
+- **ADR-0006 3rd amendment** (`docs/adr/02-data.md`) — one classifier per fold on the whole train side,
+  applied to every composite including held-out; a held-out district's composite is segmented by the
+  pooled train-district classifier (a spatial prior, not circular); a fold with no fully-train cell is
+  not built. Slice-1 stand-in: leave-one-district-out (per-fold-exact for R2's held-out district + R4;
+  R2-train/R1/R3 residual recorded as OBS-034, deferred to the CDSE/SNAP per-fold re-segmentation).
+- **ADR-0025 2nd amendment** — the district-modal rung's modal pool is restricted to the fold's train
+  parcels in that cell; a held-out cell with no eligible train parcel falls back to the same-season
+  mode among train parcels **sharing the held-out district's agroecological region** (not any district);
+  a fully-empty fallback leaves the parcel `unanchored` (`NaT`, R7) rather than fabricating a default.
+
+**Implementation:**
+- `configs/region/{slice1_karnataka,primary}.yaml` — `region_group` (single-region slice) /
+  `district_region_groups` (19-district map: `brown_rust_belt` peninsular, `nw_plains` NW plains,
+  `hills` HP/Uttarakhand foothills — mirrors the R5 plains-vs-hills split axis).
+- `src/pact/phenology/fallback.py` — `district_modal_sowing` gains `parcels` (in-memory frame, else
+  reads `parcels.parquet`), `train_parcel_ids` (restricts the modal pool), `region_groups` (bounds the
+  empty-cell fallback). 3 new tests: train-restricted (a train parcel's fit moves the mode, a
+  test/val parcel's doesn't), region-bounded fallback, empty fallback → `MissingDataError`.
+- `src/pact/splits/build.py` — `_region_groups(cfg)` resolves the district→group map from config;
+  `_apply_fold_modal_sowing(parcels, fold, cfg)` recomputes `sowing_date_est` for every
+  `anchor_method == "district_modal"` parcel from the fold's `train_parcel_ids`, called inside
+  `_fold_overlay` before `build_neighbourhoods` (so the per-fold sowing feeds the ±10-day
+  neighbour-eligibility check, not the stale global one).
+- `src/pact/parcels/cropmask.py` — `fit_wheat_classifier` accepts `composite: Path | dict[(district,
+  season), Path]`; a dict trains on several districts' labels, each sampled from its own cell's
+  composite (`_sample_by_cell`, band-consistency checked). 1 new test: multi-composite LODO where
+  garbage dumped in the held-out district's labels provably never moves the fit.
+- `scripts/04_build_parcels.py` — `stage_segment`'s parcel-seeding classifier and `stage_mask`'s LODO
+  accuracy classifier both switch to the multi-composite leave-one-district-out form; `mask_fold_id`
+  (the excluded district's index) recorded on every segmented parcel.
+- `PROGRESS.md` — **OBS-034** filed (mask residual), cross-referenced from the P5-prerequisites list,
+  the G4 re-evaluation criterion-8 section, and `docs/03-PHASES.md`'s P5 entry — same
+  forward-visibility class as the Ambala/2024 exclusion and the Ambala/2023 39.6% rule, per the
+  operator's explicit requirement.
+
+**Re-run (a mask change renumbers every `parcel_id` — raster scan order — so this forces a full GEE
+re-fetch; `configs/region/slice1_karnataka.yaml` `parcel_sample_n` cut 3000 → 800 first to bound it):**
+- `04` (mask/segment/bags): **736,667 parcels** (21 district-seasons, Bagalkot 2022-24 now included
+  from T-119), **16 bags** — identical count and district/season distribution to the pre-T-120 build,
+  confirming the LODO mask change didn't silently drop or duplicate a record.
+- `05` (feature store): **454,256 C-05 rows**, all 11 partitions VALID. ~70 min wall (vs the ~7 h a
+  3000-parcel-per-cell re-fetch would have cost) — optical+SAR fetch at 800 parcels/cell ran ~3 min/cell
+  instead of ~30-40 min/cell.
+- `06_build_splits.py`: **16 real folds again (R1×5, R2×3, R3×6, R4×2, R5×0), all 16 leakage-audit
+  PASS**, ~2.5 min. **Live per-fold-modal-sowing evidence:** the run logged 37 distinct "`N` parcel(s)
+  in `<district>/<season>` left unanchored — no train modal" events across the 16 folds, a different
+  set of cells each time (e.g. fold r1/0 loses Dharwad/2023, fold r1/4 loses Dharwad/2020) — the train
+  pool, and therefore what gets a modal date at all, genuinely differs per fold. Determinism re-checked
+  (independent re-run → identical fold structure and audit results).
+- Full suite: **745 pass**, ruff/format/mypy clean.
+
+**Verification.** `test_district_modal_sowing_train_restricted` / `..._region_bounded_fallback` /
+`..._empty_fallback_raises` (`tests/unit/phenology/test_fallback.py`);
+`test_lodo_multi_composite_samples_each_label_from_its_own_cell`
+(`tests/unit/parcels/test_cropmask.py`). `PROGRESS.md` "G4 re-evaluation" criterion 8 updated from
+SPLIT to PASS-with-caveat; Gate-status table row, `03-PHASES.md` P5 entry, and OBS-034 all
+cross-reference each other. Commit tagged `phase-4-gate-reeval` (moved to this commit).
+
+**Not done — explicitly deferred, not silently dropped:** the true per-`(regime, fold)` mask refit
+(per-fold parcel *geometry*, not just per-cell LODO) needs a 16× GEE re-fetch per regime, infeasible on
+the `wheatrust-508121` quota. OBS-034 tracks it against the CDSE/SNAP production build (G5).
 
 ---
 
@@ -2532,6 +2638,8 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-051 Peer reference / residuals | DONE | Lever L5 — `peer_reference`/`peer_residual`/`prevalence_stratum`, ADR-0013 — see Task log |
 | T-052 Self reference | DONE | `fit_early_trajectory`/`self_residual`, ADR-0013 — see Task log |
 | T-114 Agronomic sowing-window gate | DONE | Out-of-sequence M09 fix before T-053; closes an R7 gap (implausible sowing dates accepted as CLEAN). `sowing_date_plausible` gates both anchor rungs + filters the district-modal pool; ADR-0025 amended; 601 pass. Plan + Actual above the Task-status section. |
+| T-119 GEE composite export + slice-1 seasons | DONE | Out-of-sequence, fallback-B slice-1 build. ADR-0003 2nd amendment; 21 composites, 16 bags, 741 pass; **Gate G4 re-eval PASS WITH CAVEAT**, criterion 8 SPLIT. See "G4 re-evaluation" + Task log. |
+| T-120 Per-fold mask + modal sowing (G4 crit-8 close) | DONE | Out-of-sequence. ADR-0006 3rd amendment + ADR-0025 2nd amendment written before code; `district_modal_sowing` train-restricted + region-bounded fallback, per-fold in `splits/build.py`; LODO `fit_wheat_classifier`. 16/16 leakage-audit PASS re-verified, 745 pass. Mask stays PARTIAL — **OBS-034**. See Task log. |
 
 ### P4 — Datasets and splits
 

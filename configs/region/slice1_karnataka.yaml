@@ -52,5 +52,9 @@ sar_process_limit: 4
 
 # GEE reduceRegions inline-polygon cap (no GCS bucket on this project) —
 # sample this many parcels per district-season for the provisional store.
-parcel_sample_n: 3000
+# T-120: dropped 3000 -> 800. Any wheat-mask change renumbers every parcel_id
+# (raster scan order), so a per-fold LODO-mask re-segment forces a full GEE
+# obs re-fetch — 800 keeps every capped bag parcel (05._parcels force-includes
+# them) + a peer pool for build_neighbourhoods, at ~4x less GEE cost/quota.
+parcel_sample_n: 800
 parcel_sample_seed: 42
