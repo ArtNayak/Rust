@@ -161,8 +161,9 @@ entry alone:** (1) the CDSE/SNAP production feature store (the G5 amendment belo
 hard-transfer region set so all five regimes form; (3) a *demonstrated* per-`(regime, fold)` wheat-mask
 refit — district-modal sowing is **done** (T-120, ADR-0025 2nd amendment: `train_parcel_ids` +
 region-bounded fallback, live-verified on the real 16-fold run), but the mask is only per-fold-exact
-for R2/R4's held-out district on the slice (T-120's leave-one-district-out stand-in, **OBS-034**,
-deferred to (1)'s per-fold re-segmentation), not the general case. See `PROGRESS.md`
+for R2/R4's held-out district on the slice (T-120's leave-one-district-out stand-in) — **not** for
+R1/R3 folds or a train-district composite under R2/R4, which still see the held-out district's C-15
+labels (**OBS-034**, deferred to (1)'s per-fold re-segmentation). See `PROGRESS.md`
 "G4 re-evaluation" → "Fold-forward".
 
 **Work.** B1 NDVI threshold; B2 REDSI threshold; B3 XGBoost on temporal aggregates; B4 1D-CNN; B5 LSTM/GRU; **B6 RustMAE-class re-implementation** with fixed-grid resampling, calendar positional encoding, hard label broadcast, binary head, vanilla MAE, 3/7/14 calendar-day windows; the full metrics and statistics module; run every baseline across all five regimes × ≥5 seeds.
