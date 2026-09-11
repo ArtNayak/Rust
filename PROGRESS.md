@@ -3,7 +3,20 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-120 DONE (2026-09-11) — Gate G4 criterion 8 re-closed for real.** Wrote the design
+**Current task:** **T-061 DONE (2026-09-11) — Metrics (M15).** `evaluation/metrics.py`: `balanced_accuracy`
+(PRIMARY, ADR-0020), `macro_f1`, `mcc`, `pr_auc`/`roc_auc` (binarized at severity>=3 per C-12's
+`p_binary=p_ge_3` — `02-MODULES.md`'s `(...)` signature resolved against the one binary column the
+contract actually defines), `per_severity_recall` (NaN, not 0/1, on a class absent from `y`), `confusion`
+(fixed K×K shape regardless of which classes appear), `generalization_gap`, `METRIC_REGISTRY`/`get_metric`
+(raises `PactError(reason_code="unregistered_metric")`). All thin `sklearn.metrics` wrappers (already
+pinned) bar the two with no sklearn equivalent. 14 tests incl. DoD's fully-absent-class case for
+`balanced_accuracy`; falsifiability shown (temporarily neutering `get_metric`'s raise fails the raise-test,
+reverted). 759 pass; ruff/format/mypy clean. **P5 still not entered** (production CDSE/SNAP store, R5
+region set, general per-fold mask refit all outstanding — see P4→P5 entry above). **Operator instruction
+(2026-09-11): do T-062 (calibration) and T-063 (statistics) next — both are M15 infra with no fold/model/R5
+dependency — then stop and report. Do NOT start T-064 (seed aggregation, implies real per-seed results
+exist) or T-065+ (B1–B6 baseline training) until the 3 P5 prerequisites are explicitly cleared or the hold
+is revised.** Prior: **T-120 DONE (2026-09-11) — Gate G4 criterion 8 re-closed for real.** Wrote the design
 rule first (operator-directed): **ADR-0006 3rd amendment** (mask under a held-out R2/R4 district — one
 classifier per fold on the whole train side; slice-1 stand-in: leave-one-district-out) + **ADR-0025 2nd
 amendment** (district-modal sowing train-pool-restricted per fold, region-bounded fallback for an empty
@@ -2673,7 +2686,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 ### P5 — Baselines and benchmark
 | Task | Status | Notes |
 |---|---|---|
-| T-061 Metrics | TODO | |
+| T-061 Metrics | DONE | `evaluation/metrics.py`: `balanced_accuracy` (PRIMARY), `macro_f1`, `mcc`, `pr_auc`/`roc_auc` (binarized at severity>=3 per C-12 `p_binary`), `per_severity_recall` (NaN on absent class), `confusion` (fixed K×K shape), `generalization_gap`, `METRIC_REGISTRY`/`get_metric` (raises `PactError` on unregistered name). 14 tests, falsifiability-verified. 759 pass. **T-062/T-063 next; T-064+ held on P5 prereqs — operator instruction 2026-09-11.** Completed 2026-09-11 — see Task log. |
 | T-062 Calibration | TODO | |
 | T-063 Statistics | TODO | |
 | T-064 Seed aggregation | TODO | Raises below 5 seeds |
@@ -2739,6 +2752,32 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 
 > One entry per task, using the template in `docs/07-CONVENTIONS.md` §10.
 > Append; do not overwrite.
+
+### T-061 — Metrics (M15)
+**Status:** DONE
+**Started:** 2026-09-11   **Completed:** 2026-09-11
+
+**Plan**
+
+- **Files created:** `src/pact/evaluation/metrics.py` (M15's declared home per `01-ARCHITECTURE.md`/`02-MODULES.md`); `tests/unit/evaluation/test_metrics.py`.
+- **Files modified:** none (`evaluation/__init__.py` stays empty — matches `statistics.py`'s own precedent, no re-export layer exists yet).
+- **Public API added:** `balanced_accuracy(y, yhat) -> float`, `macro_f1(y, yhat) -> float`, `mcc(y, yhat) -> float`, `per_severity_recall(y, yhat, K=5) -> dict[int, float]`, `confusion(y, yhat, K) -> np.ndarray`, `generalization_gap(r1, r4) -> float`, `pr_auc(y, p_binary) -> float`, `roc_auc(y, p_binary) -> float`, `get_metric(name) -> Callable`, `METRIC_REGISTRY: dict[str, Callable]` — signatures per `02-MODULES.md` M15.
+- **Contracts touched:** none written; reads conform to C-12 shape (`y`/`yhat` are the 0–4 severity ints, `p_binary` is C-12's `p_ge_3` column) — no contract test needed since nothing is persisted.
+- **Design decision (recorded, not an open question):** `02-MODULES.md` leaves `pr_auc`/`roc_auc` args as `(...)`. C-12 defines exactly one binary score column (`p_binary = p_ge_3`) and no other — so these two operate on `(y, p_binary)`, thresholding `y` at severity ≥3 internally to get the binary ground truth, per ADR-0020's binary-comparability note. Anchored in the existing contract, not a fresh guess.
+- **Reuse:** `sklearn.metrics` (already a pinned dependency — `balanced_accuracy_score`, `f1_score`, `matthews_corrcoef`, `confusion_matrix`, `average_precision_score`, `roc_auc_score`) rather than hand-rolling any of these. `PactError(reason_code="unregistered_metric")` (existing `core/exceptions.py`) for `get_metric` on an unknown name.
+- **Tests to add:** hand-computed small cases for each metric (DoD); `balanced_accuracy` on a fixture where one class (e.g. severity 4) never appears in `y` — asserts no crash and a sane value (DoD's "fully-absent class"); `confusion` shape is always `(K,K)` even when a class is absent from both `y` and `yhat`; `get_metric("nonsense")` raises `PactError`; every `METRIC_REGISTRY` entry is callable and constructs.
+- **Risks / what could break:** none downstream yet — T-062/T-063 are the only current consumers and haven't been written. `pr_auc`/`roc_auc`'s binarization-at-3 choice is a judgement call inside an unspecified signature, flagged above rather than buried in code.
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md` (not an open question there).
+- **Scope note:** T-062 (calibration) and T-063 (statistics) remain separate, later tasks — not started as part of this plan. Per operator instruction (2026-09-11), T-064 and all of T-065 onward (B1–B6 baseline training) are explicitly held pending the three P5 prerequisites recorded in `03-PHASES.md`'s P5 entry (production CDSE/SNAP store, real R5 region set, general per-fold wheat-mask refit) — not touched by this or the next two tasks.
+
+**Actual**
+- What was built: `src/pact/evaluation/metrics.py` — `balanced_accuracy`, `macro_f1`, `mcc`, `pr_auc`, `roc_auc`, `per_severity_recall`, `confusion`, `generalization_gap`, `METRIC_REGISTRY`, `get_metric` (raises `PactError(reason_code="unregistered_metric")` on an unknown name). All eight thin wrappers over `sklearn.metrics` (already pinned) except `per_severity_recall`/`generalization_gap`, which have no sklearn equivalent. 14 tests in `tests/unit/evaluation/test_metrics.py`: hand-computed cases for every metric, the DoD's fully-absent-class case for `balanced_accuracy`, a fixed-shape `confusion` check when a class is absent from both `y`/`yhat`, and the registry raise.
+- Deviations from plan: none.
+- Decisions taken: `pr_auc`/`roc_auc` binarize at severity >= 3 using C-12's `p_binary = p_ge_3` column, per the plan's recorded rationale. `per_severity_recall` returns `float("nan")` (not 0/1) for a class with zero support in `y` — an explicit "undefined, not measured" signal rather than a value that could be misread as a real score.
+- Defaults assumed: none.
+- New ADRs proposed: none.
+- Follow-ups filed: none.
+- Verification: full checklist run — 759/759 tests pass (745 prior + 14 new); falsifiability shown by temporarily neutering `get_metric`'s raise (`test_get_metric_raises_on_unregistered_name` failed, confirming the test isn't vacuous), then reverted; `ruff check`/`ruff format --check`/`mypy` clean on both new files; no file outside the declared M15 structure; no new magic numbers (severity K/threshold values are the domain constants already fixed by ADR-0011/C-12, not invented here); no unseeded randomness (none of these functions are stochastic).
 
 ### T-002 — Environment and tooling
 **Status:** IN_PROGRESS
