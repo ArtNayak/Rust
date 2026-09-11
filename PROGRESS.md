@@ -3,7 +3,13 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-061 DONE (2026-09-11) — Metrics (M15).** `evaluation/metrics.py`: `balanced_accuracy`
+**Current task:** **T-062 DONE (2026-09-11) — Calibration (M15).** `evaluation/calibration.py`:
+`reliability_curve`/`expected_calibration_error` (count-weighted, empty bins omitted not NaN-filled)/
+`threshold_sweep` (full curve). 7 tests; falsifiability run **caught a real gap** (all fixtures had equal
+bin counts, so a de-weighted ECE still passed) — fixed with an unequal-count test before reverting. 766
+pass; ruff/format/mypy clean. **P5 still not entered** (same 3 prerequisites outstanding).
+**Next: T-063 (statistics) per operator instruction, then stop and report — T-064+ stays held.**
+Prior: **T-061 DONE (2026-09-11) — Metrics (M15).** `evaluation/metrics.py`: `balanced_accuracy`
 (PRIMARY, ADR-0020), `macro_f1`, `mcc`, `pr_auc`/`roc_auc` (binarized at severity>=3 per C-12's
 `p_binary=p_ge_3` — `02-MODULES.md`'s `(...)` signature resolved against the one binary column the
 contract actually defines), `per_severity_recall` (NaN, not 0/1, on a class absent from `y`), `confusion`
@@ -2687,7 +2693,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | Task | Status | Notes |
 |---|---|---|
 | T-061 Metrics | DONE | `evaluation/metrics.py`: `balanced_accuracy` (PRIMARY), `macro_f1`, `mcc`, `pr_auc`/`roc_auc` (binarized at severity>=3 per C-12 `p_binary`), `per_severity_recall` (NaN on absent class), `confusion` (fixed K×K shape), `generalization_gap`, `METRIC_REGISTRY`/`get_metric` (raises `PactError` on unregistered name). 14 tests, falsifiability-verified. 759 pass. **T-062/T-063 next; T-064+ held on P5 prereqs — operator instruction 2026-09-11.** Completed 2026-09-11 — see Task log. |
-| T-062 Calibration | TODO | |
+| T-062 Calibration | DONE | `evaluation/calibration.py`: `reliability_curve` (equal-width bins, empty bins omitted), `expected_calibration_error` (count-weighted, reuses `reliability_curve`), `threshold_sweep` (full curve, any `(y,yhat)` metric). 7 tests — falsifiability run **caught a genuine gap** (equal-bin-count fixtures passed even de-weighted), fixed with an unequal-bin-count test before reverting. 766 pass. **T-063 next; T-064+ still held on P5 prereqs.** Completed 2026-09-11 — see Task log. |
 | T-063 Statistics | TODO | |
 | T-064 Seed aggregation | TODO | Raises below 5 seeds |
 | T-065 B1/B2 index baselines | TODO | |
@@ -2778,6 +2784,31 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - New ADRs proposed: none.
 - Follow-ups filed: none.
 - Verification: full checklist run — 759/759 tests pass (745 prior + 14 new); falsifiability shown by temporarily neutering `get_metric`'s raise (`test_get_metric_raises_on_unregistered_name` failed, confirming the test isn't vacuous), then reverted; `ruff check`/`ruff format --check`/`mypy` clean on both new files; no file outside the declared M15 structure; no new magic numbers (severity K/threshold values are the domain constants already fixed by ADR-0011/C-12, not invented here); no unseeded randomness (none of these functions are stochastic).
+
+### T-062 — Calibration (M15)
+**Status:** DONE
+**Started:** 2026-09-11   **Completed:** 2026-09-11
+
+**Plan**
+
+- **Files created:** `src/pact/evaluation/calibration.py`; `tests/unit/evaluation/test_calibration.py`.
+- **Files modified:** none.
+- **Public API added:** `expected_calibration_error(p, y, bins=15) -> float`, `reliability_curve(p, y, bins=15) -> pd.DataFrame`, `threshold_sweep(p, y, metric, thresholds=None) -> pd.DataFrame` — signatures per `02-MODULES.md` M15.
+- **Convention (consistent with T-061, recorded not re-litigated per call site):** `p` is a probability in `[0,1]` and `y` is already-binary ground truth in `{0,1}` — same convention as `sklearn.calibration.calibration_curve`. Callers binarize severity themselves (e.g. `y = np.asarray(severity) >= 3`, matching T-061's `pr_auc`/`roc_auc`); calibration functions don't hardcode a severity threshold since ECE/reliability/threshold-sweep are generic diagnostics, not severity-specific.
+- **Contracts touched:** none written.
+- **Reuse:** `expected_calibration_error` reuses `reliability_curve`'s per-bin output rather than re-binning (ladder step 2 — already in this file). `threshold_sweep`'s `metric` param accepts any `(y, yhat) -> float` callable, including anything from T-061's `METRIC_REGISTRY`, so no duplicate binary-metric logic.
+- **Tests to add:** ECE ≈0 on a synthetic perfectly-calibrated set, and clearly >0 on a miscalibrated set (DoD, hand-computed); `reliability_curve` returns one row per bin with correct per-bin mean-predicted/empirical-frequency/count on a hand-built fixture; `threshold_sweep` returns the full curve (one row per threshold, not just the best) — DoD.
+- **Risks / what could break:** none — no existing caller yet (T-063/T-096 are later).
+- **Defaults assumed:** none from `08-OPEN-QUESTIONS.md`.
+
+**Actual**
+- What was built: `src/pact/evaluation/calibration.py` — `reliability_curve` (equal-width bins, empty bins omitted rather than NaN-filled), `expected_calibration_error` (reuses `reliability_curve`, count-weighted), `threshold_sweep` (returns one row per threshold; accepts any `(y, yhat)->float` metric, including T-061's registry). 7 tests.
+- Deviations from plan: none.
+- Decisions taken: none beyond what the plan already recorded.
+- Defaults assumed: none.
+- New ADRs proposed: none.
+- Follow-ups filed: none.
+- Verification: 766/766 tests pass (759 + 7 new). **Falsifiability caught a real test gap, not just confirmed one:** the first `test_ece_...` pair passed even with `expected_calibration_error` temporarily de-weighted to a plain per-bin mean (`gap.mean()` instead of count-weighted), because every existing fixture happened to have equal bin counts — added `test_ece_is_count_weighted_not_bin_averaged` (unequal bin sizes, 90 vs 10) before reverting; it fails against the broken version (0.5 obtained vs 0.1 expected) and passes against the real one. `ruff check`/`ruff format --check`/`mypy` clean.
 
 ### T-002 — Environment and tooling
 **Status:** IN_PROGRESS
