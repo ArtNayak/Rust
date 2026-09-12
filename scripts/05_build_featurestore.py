@@ -31,9 +31,11 @@ from __future__ import annotations
 
 import argparse
 import logging
+import unicodedata
 from datetime import date
 
 import geopandas as gpd
+import pandas as pd
 
 from pact.acquisition.gee import fetch_optical_obs, fetch_sar_obs
 from pact.core.config import load_config
@@ -45,10 +47,29 @@ _STAGES = ("optical", "sar", "meteo", "anchor", "thermaltime", "references", "wr
 
 
 # ponytail: _district_polygons / _season_window duplicated from
-# scripts/03_preprocess.py (6 lines each). Lift to a shared module only if a
-# third script needs them — a cross-script import is worse than this.
+# scripts/03_preprocess.py (now ~30/6 lines). Lift to a shared module only if
+# a third script needs them — a cross-script import is worse than this.
+def _normalize_name(name: str) -> str:
+    """Strip diacritics for state-name matching (geoBoundaries spells some
+    with them, e.g. "Himāchal Pradesh"; region configs don't)."""
+    return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+
+
 def _district_polygons(cfg) -> gpd.GeoDataFrame:
-    """The region config's districts, as EPSG:4326 polygons from geoBoundaries."""
+    """The region config's districts, as EPSG:4326 polygons from geoBoundaries.
+
+    India has more than one district sharing a bare name across states
+    (found live, 2026-09-13, `03_preprocess.py`: "Bilaspur" exists in both
+    Himachal Pradesh and Chhattisgarh; `district.geojson`'s `shapeName`
+    carries no state). A name matching more than one polygon is
+    disambiguated via `cfg.region.district_states[name]` -- the polygon
+    whose representative point falls inside that state's boundary
+    (`state.geojson`) is kept. **Raises** if a name is ambiguous with no
+    configured state (never silently picks one) or if the configured state
+    doesn't resolve to a boundary. Kept in lockstep with
+    `03_preprocess.py`'s copy — same bug, same fix, both duplicated on
+    purpose (see the `ponytail:` note above).
+    """
     path = get_paths(cfg).raw / "groundtruth" / "boundaries" / "district.geojson"
     gdf = gpd.read_file(path).to_crs("EPSG:4326")
     wanted = list(cfg.region.districts)
@@ -56,6 +77,36 @@ def _district_polygons(cfg) -> gpd.GeoDataFrame:
     missing = sorted(set(wanted) - set(hit["shapeName"]))
     if missing:
         raise SystemExit(f"district.geojson has no polygon for {missing}")
+
+    dupes = sorted(hit["shapeName"][hit["shapeName"].duplicated(keep=False)].unique())
+    if dupes:
+        district_states = dict(cfg.region.get("district_states", {}) or {})
+        unconfigured = [d for d in dupes if d not in district_states]
+        if unconfigured:
+            raise SystemExit(
+                f"district.geojson has >1 polygon for {unconfigured} -- add each to "
+                f"{cfg.region.name}.yaml's district_states to disambiguate by state"
+            )
+        states_path = get_paths(cfg).raw / "groundtruth" / "boundaries" / "state.geojson"
+        states = gpd.read_file(states_path).to_crs("EPSG:4326")
+        states["_norm"] = states["shapeName"].apply(_normalize_name)
+        keep_idx = []
+        for name in dupes:
+            wanted_state = _normalize_name(district_states[name])
+            state_poly = states[states["_norm"] == wanted_state]
+            if state_poly.empty:
+                raise SystemExit(f"state.geojson has no polygon for {district_states[name]!r}")
+            state_geom = state_poly.geometry.iloc[0]
+            candidates = hit[hit["shapeName"] == name]
+            in_state = candidates[candidates.geometry.representative_point().within(state_geom)]
+            if len(in_state) != 1:
+                raise SystemExit(
+                    f"{name!r}: expected exactly 1 polygon inside {district_states[name]!r}, "
+                    f"found {len(in_state)}"
+                )
+            keep_idx.append(in_state.index[0])
+        hit = pd.concat([hit[~hit["shapeName"].isin(dupes)], hit.loc[keep_idx]])
+
     return hit.rename(columns={"shapeName": "district"}).reset_index(drop=True)
 
 

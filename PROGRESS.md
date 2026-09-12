@@ -2982,6 +2982,55 @@ consumed ~95 minutes of real CDSE traffic and surfaced 4 real bugs; the next sta
 downloads, terrain-flattening SAR processing) are the truly expensive part and warrant their own
 session/checkpoint review rather than launching immediately on the back of this one.
 
+### Pre-download verification — Bilaspur scope, prior-work impact, resume falsifiability (operator-requested)
+**Status:** DONE
+**Started/Completed:** 2026-09-13
+
+**Check 1 — which district(s) needed disambiguation, and did this collision touch earlier work.**
+Confirmed **Bilaspur is the only collision among `primary.yaml`'s 19 districts** (checked all 19 against
+`district.geojson`'s full `shapeName` value-counts — everything else is unique). Found the **same unfixed
+bug's duplicate copy** in `scripts/05_build_featurestore.py`'s own `_district_polygons` (explicitly
+duplicated from `03_preprocess.py` per a `ponytail:` comment: "6 lines each... lift to a shared module only
+if a third script needs them") — ported the identical fix there (verified live: 19 rows not 20, Bilaspur
+resolves to the Himachal Pradesh polygon). This was going to bite the P5 pipeline the moment `05` ran for
+`region=primary`, so fixed proactively rather than waiting to hit it.
+
+**Did it touch T-105/T-116's actual geocoding output?** No — verified live, not assumed:
+`geocode_survey_unit` (the real function T-105/T-116's corpus went through) anchors every district match
+inside its already-resolved **state** polygon (`_match_within`'s `parent_geom` containment check). Ran it
+directly against real boundary data for both `("Himachal Pradesh", "Bilaspur")` and `("Chhattisgarh",
+"Bilaspur")` — each correctly resolves to its own polygon (representative-point latitude ~31.4°N vs
+~22.2°N), `precision=district`, no review flag. This code path never touches a bare, unstated district
+name — the collision can't reach it.
+
+**Found one place it does bite, but verified inert (OBS-035, filed):** `groundtruth/negatives.py`'s
+`_district_adjacency` keys a whole-India adjacency dict on bare normalized `shapeName`, so "Bilaspur"'s
+two real neighbour sets (Himachal Pradesh's and Chhattisgarh's) get silently merged — confirmed live
+(`{'mandi', 'hamirpur', 'una', 'solan', 'rupnagar', 'korba', 'baloda bazar', 'janjgir-champa', ...}` in one
+key). Traced its only caller, `build_matched_negatives`, and found this was **never actually the binding
+constraint**: T-105's own tolerance sweep (re-run against the real corpus using these same helper
+functions) already established the ±10-day sowing-window criterion as what drives the documented "0
+strict negatives" result — 0 persists to 30 days tolerance, first nonzero at 45 — independent of whether
+adjacency is computed correctly. And the pool actually used per ADR-0032, `build_relaxed_negatives`, drops
+district adjacency entirely and never calls the buggy function. Filed as **OBS-035**, left unfixed (dead
+code path, same disambiguation pattern would apply if it's ever revived).
+
+**Check 2 — deliberate mid-district interruption test.** No existing test coverage for any `scripts/*.py`
+file in this repo (checked — none exists; `01-ARCHITECTURE.md` §4's `tests/unit/` explicitly "mirrors
+`src/pact/` structure", which `scripts/` isn't part of). Wrote
+`tests/test_preprocess_inventory_resume.py` (cross-cutting location, same precedent as
+`tests/test_leakage.py`) that: loads `03_preprocess.py` via `importlib.util` (numeric filename prefix
+isn't a valid dotted import), monkeypatches `search_s1`/`search_s2` on the loaded module to fail
+deliberately once processing reaches the second of two synthetic districts (simulating the real
+incident), asserts the checkpoint contains only the first district and the second was never silently
+written, then reruns with the fault cleared and asserts (a) the already-done district is **not**
+re-searched (call-count check, not just "no error"), (b) the interrupted district completes, (c) both
+land in the final inventory. **Falsifiability verified**: temporarily removed the `if drow["district"] in
+done: continue` skip — the test failed exactly as expected (re-searched the already-done district) —
+reverted, confirmed `git diff` shows zero net change to `03_preprocess.py` from the break/revert cycle.
+- Verification: new test passes in isolation and in the full suite; falsifiability shown; `ruff
+  check`/`ruff format --check` clean on all three touched files.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11
@@ -5770,6 +5819,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|
+| OBS-035 | Live incident audit, `region=primary` (2026-09-13) | `groundtruth/negatives.py`'s `_district_adjacency` keys its adjacency dict on `_normalize_name(shapeName)` over the **whole-India** `district.geojson` layer. "Bilaspur" (Himachal Pradesh and Chhattisgarh — same collision as `03_preprocess.py`/`05_build_featurestore.py`'s `_district_polygons`, OBS-034's sibling bug) normalizes to one key, silently merging both districts' real neighbour sets (verified live: the merged set mixes HP neighbours — Mandi, Hamirpur, Una, Solan, Rupnagar — with Chhattisgarh ones — Korba, Baloda Bazar, Janjgir-Champa, etc.). **Verified harmless to every real result produced so far, not just assumed:** (1) `geocode_survey_unit` (T-105/T-116's actual geocoding path) anchors every district match inside its already-resolved *state* polygon (`_match_within`'s `parent_geom` containment check) — live-tested directly against real boundary data for both Bilaspur/Himachal-Pradesh and Bilaspur/Chhattisgarh, each correctly resolves to its own polygon (lat ~31.4°N vs ~22.2°N) — never touches the buggy whole-India adjacency dict. (2) `build_matched_negatives` (the only caller of `_district_adjacency`) is independently documented (ADR-0021/T-105's tolerance sweep) as structurally 0 strict negatives *because of the ±10-day sowing-window criterion* — 0 persists to 30 days tolerance, first nonzero at 45 — so geography/adjacency was never the binding constraint here, bug or not. (3) The negative pool actually used per ADR-0032 is `build_relaxed_negatives`, which explicitly drops district adjacency entirely and never calls `_district_adjacency`. Not fixed here — same disambiguation pattern as OBS-034's fix would apply, but there is no live caller for it to affect; fix opportunistically if `_district_adjacency`/`build_matched_negatives` is ever revived for a design that isn't sowing-window-bound. | Low (real latent defect, zero verified effect on any real result to date — 2 of 3 reasons are structural/independent of this bug, not luck) | Open, deferred (dead code path) |
 | OBS-034 | T-120 (2026-09-11) | **Slice-1 wheat mask is per-fold-exact only for R2's held-out district and R4, not for R2-train / R1 / R3 composites.** ADR-0006 3rd amendment's true rule is one classifier per fold on that fold's whole train side, applied to every composite → per-fold parcel *geometry*. Slice-1 can't do that: per-fold re-segmentation needs a 16× GEE feature-store re-fetch (infeasible on the `wheatrust-508121` quota). Slice-1 keeps one mask per `(district, season)`, retrained **leave-one-district-out** (T-120): under R2/R4 the held-out district's parcels — *the test set* — are segmented by a provably train-only classifier; but a *train*-district composite's mask still sees the held-out district's C-15 labels, and R1/R3 aren't blocked at all. Third-order: C-15 wheat-mask labels never reach the model, only parcel geometry does. | Medium (a real per-P4-fold mask refit — the ADR-0006 control — is *demonstrated* only for the R2/R4 held-out case on slice-1; the general case is not) | **Deferred to the CDSE/SNAP production build** (standing Gate G5 criterion) where per-fold re-segmentation is affordable. This is a **separate P5 prerequisite** — cross-referenced from `03-PHASES.md` P5 entry, the "G4 re-evaluation" §, and the P5-prerequisites list. Same forward-visibility class as the Ambala/2024 anchor-fallback exclusion and the Ambala/2023 39.6% rule. |
 | OBS-001 | Session start (pre-T-001) | Repo root `C:\...\Rust\` held loose, byte-identical copies of every doc directly in the root (no `docs/`/`docs/adr/` subfolder), while `pact-planning/` held the correctly-nested copy. **Resolved:** operator removed the loose root copies (leftovers) and directed that `pact-planning/`'s contents (`CLAUDE.md`, `WORKFLOW.md`, `PROGRESS.md`, `PROMPTS.md`, `README.md`, `docs/`) move to the repo root, with the actual `src/`/`configs/`/etc. tree built there too. Done as part of T-001; `pact-planning/` no longer exists. | Low (no data loss, content identical) | Resolved |
 | OBS-002 | T-002 | `01-ARCHITECTURE.md` §4 declares `pyproject.toml`, `uv.lock`, and `.pre-commit-config.yaml` but had no entry anywhere for CI config, despite T-002's own task text requiring "GitHub Actions (or equivalent)" and its DoD requiring "CI green." Resolved within T-002 by amending §4 to add `.github/workflows/ci.yml` before creating it — see T-002's Decisions taken. Flagging here so a later reader doesn't mistake the amendment for an oversight. | Low (caught and fixed in the same task) | Resolved |
