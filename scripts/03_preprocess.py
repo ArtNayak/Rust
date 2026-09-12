@@ -245,25 +245,52 @@ def stage_inventory(cfg) -> None:
     )
 
 
+def _dem_path(cfg, district: str) -> Path:
+    return get_paths(cfg).interim / f"{cfg.region.name}_{district}_dem.tif"
+
+
 def stage_dem(cfg) -> None:
+    """One DEM per district, not one region-wide mosaic.
+
+    Live incident, 2026-09-13: `acquire_dem` on the whole region's unioned
+    AOI merges every fetched tile into a single raster spanning the
+    *bounding box of the union* -- for a scattered multi-district region
+    (`primary.yaml`: 19 districts, Himachal Pradesh to Karnataka, ~2000km
+    apart) that bbox covers nearly all of India between them: a
+    multi-billion-pixel, ~17GB+ (and climbing) mosaic that is almost
+    entirely empty space, and `rasterio_merge` builds it as an in-memory
+    array first -- a real memory risk too, not just disk. `tiles_for_aoi`'s
+    per-part fix (same incident) bounds which tiles get *fetched*; this
+    bounds what gets *merged*, by running `acquire_dem` once per district
+    (each a small, local AOI) instead of once for the whole region.
+    Checkpointed per district (skip if already built) -- same granularity
+    as `stage_inventory`'s fix.
+    """
     districts = _district_polygons(cfg)
-    aoi = districts.geometry.unary_union
-    # Region-qualified filename -- found live, 2026-09-13: a bare "dem.tif"
-    # means any two regions built in the same tree silently overwrite each
-    # other's DEM (pilot_ph's was about to be destroyed by a primary rerun).
-    dest = get_paths(cfg).interim / f"{cfg.region.name}_dem.tif"
-    res = acquire_dem(aoi, dest, cfg)
-    meta = {
-        "path": str(res.path),
-        "n_void_pixels": res.n_void_pixels,
-        "n_filled_pixels": res.n_filled_pixels,
-        "quarantined_tiles": res.quarantined_tiles,
-        "aoi_geojson": mapping(aoi),
-        "provisional": True,
-    }
-    meta_path = dest.with_name(f"{cfg.region.name}_dem.json")
-    meta_path.write_text(json.dumps(meta, indent=2, default=str))
-    _LOGGER.info("dem: %s (%d void, %d filled)", res.path, res.n_void_pixels, res.n_filled_pixels)
+    for _, drow in districts.iterrows():
+        district = drow["district"]
+        dest = _dem_path(cfg, district)
+        if dest.exists():
+            _LOGGER.info("dem: %s already built, skipping", district)
+            continue
+        res = acquire_dem(drow.geometry, dest, cfg)
+        meta = {
+            "path": str(res.path),
+            "n_void_pixels": res.n_void_pixels,
+            "n_filled_pixels": res.n_filled_pixels,
+            "quarantined_tiles": res.quarantined_tiles,
+            "aoi_geojson": mapping(drow.geometry),
+            "provisional": True,
+        }
+        meta_path = dest.with_name(f"{cfg.region.name}_{district}_dem.json")
+        meta_path.write_text(json.dumps(meta, indent=2, default=str))
+        _LOGGER.info(
+            "dem: %s -> %s (%d void, %d filled)",
+            district,
+            res.path,
+            res.n_void_pixels,
+            res.n_filled_pixels,
+        )
 
 
 def stage_download(cfg) -> None:
@@ -304,7 +331,7 @@ def _process_sensor(
         sid = str(inv.at[i, "scene_id"])
         zf = raw_dir / f"{sid}.zip"
         try:
-            out = process_one(zf)
+            out = process_one(zf, str(inv.at[i, "district"]))
             if post is not None:
                 post(out)  # e.g. clip to AOI before the next 7 GB scene lands
             inv.at[i, scol], inv.at[i, ocol], inv.at[i, rcol] = "done", str(out), None
@@ -328,9 +355,15 @@ def _process_sensor(
 def stage_sar(cfg_sar) -> None:
     # Criterion 3 (SAR chain deterministic + γ⁰ plausible) needs a handful of
     # scenes, not all 16 — and a geocoded GRD interim is ~3.5 GB on disk.
-    dem = get_paths(cfg_sar).interim / f"{cfg_sar.region.name}_dem.tif"
     limit = int(cfg_sar.region.get("sar_process_limit", 6))
-    _process_sensor(cfg_sar, "sar", lambda zf: sar_process_scene(zf, dem, cfg_sar), limit=limit)
+    # DEM is now one file per district (stage_dem, Live incident 2026-09-13),
+    # not one region-wide mosaic -- select the right one per scene.
+    _process_sensor(
+        cfg_sar,
+        "sar",
+        lambda zf, district: sar_process_scene(zf, _dem_path(cfg_sar, district), cfg_sar),
+        limit=limit,
+    )
 
 
 # ponytail: bbox clip (OBS-023), not the exact polygon — a composite over a
@@ -441,7 +474,7 @@ def stage_composite(cfg_opt) -> None:
         _process_sensor(
             cfg_opt,
             "optical",
-            lambda zf: optical_process_scene(zf, cfg_opt),
+            lambda zf, district: optical_process_scene(zf, cfg_opt),
             rows=grp.index,
             post=lambda out, a=aoi, c=crs: _clip_tif_to_aoi(out, a, c),
         )

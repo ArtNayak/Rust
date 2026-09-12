@@ -431,6 +431,21 @@ def process_batch(inv: pd.DataFrame, cfg: DictConfig) -> pd.DataFrame:
     # Region-qualified filename -- found live, 2026-09-13 (03_preprocess.py's
     # own stage_dem/stage_sar): a bare "dem.tif" means two regions built in
     # the same tree silently overwrite each other's DEM.
+    #
+    # Still assumes ONE dem covers the whole `inv` batch -- correct for a
+    # geographically contiguous region (this function's original design
+    # intent), NOT for a scattered multi-district one. The scattered case
+    # (`primary.yaml`: 19 districts, Himachal Pradesh to Karnataka) needs a
+    # DEM per district instead of one region-wide mosaic (same incident,
+    # 2026-09-13: a single mosaic over that footprint is tens of GB of
+    # mostly-empty space, built as an in-memory array first -- a memory
+    # risk, not just disk). `03_preprocess.py`'s `stage_dem`/`_process_sensor`
+    # do this correctly, per-scene, using each row's own `district` --
+    # a script-local inventory column, not part of C-04's declared contract,
+    # so it isn't something this M04 function can depend on. This function
+    # (unused by the real pipeline -- `03_preprocess.py` never calls it,
+    # see its own `ponytail:` note) is left on its original single-DEM
+    # contract; a caller with a scattered AOI must not use it as-is.
     dem_path = paths.interim / f"{cfg.region.name}_dem.tif"
     if not dem_path.exists():
         raise PactError(

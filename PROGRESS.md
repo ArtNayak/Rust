@@ -3071,6 +3071,34 @@ it (~1.3 GB freed), kept the 29 that are (no need to re-fetch them on retry). `p
   own DEM lookup test keeps working. 785/785 full suite pass (782 + 2 dem tests + 1 download-checkpoint
   test from the prior download.py fix); lint/format/mypy clean on every touched file.
 
+**Third bug, found by actually re-running the fixed job:** the tile-fetch fix (209→66 tiles) bounded what
+gets *downloaded*, but `acquire_dem`'s `_mosaic` (`rasterio_merge`) still merges every tile into **one
+raster spanning the bounding box of all of them combined** — for 66 scattered tiles across ~18° of
+latitude that canvas is still nearly the whole gap between Karnataka and Himachal Pradesh: the retry's
+`primary_dem.tif` reached **17.7 GB and climbing** before being stopped, and `rasterio_merge` builds that
+same extent as an in-memory numpy array first — a real memory risk on top of the disk one. **Real
+architectural fix, not a parameter tweak:** `stage_dem` now runs `acquire_dem` **once per district** (each
+call's own small, local AOI) instead of once for the whole region — `primary`'s per-district DEMs never
+need to span more than a few adjacent tiles. Checkpointed per district (skip if already built), same
+granularity as `stage_inventory`. Threaded through: `_process_sensor`'s `process_one` callback now receives
+the scene's own `district` (from the inventory's own `district` column — a script-local extension, not part
+of C-04's declared contract) so `stage_sar` can look up the correct per-district DEM per scene;
+`stage_composite`'s optical lambda updated to the new two-arg signature (ignores district, doesn't need a
+DEM). `preprocess_sar/chain.py`'s `process_batch` (confirmed dead code — never called by any script) is
+**not** given the same per-district capability, since C-04's real column set has no `district` for a proper
+M04 library function to depend on; left on its original single-region-DEM design with an explicit docstring
+note that a scattered-AOI caller must not use it as-is. Cleaned up the wasted 17.7 GB partial mosaic file.
+- Verification: 2 more tests (`test_stage_dem_builds_one_dem_per_district_not_one_region_wide_mosaic`,
+  `test_stage_dem_resumes_skipping_already_built_districts`) in a new `tests/test_preprocess_dem_stage.py`
+  (same cross-cutting/importlib precedent as the inventory-resume test). **A falsifiability attempt via a
+  crude source-text regex substitution left the file with a real `IndentationError`** — caught immediately
+  by the test run failing to even import the module, but the wrong kind of "caught": I then ran `git
+  checkout -- scripts/03_preprocess.py` to recover, which reverted to the **last commit**, silently
+  discarding all of this incident's uncommitted work (the per-district `stage_dem` rewrite included) along
+  with the broken text — a real self-inflicted mistake, not a deliberate revert. Redone from the plan
+  already recorded above (nothing was lost that wasn't already written out in this entry) and re-verified
+  clean. 787/787 full suite pass; lint/format clean.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11
