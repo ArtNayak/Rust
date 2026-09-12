@@ -23,6 +23,7 @@ import argparse
 import json
 import logging
 import shutil
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -50,8 +51,25 @@ _LOGGER = get_logger(__name__)
 _STAGES = ("inventory", "dem", "download", "sar", "composite")
 
 
+def _normalize_name(name: str) -> str:
+    """Strip diacritics for state-name matching (geoBoundaries spells some
+    with them, e.g. "Himāchal Pradesh"; region configs don't)."""
+    return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+
+
 def _district_polygons(cfg) -> gpd.GeoDataFrame:
-    """The region config's districts, as EPSG:4326 polygons from geoBoundaries."""
+    """The region config's districts, as EPSG:4326 polygons from geoBoundaries.
+
+    India has more than one district sharing a bare name across states (found
+    live, 2026-09-13: "Bilaspur" exists in both Himachal Pradesh and
+    Chhattisgarh; `district.geojson`'s `shapeName` carries no state). A name
+    matching more than one polygon is disambiguated via
+    `cfg.region.district_states[name]` -- the polygon whose centroid falls
+    inside that state's boundary (`state.geojson`) is kept, the rest
+    dropped. **Raises** if a name is ambiguous with no configured state
+    (never silently picks one -- ADR-0028 spirit) or if the configured
+    state itself doesn't resolve to a boundary.
+    """
     path = get_paths(cfg).raw / "groundtruth" / "boundaries" / "district.geojson"
     gdf = gpd.read_file(path).to_crs("EPSG:4326")
     wanted = list(cfg.region.districts)
@@ -59,6 +77,36 @@ def _district_polygons(cfg) -> gpd.GeoDataFrame:
     missing = sorted(set(wanted) - set(hit["shapeName"]))
     if missing:
         raise SystemExit(f"district.geojson has no polygon for {missing}")
+
+    dupes = sorted(hit["shapeName"][hit["shapeName"].duplicated(keep=False)].unique())
+    if dupes:
+        district_states = dict(cfg.region.get("district_states", {}) or {})
+        unconfigured = [d for d in dupes if d not in district_states]
+        if unconfigured:
+            raise SystemExit(
+                f"district.geojson has >1 polygon for {unconfigured} -- add each to "
+                f"{cfg.region.name}.yaml's district_states to disambiguate by state"
+            )
+        states_path = get_paths(cfg).raw / "groundtruth" / "boundaries" / "state.geojson"
+        states = gpd.read_file(states_path).to_crs("EPSG:4326")
+        states["_norm"] = states["shapeName"].apply(_normalize_name)
+        keep_idx = []
+        for name in dupes:
+            wanted_state = _normalize_name(district_states[name])
+            state_poly = states[states["_norm"] == wanted_state]
+            if state_poly.empty:
+                raise SystemExit(f"state.geojson has no polygon for {district_states[name]!r}")
+            state_geom = state_poly.geometry.iloc[0]
+            candidates = hit[hit["shapeName"] == name]
+            in_state = candidates[candidates.geometry.representative_point().within(state_geom)]
+            if len(in_state) != 1:
+                raise SystemExit(
+                    f"{name!r}: expected exactly 1 polygon inside {district_states[name]!r}, "
+                    f"found {len(in_state)}"
+                )
+            keep_idx.append(in_state.index[0])
+        hit = pd.concat([hit[~hit["shapeName"].isin(dupes)], hit.loc[keep_idx]])
+
     return hit.rename(columns={"shapeName": "district"}).reset_index(drop=True)
 
 

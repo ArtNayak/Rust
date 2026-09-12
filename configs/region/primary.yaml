@@ -48,6 +48,15 @@ districts:
   - Ambala
   - Udham Singh Nagar
 
+# Disambiguation for a district name matching >1 polygon in district.geojson
+# (found live, 2026-09-13: India has a "Bilaspur" in both Himachal Pradesh
+# and Chhattisgarh; geoBoundaries' shapeName carries no state). Only listed
+# here where a name is actually ambiguous -- _district_polygons raises if it
+# finds >1 match for a name with no entry here, rather than silently
+# picking one.
+district_states:
+  Bilaspur: Himachal Pradesh
+
 seasons: [2017, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
 
 season_window:

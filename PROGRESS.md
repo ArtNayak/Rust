@@ -2802,8 +2802,8 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - Coverage cost: **not yet known** — the real STAC search over `primary`'s 19 districts × 8 seasons hasn't run. Will report the actual ascending/descending scene split once the production build's search stage completes (next step below).
 - Verification: 777/777 tests pass (776 + 1 new); ruff/format/mypy clean.
 
-### Live incident — CDSE token-endpoint 403 during the `primary` inventory run (out-of-sequence)
-**Status:** DONE (fix); retry pending
+### Live incident — CDSE token-endpoint 403 + district-name collision, `primary` inventory run (out-of-sequence)
+**Status:** DONE (both fixes); retry pending
 **Started/Completed:** 2026-09-13
 
 **Incident.** `scripts/03_preprocess.py --region primary --stage inventory` (real production build, started
@@ -2877,6 +2877,47 @@ than smoothed over — R6/R10.
   per-credential keying) — falsifiability-checked by temporarily neutering the cache lookup and confirming
   `test_get_access_token_reuses_a_still_valid_cached_token` fails (obtained `token-2`, expected `token-1`)
   before reverting. `ruff check`/`ruff format --check`/`mypy` clean.
+
+**Second incident, same run, found while diagnosing the first.** The account (`architbhuta@gmail.com`)
+checked out completely healthy on CDSE's own dashboard (no lockout, valid to 2126, 0 usage in 31 days —
+STAC catalog search apparently isn't metered under "processing units/requests," so that's uninformative
+either way). Retried once with the token-cache fix in place (a single token request, not a burst) — no
+403. **But the retry's log repeated something odd from the very first (pre-fix) run: "Bilaspur" appearing
+twice with different scene counts before any crash.** Checked `district.geojson` directly: **it has two
+polygons named "Bilaspur"** — India has a real district of that name in both Himachal Pradesh (the intended
+one, `primary.yaml`'s hills group) and Chhattisgarh (nowhere in scope). `shapeName` carries no state, so
+`_district_polygons`'s old `.isin(wanted)` filter silently matched **both**, and the per-district search
+loop would have processed Chhattisgarh's Bilaspur as if it were part of the Himachal Pradesh hills group —
+wrong SAR/optical data folded into the wrong region-group's wheat mask, phenology fits, and normalization
+statistics, undetected, for a district that was never part of the study's actual footprint (T-116's
+corpus). **Stopped the running job (`TaskStop`) before it could write a mixed checkpoint** — confirmed
+after stopping that the one checkpointed district (Bilaspur, 1629 scenes, 8 seasons) was in fact the
+correct Himachal Pradesh polygon (scene footprint centroid ~31.4°N, not Chhattisgarh's ~22.2°N), so no data
+was lost or corrupted, but the *next* iteration in that same run would have processed the wrong Bilaspur
+next had it kept going.
+
+**Fix:** `primary.yaml` gained `district_states: {Bilaspur: Himachal Pradesh}` — listed only where a name is
+actually ambiguous, not a blanket per-district state field for all 19. `_district_polygons` now detects any
+`shapeName` matching >1 polygon, and for each requires a `district_states` entry to spatially disambiguate
+against `state.geojson` (`representative_point().within(state_polygon)` — not `centroid`, which both warns
+on a geographic CRS and isn't guaranteed to fall inside a concave polygon). **Raises if an ambiguous name
+has no configured state**, or if the configured state name doesn't resolve to a boundary — never silently
+picks one. State-name matching normalizes diacritics (`unicodedata.normalize("NFKD", ...)`) since
+geoBoundaries spells some Indian state names with them (e.g. "Himāchal Pradesh") and region configs don't.
+- Verification: manual, not a pytest file — same reasoning as the token-cache fix's `stage_inventory`
+  granularity note (`03_preprocess.py` is a thin, untested-by-convention CLI script; no `scripts/*.py` in
+  this repo has a dedicated test, and a numeric-prefixed filename isn't importable via a normal dotted
+  import anyway). Verified directly against the real `district.geojson`/`state.geojson`: `_district_polygons(primary)`
+  now returns exactly 19 rows (was 20), Bilaspur resolves to the Himachal Pradesh polygon (representative-point
+  latitude ~31.4°N), `slice1_karnataka`/`pilot_ph` (no `district_states` key, no ambiguous names) are
+  unaffected. **Falsifiability shown properly** (the first attempt was a false negative from `OmegaConf.merge`'s
+  dict-merge semantics silently preserving the original `district_states` rather than replacing it with `{}`
+  — not a bug in the fix itself; retried by mutating the loaded config directly, confirmed it raises
+  `SystemExit("district.geojson has >1 polygon for ['Bilaspur'] ...")` when `district_states` is genuinely
+  empty). `ruff check`/`ruff format --check` clean.
+- Follow-up: worth a pass over the **rest** of India's district names for the same kind of collision beyond
+  the 19 in `primary.yaml` before any other region config reuses this district list — not done here (out of
+  scope for this incident, no other region currently needs it).
 
 ### T-061 — Metrics (M15)
 **Status:** DONE
