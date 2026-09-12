@@ -119,10 +119,18 @@ def filter_inventory(inv: pd.DataFrame, cfg: DictConfig) -> pd.DataFrame:
 
     Criteria come from `cfg.data.inventory_filter`; any left `null` is a
     no-op (default: keep everything -- no scientific threshold is fixed at
-    this phase, `PROGRESS.md` T-023). Mode/polarization filters apply only
-    to `sensor == "sar"` rows; cloud cover only to `sensor == "optical"`
-    rows; orbit applies to both. Never drops the `relative_orbit` *column*
-    (ADR-0012 stratification key) -- only optionally narrows rows by it.
+    this phase, `PROGRESS.md` T-023). Mode/polarization/pass-direction
+    filters apply only to `sensor == "sar"` rows; cloud cover only to
+    `sensor == "optical"` rows; relative-orbit applies to both. Never drops
+    the `relative_orbit` *column* (ADR-0012 stratification key) -- only
+    optionally narrows rows by it.
+
+    `pass_directions` (SAR-only, values are `PassDirection`'s short codes
+    `"asc"`/`"desc"`) is G5's OBS-029 resolution: T-028's GCP+cosine
+    terrain-flattening approximation fails on descending orbits over flat
+    terrain (`gamma0_implausible`). Restricting to `["asc"]` is the
+    documented restriction G5's own criterion permits in place of a
+    geometry fix (`03-PHASES.md` P5 entry).
 
     Args:
         inv: C-04-shaped `DataFrame` (`build_inventory`'s output).
@@ -151,6 +159,10 @@ def filter_inventory(inv: pd.DataFrame, cfg: DictConfig) -> pd.DataFrame:
     if pols:
         wanted = set(pols)
         keep &= ~is_sar | inv["polarizations"].apply(lambda p: bool(p) and wanted.issubset(set(p)))
+
+    directions = filters.get("pass_directions")
+    if directions:
+        keep &= ~is_sar | inv["pass_direction"].isin(list(directions))
 
     max_cloud = filters.get("max_cloud_cover_pct")
     if max_cloud is not None:

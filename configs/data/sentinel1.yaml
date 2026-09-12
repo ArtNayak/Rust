@@ -8,6 +8,13 @@ inventory_filter:
   relative_orbits: null # list[int] | null
   modes: null # list[str] | null, e.g. ["IW"]
   polarizations: null # list[str] | null, e.g. ["VV", "VH"]
+  # OBS-029 / G5 criterion (operator, 2026-09-12): T-028's GCP+cosine
+  # terrain-flattening approximation fails on descending orbits over flat
+  # terrain (gamma0_implausible). Ascending-only is the documented
+  # restriction, not a geometry fix -- 03-PHASES.md P5 entry.
+  # Values are PassDirection's short codes ("asc"/"desc"), not the raw
+  # STAC "ascending"/"descending" strings -- core.types.PassDirection.
+  pass_directions: [asc] # list[str] | null, e.g. ["asc"]
 
 # T-009: throwaway AOI/date range for CDSE connectivity verification only
 # (scripts/02_acquire.py). Not the study AOI — Q2's real district list is

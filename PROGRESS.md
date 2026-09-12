@@ -2781,6 +2781,27 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 **Actual:** Removed prerequisite #2 from `03-PHASES.md`'s P5 entry, renumbered the remaining two, and added a dated correction note quoting the protocol language and explaining why G5's "B1–B6 ... across R1–R5" criterion isn't actually in tension with it (attempted-for-all-five, reported-or-omitted-per-protocol). No code touched; no primary metric/split/threshold changed (R8 — this is a documentation correction reconciling two docs, not a protocol amendment). **P5 now has two outstanding prerequisites, not three**: (1) CDSE/SNAP production store + OBS-029, (2) general per-fold wheat-mask refit (OBS-034).
 - Verification: doc-only change; re-read both files after editing to confirm no dangling cross-reference to the removed item elsewhere in the P5 entry.
 
+### OBS-029 resolution — ascending-only SAR filter (out-of-sequence, operator-directed)
+**Status:** DONE
+**Started/Completed:** 2026-09-12
+
+**Plan**
+
+- **Why out-of-sequence:** not a `04-TASKS.md` task ID — this is G5's own added criterion ("OBS-029 is resolved, **or** the study is explicitly restricted to ascending passes with that restriction recorded") being satisfied before the P5 production build starts, per operator instruction (2026-09-12: "confirmed, take the ascending-only restriction... don't attempt the geometry fix").
+- **Files modified:** `src/pact/acquisition/inventory.py` (`filter_inventory` — add a `pass_directions` criterion, SAR-only, alongside the existing `modes`/`polarizations` SAR-only filters); `configs/data/sentinel1.yaml` (set `pass_directions: [ascending]` as the actual default, replacing the "no threshold fixed yet" null, with a comment citing OBS-029/G5); `tests/unit/acquisition/test_inventory.py` (extend `_sar_scene` with an optional `pass_direction` param, default unchanged; new filter test).
+- **Design decision:** scoped to `sensor == "sar"` rows only, not "applies to both" like `relative_orbits` — OBS-029 is a SAR terrain-flattening artifact specifically (T-028's GCP+cosine approximation), optical has no such failure mode, and there's no reason to drop S2 scenes by orbit direction.
+- **Contracts touched:** none — `pass_direction` is already a C-04 column (`SceneMeta`/`build_inventory` already populate it); this only adds a filter criterion, no schema change.
+- **Coverage cost:** cannot be quantified before the real STAC search actually runs against the `primary` region's districts/seasons — will report the real ascending-vs-descending scene count from that search once it runs (the search stage is cheap: no downloads, just STAC metadata).
+- **Tests to add:** `pass_directions` filter keeps only matching SAR rows and leaves optical rows untouched (mirrors the existing `mode`/`polarization` SAR-only tests); no-op when unset (matches existing no-op test).
+- **Risks:** none — additive filter criterion, defaults to today's no-op behaviour unless configured (existing pilot/slice1 region configs are untouched; only `sentinel1.yaml`'s bare default changes, which the production build will pick up).
+
+**Actual**
+- What was built: `filter_inventory` gained a `pass_directions` SAR-only criterion (mirrors `modes`/`polarizations`); `configs/data/sentinel1.yaml` default set to `[asc]`; 1 new test.
+- Deviations from plan: **the first version of the test/config used the raw STAC strings `"ascending"`/`"descending"` and failed against real code** — `core.types.PassDirection`'s actual values are the short codes `"asc"`/`"desc"` (`stac.py`'s `_pass_direction` maps the raw STAC string to this enum, not the string itself). Caught immediately by the new test failing before any commit; fixed in both the config and the test, verified the composed config (`load_config()`) actually resolves to `{'pass_directions': ['asc'], ...}` end-to-end, not just the bare YAML.
+- Decisions taken: SAR-only scope (not "applies to both" like `relative_orbits`) — recorded in the plan, unchanged.
+- Coverage cost: **not yet known** — the real STAC search over `primary`'s 19 districts × 8 seasons hasn't run. Will report the actual ascending/descending scene split once the production build's search stage completes (next step below).
+- Verification: 777/777 tests pass (776 + 1 new); ruff/format/mypy clean.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11

@@ -50,6 +50,7 @@ def _sar_scene(
     acquisition_time: datetime = datetime(2023, 1, 10, tzinfo=UTC),
     relative_orbit: int = 100,
     polarizations: tuple[str, ...] | None = ("VV", "VH"),
+    pass_direction: PassDirection = PassDirection.ASCENDING,
 ) -> SceneMeta:
     return SceneMeta(
         scene_id=scene_id,
@@ -57,7 +58,7 @@ def _sar_scene(
         sensor="sar",
         acquisition_time=acquisition_time,
         relative_orbit=relative_orbit,
-        pass_direction=PassDirection.ASCENDING,
+        pass_direction=pass_direction,
         mode="IW",
         polarizations=polarizations,
         tile_id=None,
@@ -181,6 +182,16 @@ def test_filter_inventory_polarization_filter_requires_subset_present() -> None:
     inv = build_inventory([dual, single])
     out = filter_inventory(inv, _cfg(polarizations=["VV", "VH"]))
     assert list(out["scene_id"]) == ["dual"]
+
+
+def test_filter_inventory_pass_direction_filter_applies_to_sar_rows_only() -> None:
+    # OBS-029 / G5: ascending-only restriction in place of the terrain-
+    # flattening geometry fix.
+    ascending = _sar_scene(scene_id="asc", pass_direction=PassDirection.ASCENDING)
+    descending = _sar_scene(scene_id="desc", pass_direction=PassDirection.DESCENDING)
+    inv = build_inventory([ascending, descending, _optical_scene()])
+    out = filter_inventory(inv, _cfg(pass_directions=["asc"]))
+    assert set(out["scene_id"]) == {"asc", "s2-1"}  # descending SAR dropped, optical untouched
 
 
 def test_filter_inventory_cloud_cover_filter_applies_to_optical_rows_only() -> None:
