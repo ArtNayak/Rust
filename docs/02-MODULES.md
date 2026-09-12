@@ -164,7 +164,12 @@ def build_inventory(scenes: list[SceneMeta]) -> pd.DataFrame: ...   # contract C
 def filter_inventory(inv: pd.DataFrame, cfg) -> pd.DataFrame: ...   # orbit, mode, pol, cloud
 
 # download.py
-def download_scenes(inv: pd.DataFrame, dest: Path, cfg) -> pd.DataFrame: ...  # resumable, checksummed
+def download_scenes(inv: pd.DataFrame, dest: Path, cfg, *,
+                    checkpoint: Callable[[pd.DataFrame], None] | None = None) -> pd.DataFrame: ...
+    # resumable, checksummed. `checkpoint`, added live 2026-09-13 (PROGRESS.md
+    # "Live incident"): called with the current partial inv after every scene,
+    # not just once at the end -- this module still owns no disk I/O itself
+    # (inventory.py's own precedent), the caller decides where it lands.
 
 # revisit.py
 def revisit_statistics(inv: pd.DataFrame, by: list[str]) -> pd.DataFrame: ...
@@ -216,10 +221,14 @@ def border_noise_mask(digital_number: Array) -> Array: ...   # bool mask, True =
 
 # dem.py — amendment 2026-08-18 (T-026): `terrain_flatten` below always took a
 # `dem: Array` as a given input; nothing declared where that DEM comes from.
-def tiles_for_aoi(aoi: Polygon) -> list[str]: ...    # 1x1deg Copernicus DEM tile ids covering aoi
+# amendment 2026-09-13 (Live incident): aoi: Polygon | MultiPolygon -- a
+# scattered multi-district region's MultiPolygon is tiled per-part, not by
+# the bbox of the whole union (was: 19 districts, Himachal Pradesh to
+# Karnataka -> 209 tiles covering nearly all of India between them).
+def tiles_for_aoi(aoi: Polygon | MultiPolygon) -> list[str]: ...  # 1x1deg Copernicus DEM tile ids
 def detect_voids(dem: Array, nodata: float) -> Array: ...            # bool mask
 def fill_voids(dem: Array, void_mask: Array, coarse_dem: Array) -> Array: ...  # same-shape fill
-def acquire_dem(aoi: Polygon, dest: Path, cfg) -> DemResult: ...
+def acquire_dem(aoi: Polygon | MultiPolygon, dest: Path, cfg) -> DemResult: ...
     # DemResult: path, n_void_pixels, n_filled_pixels, quarantined_tiles
 
 # terrain.py — amendment 2026-08-18 (T-028): `geom: Geometry` was never given a

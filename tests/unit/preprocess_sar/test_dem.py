@@ -16,7 +16,7 @@ import pytest
 import rasterio
 from omegaconf import DictConfig
 from rasterio.transform import from_origin
-from shapely.geometry import box
+from shapely.geometry import MultiPolygon, box
 
 from pact.core.exceptions import PactError
 from pact.preprocess_sar import dem
@@ -74,6 +74,22 @@ def test_tiles_for_aoi_covers_all_overlapping_cells() -> None:
 def test_tiles_for_aoi_single_cell() -> None:
     aoi = box(75.1, 30.1, 75.9, 30.9)
     assert dem.tiles_for_aoi(aoi) == ["N30_00_E075_00"]
+
+
+def test_tiles_for_aoi_multipolygon_uses_per_part_bounds_not_the_union_bbox() -> None:
+    # Live incident, 2026-09-13: two far-apart 1-tile districts (Karnataka,
+    # ~15N; Himachal Pradesh, ~31N) unioned into a MultiPolygon must tile to
+    # just their own 2 cells -- not the ~16x16 grid the bbox of the whole
+    # union would span.
+    far_apart = MultiPolygon([box(75.1, 15.1, 75.9, 15.9), box(76.1, 31.1, 76.9, 31.9)])
+    assert set(dem.tiles_for_aoi(far_apart)) == {"N15_00_E075_00", "N31_00_E076_00"}
+
+
+def test_tiles_for_aoi_multipolygon_dedupes_adjacent_parts() -> None:
+    # Two parts of the same MultiPolygon that happen to share a tile cell
+    # must not produce that tile id twice.
+    same_cell = MultiPolygon([box(75.1, 30.1, 75.4, 30.4), box(75.5, 30.5, 75.9, 30.9)])
+    assert dem.tiles_for_aoi(same_cell) == ["N30_00_E075_00"]
 
 
 # --- detect_voids / fill_voids (pure) ----------------------------------------

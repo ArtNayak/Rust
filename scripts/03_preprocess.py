@@ -248,7 +248,10 @@ def stage_inventory(cfg) -> None:
 def stage_dem(cfg) -> None:
     districts = _district_polygons(cfg)
     aoi = districts.geometry.unary_union
-    dest = get_paths(cfg).interim / "dem.tif"
+    # Region-qualified filename -- found live, 2026-09-13: a bare "dem.tif"
+    # means any two regions built in the same tree silently overwrite each
+    # other's DEM (pilot_ph's was about to be destroyed by a primary rerun).
+    dest = get_paths(cfg).interim / f"{cfg.region.name}_dem.tif"
     res = acquire_dem(aoi, dest, cfg)
     meta = {
         "path": str(res.path),
@@ -265,7 +268,13 @@ def stage_dem(cfg) -> None:
 
 def stage_download(cfg) -> None:
     inv = _read_inv(_inv_path(cfg))
-    inv = download_scenes(inv, get_paths(cfg).raw, cfg)
+    # Checkpoint after every scene, not once at the end -- same fix as
+    # stage_inventory's per-district checkpoint (Live incident, 2026-09-13),
+    # finer-grained here because a single scene can take minutes and this
+    # stage has hundreds of them.
+    inv = download_scenes(
+        inv, get_paths(cfg).raw, cfg, checkpoint=lambda snap: _write_inv(snap, _inv_path(cfg))
+    )
     _write_inv(inv, _inv_path(cfg))
     _LOGGER.info("download: %s", inv["download_status"].value_counts().to_dict())
 
@@ -319,7 +328,7 @@ def _process_sensor(
 def stage_sar(cfg_sar) -> None:
     # Criterion 3 (SAR chain deterministic + γ⁰ plausible) needs a handful of
     # scenes, not all 16 — and a geocoded GRD interim is ~3.5 GB on disk.
-    dem = get_paths(cfg_sar).interim / "dem.tif"
+    dem = get_paths(cfg_sar).interim / f"{cfg_sar.region.name}_dem.tif"
     limit = int(cfg_sar.region.get("sar_process_limit", 6))
     _process_sensor(cfg_sar, "sar", lambda zf: sar_process_scene(zf, dem, cfg_sar), limit=limit)
 
@@ -416,7 +425,17 @@ def stage_composite(cfg_opt) -> None:
         # * 1.2 GB doesn't leave room for a 7 GB interim to land afterwards.
         ds_inv = _read_inv(_inv_path(cfg_opt))
         if (ds_inv.loc[grp.index, "download_status"] != "done").any():
-            got = download_scenes(ds_inv.loc[grp.index].copy(), get_paths(cfg_opt).raw, cfg_opt)
+
+            def _checkpoint_ds(snap: pd.DataFrame, _ds_inv: pd.DataFrame = ds_inv) -> None:
+                _ds_inv.update(snap)
+                _write_inv(_ds_inv, _inv_path(cfg_opt))
+
+            got = download_scenes(
+                ds_inv.loc[grp.index].copy(),
+                get_paths(cfg_opt).raw,
+                cfg_opt,
+                checkpoint=_checkpoint_ds,
+            )
             ds_inv.update(got)
             _write_inv(ds_inv, _inv_path(cfg_opt))
         _process_sensor(

@@ -428,7 +428,10 @@ def process_batch(inv: pd.DataFrame, cfg: DictConfig) -> pd.DataFrame:
         return inv
 
     paths = get_paths(cfg)
-    dem_path = paths.interim / "dem.tif"
+    # Region-qualified filename -- found live, 2026-09-13 (03_preprocess.py's
+    # own stage_dem/stage_sar): a bare "dem.tif" means two regions built in
+    # the same tree silently overwrite each other's DEM.
+    dem_path = paths.interim / f"{cfg.region.name}_dem.tif"
     if not dem_path.exists():
         raise PactError(
             f"No DEM at {dem_path} -- run acquire_dem (T-026) first.",

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -204,7 +205,13 @@ def _download_one(scene_id: str, sensor: str, dest: Path, client: Client, token:
         ) from exc
 
 
-def download_scenes(inv: pd.DataFrame, dest: Path, cfg: DictConfig) -> pd.DataFrame:
+def download_scenes(
+    inv: pd.DataFrame,
+    dest: Path,
+    cfg: DictConfig,
+    *,
+    checkpoint: Callable[[pd.DataFrame], None] | None = None,
+) -> pd.DataFrame:
     """Download every not-yet-`"done"` scene in `inv` to `dest`, resumably.
 
     For each row whose `download_status != "done"`: resolves the CDSE STAC
@@ -226,6 +233,18 @@ def download_scenes(inv: pd.DataFrame, dest: Path, cfg: DictConfig) -> pd.DataFr
         cfg: Composed config — declared by `02-MODULES.md`'s M03 API,
             unused by this implementation (same precedent as
             `search_s1`/`search_s2` in `stac.py`).
+        checkpoint: Optional callback invoked with the current partial
+            `inv` after every scene's status is finalized (done or
+            quarantined) — not just once at the end. This module owns no
+            disk I/O itself (`inventory.py`'s own precedent: "persisting
+            is for whichever task next needs it on disk"); the caller
+            supplies this to persist progress incrementally. Added live,
+            2026-09-13 (`PROGRESS.md` "Live incident" / operator
+            instruction: checkpoint downloads at least as finely as the
+            inventory stage did) — a multi-hundred-scene batch losing all
+            progress to one crash near the end is the same failure this
+            fixed for `stage_inventory`, just at a much higher real cost
+            per lost item (minutes of transfer, not seconds of search).
 
     Returns:
         `inv` with `download_status`, `checksum`, `quarantine_reason`
@@ -252,6 +271,13 @@ def download_scenes(inv: pd.DataFrame, dest: Path, cfg: DictConfig) -> pd.DataFr
     checksums = list(inv["checksum"])
     reasons: list[Any] = list(inv["quarantine_reason"])
 
+    def _snapshot() -> pd.DataFrame:
+        snap = inv.copy()
+        snap["download_status"] = statuses
+        snap["checksum"] = checksums
+        snap["quarantine_reason"] = reasons
+        return snap
+
     for i, (_, row) in enumerate(inv.iterrows()):
         if row["download_status"] == "done":
             continue
@@ -273,12 +299,16 @@ def download_scenes(inv: pd.DataFrame, dest: Path, cfg: DictConfig) -> pd.DataFr
                     checksums[i] = _download_one(scene_id, sensor, dest, client, token)
                     statuses[i] = "done"
                     reasons[i] = None
+                    if checkpoint is not None:
+                        checkpoint(_snapshot())
                     continue
                 except PactError as retry_exc:
                     exc = retry_exc
             statuses[i] = "quarantined"
             reasons[i] = exc.reason_code or "download_failed"
             logger.info("download_scenes: quarantined %s (%s)", scene_id, reasons[i])
+        if checkpoint is not None:
+            checkpoint(_snapshot())
 
     out = inv.copy()
     out["download_status"] = statuses

@@ -3031,6 +3031,46 @@ reverted, confirmed `git diff` shows zero net change to `03_preprocess.py` from 
 - Verification: new test passes in isolation and in the full suite; falsifiability shown; `ruff
   check`/`ruff format --check` clean on all three touched files.
 
+### Live incident — DEM stage: scattered-region tile blowup + cross-region filename collision
+**Status:** DONE (both fixes); dem stage retry pending
+**Started/Completed:** 2026-09-13
+
+**Incident.** Launched `scripts/03_preprocess.py --region primary --stage dem` per plan (dem → download →
+sar/optical → composite). Checked progress after a while: **209 DEM tiles** queued — `primary.yaml`'s 19
+districts span Himachal Pradesh (~32°N) to Karnataka (~15°N), and `tiles_for_aoi` computed tiles from the
+**bounding box of the whole unioned AOI**, not the actual scattered per-district footprints — covering
+nearly all of India between them. 91 tiles / ~1.3 GB already fetched (real cost, not catastrophic, but
+real, and would have kept growing). **Stopped the job immediately** (`TaskStop`) rather than let it finish
+and report afterward, per instruction.
+
+**Root cause, fixed at the source:** `tiles_for_aoi` (`preprocess_sar/dem.py`, M04) took `aoi.bounds`
+directly regardless of whether `aoi` was a single `Polygon` or a `MultiPolygon` (which is exactly what
+`districts.geometry.unary_union` produces for disjoint districts) — the bbox of a `MultiPolygon`'s far-apart
+parts is the bbox of everything between them. Fixed to tile **per-part** (`aoi.geoms` when `MultiPolygon`)
+and union the resulting tile-id sets, deduplicated. Confirmed the real reduction: **209 → 66 tiles** for
+`primary`'s actual 19 districts. `acquire_dem`'s signature and `02-MODULES.md`'s declared API updated to
+`Polygon | MultiPolygon` accordingly.
+
+**Second bug found while diagnosing:** `stage_dem`'s output path was a bare `data/interim/dem.tif` —
+**not region-qualified**. Re-running for `primary` would have silently overwritten `pilot_ph`'s existing
+DEM artifact (confirmed on disk: `dem.tif` dated 2026-09-03, `pilot_ph_dem.json` sidecar — an untouched,
+legitimate prior artifact from a different region, one rerun away from being destroyed). Fixed both call
+sites in `03_preprocess.py` (`stage_dem`, `stage_sar`) and `preprocess_sar/chain.py`'s own `process_batch`
+(same bare-filename bug, currently dead code in this pipeline — `03_preprocess.py` reimplements per-scene
+processing itself and never calls `process_batch` — but still a declared, tested M04 function, fixed for
+the same reason OBS-034/035's siblings were: latent until someone calls it) to `{region.name}_dem.tif`.
+
+**Cleanup:** computed the real needed-tile set under the fix, removed only the 35 tiles that aren't part of
+it (~1.3 GB freed), kept the 29 that are (no need to re-fetch them on retry). `pilot_ph`'s `dem.tif` /
+`dem.tif`'s pilot_ph sidecar untouched (confirmed by mtime, not guessed).
+
+- Verification: 2 new tests (`test_tiles_for_aoi_multipolygon_uses_per_part_bounds_not_the_union_bbox`,
+  `test_tiles_for_aoi_multipolygon_dedupes_adjacent_parts`) — falsifiability shown (temporarily reverting
+  to whole-bbox tiling made the "far apart" test fail with dozens of extra tiles, exactly as expected,
+  reverted with zero net diff). `test_chain.py`'s SAR fixture gained `region.name` so `process_batch`'s
+  own DEM lookup test keeps working. 785/785 full suite pass (782 + 2 dem tests + 1 download-checkpoint
+  test from the prior download.py fix); lint/format/mypy clean on every touched file.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11

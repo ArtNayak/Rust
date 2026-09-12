@@ -133,6 +133,39 @@ def test_download_scenes_marks_done_and_records_checksum(
     assert (tmp_path / "sar" / "scene-a.zip").read_bytes() == content
 
 
+def test_download_scenes_checkpoints_after_every_scene_not_just_at_the_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Live incident, 2026-09-13 (PROGRESS.md): a batch that only persisted
+    # progress once, at the very end, lost everything to a crash partway
+    # through. The regression this guards: checkpoint must fire per scene.
+    _patch_auth(monkeypatch)
+    items = {
+        "scene-a": _make_item("scene-a", {"prod": pystac.Asset(href="https://cdse/a.zip")}),
+        "scene-b": _make_item("scene-b", {"prod": pystac.Asset(href="https://cdse/b.zip")}),
+    }
+    monkeypatch.setattr(download, "get_item", lambda scene_id, sensor, client: items[scene_id])
+    monkeypatch.setattr(
+        download, "_http_session", lambda: _FakeSession(lambda h: _FakeResponse(200, [b"x"]))
+    )
+
+    inv = _inv(
+        [
+            {"scene_id": "scene-a", "sensor": "sar", "download_status": "pending"},
+            {"scene_id": "scene-b", "sensor": "sar", "download_status": "pending"},
+        ]
+    )
+    snapshots: list[pd.DataFrame] = []
+    download.download_scenes(inv, tmp_path, _CFG, checkpoint=lambda snap: snapshots.append(snap))
+
+    assert len(snapshots) == 2, "one checkpoint call per scene, not one at the end"
+    # After the first checkpoint, scene-a is already done but scene-b is not
+    # -- proof the callback fires mid-batch, with the real partial state.
+    first = snapshots[0].set_index("scene_id")
+    assert first.loc["scene-a", "download_status"] == "done"
+    assert first.loc["scene-b", "download_status"] == "pending"
+
+
 def test_download_scenes_quarantines_a_zip_asset_that_isnt_a_zip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

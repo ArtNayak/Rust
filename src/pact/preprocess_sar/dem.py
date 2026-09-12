@@ -27,7 +27,7 @@ from rasterio.enums import Resampling
 from rasterio.merge import merge as rasterio_merge
 from rasterio.warp import reproject
 from requests.adapters import HTTPAdapter
-from shapely.geometry import Polygon
+from shapely.geometry import MultiPolygon, Polygon
 
 from pact.core.constants import STAC_RETRY_POLICY
 from pact.core.exceptions import PactError
@@ -50,19 +50,35 @@ def _tile_id(lat: int, lon: int) -> str:
     return f"{ns}{abs(lat):02d}_00_{ew}{abs(lon):03d}_00"
 
 
-def tiles_for_aoi(aoi: Polygon) -> list[str]:
-    """Every 1x1deg Copernicus DEM tile id whose grid cell overlaps `aoi.bounds`.
+def tiles_for_aoi(aoi: Polygon | MultiPolygon) -> list[str]:
+    """Every 1x1deg Copernicus DEM tile id whose grid cell overlaps `aoi`.
+
+    Per-part bounds for a `MultiPolygon`, not the bbox of the whole thing:
+    found live, 2026-09-13 — a scattered multi-district region (19 districts,
+    Himachal Pradesh to Karnataka) unioned into one `aoi` has a bounding box
+    spanning nearly all of India (209 tiles), when the districts themselves
+    are small and need a small fraction of that. Each part's own bbox is
+    still used (not the exact polygon) — a tile only slightly outside a
+    single district is harmless (same tradeoff `03_preprocess.py`'s own
+    `_clip_tif_to_aoi` makes, OBS-023), but bbox-of-the-*union* across
+    far-apart parts is not the same kind of slight overestimate.
 
     Args:
         aoi: Area of interest, EPSG:4326.
 
     Returns:
-        Tile ids, e.g. `["N30_00_E075_00", "N30_00_E076_00"]`.
+        Tile ids, e.g. `["N30_00_E075_00", "N30_00_E076_00"]`, deduplicated
+        and sorted (a `MultiPolygon` whose parts are tile-adjacent would
+        otherwise repeat an id once per part).
     """
-    minx, miny, maxx, maxy = aoi.bounds
-    lats = range(math.floor(miny), math.ceil(maxy))
-    lons = range(math.floor(minx), math.ceil(maxx))
-    return [_tile_id(lat, lon) for lat in lats for lon in lons]
+    parts = aoi.geoms if isinstance(aoi, MultiPolygon) else [aoi]
+    tiles: set[str] = set()
+    for part in parts:
+        minx, miny, maxx, maxy = part.bounds
+        lats = range(math.floor(miny), math.ceil(maxy))
+        lons = range(math.floor(minx), math.ceil(maxx))
+        tiles.update(_tile_id(lat, lon) for lat in lats for lon in lons)
+    return sorted(tiles)
 
 
 def _tile_url(tile_id: str, bucket: str, code: str) -> str:
@@ -170,7 +186,7 @@ def _mosaic(tile_paths: list[Path]) -> tuple[NDArray[Any], Any, Any]:
     return mosaic[0], transform, sources[0].crs if sources else None
 
 
-def acquire_dem(aoi: Polygon, dest: Path, cfg: DictConfig) -> DemResult:
+def acquire_dem(aoi: Polygon | MultiPolygon, dest: Path, cfg: DictConfig) -> DemResult:
     """Acquire a void-filled Copernicus DEM covering `aoi`, written to `dest`.
 
     Downloads every GLO-30 tile `tiles_for_aoi(aoi)` names, mosaics them,
@@ -182,7 +198,9 @@ def acquire_dem(aoi: Polygon, dest: Path, cfg: DictConfig) -> DemResult:
     quarantined by id and does not abort the AOI.
 
     Args:
-        aoi: Area of interest, EPSG:4326.
+        aoi: Area of interest, EPSG:4326. A `MultiPolygon` (e.g. a
+            multi-district region's `unary_union`) is tiled per-part, not
+            by its overall bounding box — see `tiles_for_aoi`.
         dest: Output GeoTIFF path — 2 bands, `elevation_m` (float32) and
             `void_filled_flag` (uint8, 1 where GLO-30 was void, filled or
             not).

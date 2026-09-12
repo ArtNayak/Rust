@@ -34,6 +34,7 @@ def _cfg(tmp_path: Path, n_workers: int | None = 1) -> DictConfig:
     return DictConfig(
         {
             "paths": {"root": str(tmp_path)},
+            "region": {"name": "testregion"},
             "features": {"dst_crs": "EPSG:32643", "resolution_m": 30.0, "n_workers": n_workers},
         }
     )
@@ -201,7 +202,7 @@ def _inv(rows: list[dict]) -> pd.DataFrame:
 
 
 def _setup_dem(cfg: DictConfig) -> None:
-    dem_path = get_paths(cfg).interim / "dem.tif"
+    dem_path = get_paths(cfg).interim / f"{cfg.region.name}_dem.tif"
     dem_path.parent.mkdir(parents=True, exist_ok=True)
     _write_flat_dem(dem_path)
 
