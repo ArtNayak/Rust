@@ -3,21 +3,26 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **Production build, `inventory` stage DONE (2026-09-13) for `region=primary`.** Real CDSE
-STAC search across all 19 `primary.yaml` districts × 8 seasons (152 district-season cells): **27,135 scenes
-found, 1,882 kept after decimation.** Zero errors on the final full run — but getting there surfaced and
-fixed 4 real bugs in one incident chain: (1) `get_access_token` re-authenticated on every call, ~100
-requests/25min tripped CDSE's identity-service rate limit (403) — now cached until near-expiry; (2)
-`stage_inventory` wrote to disk only once at the end — a crash lost all progress — now checkpoints
-per-district and resumes; (3) `district.geojson` has two "Bilaspur" polygons (Himachal Pradesh **and**
-Chhattisgarh, no state field) — `_district_polygons` was silently processing both as the same district;
-now requires explicit `district_states` disambiguation, raises if ambiguous+unconfigured; (4)
-`STAC_RETRY_POLICY`'s 5-retry/~31s budget wasn't enough for *sustained* request volume (a real, different
-failure mode from the isolated 429 it was built for) — bumped to 8/~6m20s. All fixes committed, tested
-(781/781 pass across the three code fixes), pushed. **P5 prerequisite 1 of 2 (CDSE/SNAP production store):
-inventory stage done, `dem`/`download`/`sar`/`composite` stages remain — real downloads + SAR terrain
-processing, the expensive part, not started this session.** P5 prerequisite 2 of 2 (OBS-034 general
-per-fold mask refit) also not started. **P5 still not entered.**
+**Current task:** **Production build, `inventory` + `dem` stages DONE (2026-09-13) for `region=primary`.**
+`inventory`: real CDSE STAC search across all 19 `primary.yaml` districts × 8 seasons (152 district-season
+cells) — **27,135 scenes found, 1,882 kept after decimation.** `dem`: 19 per-district DEMs, **0 void pixels
+on every one**, 8.8 GB total. Zero errors on the final runs of either — but getting there surfaced and
+fixed **7 real bugs** across two incident chains (full detail: "Live incident" entries in the Task log,
+this date): (1) `get_access_token` re-authenticated on every call, ~100 requests/25min tripped CDSE's
+identity-service rate limit (403) — now cached until near-expiry; (2) `stage_inventory` wrote to disk only
+once at the end — a crash lost all progress — now checkpoints per-district and resumes; (3) `district.geojson`
+has two "Bilaspur" polygons (Himachal Pradesh **and** Chhattisgarh, no state field) — silently processed as
+one district in two scripts — now requires explicit `district_states` disambiguation, raises if
+ambiguous+unconfigured; (4) `STAC_RETRY_POLICY`'s 5-retry/~31s budget wasn't enough for sustained request
+volume — bumped to 8/~6m20s; (5) `download_scenes` checkpointed only once at the end too — now per-scene;
+(6) `tiles_for_aoi` computed DEM tiles from the bbox of the whole scattered-district union (209 tiles
+covering nearly all of India between Himachal Pradesh and Karnataka) — now per-part for a `MultiPolygon`
+(→66 tiles); (7) `acquire_dem`'s mosaic still merged all fetched tiles into one region-wide raster (17.7GB
+and climbing, in-memory first) — `stage_dem` now builds one DEM per district instead. All fixes committed,
+tested (787/787 pass), pushed. **P5 prerequisite 1 of 2 (CDSE/SNAP production store): `inventory`+`dem`
+done, `download`/`sar`/optical/`composite` stages remain — the real scene downloads and SAR terrain
+processing, the most expensive part, not started yet.** P5 prerequisite 2 of 2 (OBS-034 general per-fold
+mask refit) also not started. **P5 still not entered.**
 Prior: **T-063 DONE (2026-09-11) — Statistics (M15).** `evaluation/statistics.py` extended:
 `TestResult` (frozen, `mde` always populated), `mcnemar` (continuity-corrected, reuses T-021's
 `minimum_detectable_effect` at the observed discordant rate, `b+c=0` → "no evidence" not a crash),
@@ -3032,7 +3037,7 @@ reverted, confirmed `git diff` shows zero net change to `03_preprocess.py` from 
   check`/`ruff format --check` clean on all three touched files.
 
 ### Live incident — DEM stage: scattered-region tile blowup + cross-region filename collision
-**Status:** DONE (both fixes); dem stage retry pending
+**Status:** DONE — `dem` stage complete for `region=primary`
 **Started/Completed:** 2026-09-13
 
 **Incident.** Launched `scripts/03_preprocess.py --region primary --stage dem` per plan (dem → download →
@@ -3098,6 +3103,13 @@ note that a scattered-AOI caller must not use it as-is. Cleaned up the wasted 17
   with the broken text — a real self-inflicted mistake, not a deliberate revert. Redone from the plan
   already recorded above (nothing was lost that wasn't already written out in this entry) and re-verified
   clean. 787/787 full suite pass; lint/format clean.
+
+**Final retry: `dem` stage complete for `region=primary`.** All 19 districts built cleanly in ~3.5 min
+total, **0 void pixels on every single one** (full GLO-30 coverage, no GLO-90 backfill needed anywhere in
+this footprint). Total disk: **8.8 GB across 19 per-district DEMs** (890MB down to 99MB each, scaled to
+each district's real size) — vs. the single region-wide mosaic that had already reached 17.7GB and was
+still climbing before being stopped. **This closes the `dem` stage of the CDSE/SNAP production build.**
+Next: `download` → `sar`/optical preprocess → `composite`.
 
 ### T-061 — Metrics (M15)
 **Status:** DONE
