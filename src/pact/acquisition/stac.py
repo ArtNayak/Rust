@@ -8,6 +8,7 @@ API declared in `02-MODULES.md`.
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -28,6 +29,15 @@ _TOKEN_URL = (
 )
 _STAC_URL = "https://stac.dataspace.copernicus.eu/v1"
 _CLIENT_ID = "cdse-public"  # CDSE's documented public client — no client secret
+
+# (username, password) -> (token, monotonic expiry). Module-level, single
+# process (ADR-0026: one operator, not a production platform). Found
+# necessary live (2026-09-12): _search re-authenticated on every call --
+# ~100 password-grant requests in 25 min against a real production-region
+# search tripped CDSE's identity-service rate limit (403, not the already-
+# handled 401-expiry case). See PROGRESS.md "Live incident".
+_TOKEN_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+_TOKEN_EXPIRY_MARGIN_S = 30.0
 
 # CDSE STAC collection ids — live-verified 2026-08-18 (T-022). Sentinel-2
 # L2A per `00-PROJECT-BRIEF.md`'s data sources (surface reflectance, not L1C).
@@ -76,15 +86,23 @@ def get_cdse_credentials() -> tuple[str, str]:
     return username, password
 
 
-def get_access_token(username: str, password: str) -> str:
-    """Exchange CDSE credentials for an OAuth2 access token.
+def get_access_token(username: str, password: str, *, force_refresh: bool = False) -> str:
+    """Exchange CDSE credentials for an OAuth2 access token, cached until near-expiry.
 
     Uses CDSE's documented public-client Resource Owner Password
     Credentials grant (`client_id="cdse-public"`, no client secret).
 
+    A still-valid cached token for this `(username, password)` is reused
+    rather than requesting a new one — CDSE's identity endpoint rate-limits
+    repeated password-grant requests (see `PROGRESS.md` "Live incident",
+    2026-09-12: ~100 fresh-token calls in 25 min drew a 403).
+
     Args:
         username: CDSE account email.
         password: CDSE account password.
+        force_refresh: Skip the cache and request a genuinely new token —
+            for the caller that already knows its cached token is stale
+            (`_search`'s 401-refresh path), never for a routine call.
 
     Returns:
         Bearer access token.
@@ -95,6 +113,12 @@ def get_access_token(username: str, password: str) -> str:
             HTTP status so the failure is actionable, never a bare
             `requests` traceback.
     """
+    key = (username, password)
+    if not force_refresh:
+        cached = _TOKEN_CACHE.get(key)
+        if cached is not None and cached[1] > time.monotonic():
+            return cached[0]
+
     response = requests.post(
         _TOKEN_URL,
         data={
@@ -112,7 +136,10 @@ def get_access_token(username: str, password: str) -> str:
             stage="acquisition",
             reason_code="cdse_auth_failed",
         )
-    token: str = response.json()["access_token"]
+    body = response.json()
+    token: str = body["access_token"]
+    expires_in = float(body.get("expires_in", 300))
+    _TOKEN_CACHE[key] = (token, time.monotonic() + expires_in - _TOKEN_EXPIRY_MARGIN_S)
     return token
 
 
@@ -294,7 +321,7 @@ def _search(
     except APIError as exc:
         if getattr(exc, "status_code", None) != 401:
             raise
-        token = get_access_token(username, password)  # refresh
+        token = get_access_token(username, password, force_refresh=True)  # cached one is stale
         client = open_stac_client(token)
         items = _run_search(client, collection, aoi, start, end)  # retry once; a 2nd failure raises
     return [_item_to_scene_meta(item, sensor) for item in items]

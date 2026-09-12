@@ -128,9 +128,28 @@ def _read_inv(path: Path) -> gpd.GeoDataFrame:
 # here. If the pilot graduates to the full multi-district run, it should move to
 # an `acquisition` module function with a 02-MODULES.md entry — not stay a script.
 def stage_inventory(cfg) -> None:
+    """Search every (district, season) and write the C-04 inventory.
+
+    Checkpointed **per district** to `<region>_inventory_full.parquet`: a
+    crash partway through only loses the in-flight district's searches, not
+    the whole run. (Live incident, 2026-09-12: a mid-loop CDSE 403 lost all
+    51 already-completed district-season searches because this used to
+    write only once, at the very end — see `PROGRESS.md` "Live incident".)
+    A district already present in that file on start is skipped.
+    """
     districts = _district_polygons(cfg)
+    full_path = _inv_path(cfg).with_name(f"{cfg.region.name}_inventory_full.parquet")
+
     frames: list[pd.DataFrame] = []
+    done: set[str] = set()
+    if full_path.exists():
+        frames.append(_read_inv(full_path))
+        done = set(frames[0]["district"].unique())
+        _LOGGER.info("inventory: resuming, %d district(s) already done", len(done))
+
     for _, drow in districts.iterrows():
+        if drow["district"] in done:
+            continue
         for season in cfg.region.seasons:
             start, end = _season_window(cfg, int(season))
             aoi = drow.geometry
@@ -146,6 +165,11 @@ def stage_inventory(cfg) -> None:
                 int(season) + 1,
                 len(inv),
             )
+        # Checkpoint after every district, not just at the very end.
+        partial = pd.concat(frames, ignore_index=True)
+        partial = partial.drop_duplicates(subset="scene_id", keep="first").reset_index(drop=True)
+        _write_inv(partial, full_path)
+
     full = pd.concat(frames, ignore_index=True)
     # A scene straddling both districts appears twice; keep the first tag (C-04
     # PK is scene_id). Recorded as a known simplification in the re-eval.
@@ -154,7 +178,7 @@ def stage_inventory(cfg) -> None:
     out = _inv_path(cfg)
     # The revisit report (criterion 2) is computed on the FULL inventory — real
     # gap statistics — while only the decimated set is downloaded (disk budget).
-    _write_inv(full, out.with_name(f"{cfg.region.name}_inventory_full.parquet"))
+    # (full_path was already written per-district above; no need to rewrite it.)
     report = revisit_report(full)
     by_ds = revisit_statistics(full, ["district", "season"])
     report["by_district_season"] = by_ds.to_dict("records")

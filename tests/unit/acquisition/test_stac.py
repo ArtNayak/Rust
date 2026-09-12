@@ -16,6 +16,7 @@ from pystac_client.exceptions import APIError
 from shapely.geometry import MultiPolygon, Polygon, box, mapping
 
 from pact.acquisition.stac import (
+    _TOKEN_CACHE,
     _item_to_scene_meta,
     _platform_code,
     _run_search,
@@ -29,6 +30,13 @@ from pact.core.types import PassDirection
 _AOI = box(75.7, 30.8, 75.9, 31.0)
 _ACQUISITION_TIME = datetime(2023, 1, 10, 13, 4, 25, tzinfo=UTC)
 _CFG = DictConfig({})  # search_s1/search_s2 don't read from cfg — see stac.py's docstring
+
+
+@pytest.fixture(autouse=True)
+def _clear_token_cache() -> None:
+    # _TOKEN_CACHE is module-level state (deliberately, to survive across
+    # calls within one real run) -- must not leak between tests.
+    _TOKEN_CACHE.clear()
 
 
 def _make_item(properties: dict[str, object]) -> pystac.Item:
@@ -76,6 +84,71 @@ def test_get_access_token_raises_clear_error_on_401(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("pact.acquisition.stac.requests.post", _fake_post)
     with pytest.raises(PactError, match="401"):
         get_access_token("user@example.com", "wrong-password")
+
+
+def _fake_token_post(calls: list[int], expires_in: float = 300.0):
+    class _FakeResponse:
+        ok = True
+
+        def json(self) -> dict[str, object]:
+            calls.append(1)
+            return {"access_token": f"token-{len(calls)}", "expires_in": expires_in}
+
+    def _post(*args: object, **kwargs: object) -> _FakeResponse:
+        return _FakeResponse()
+
+    return _post
+
+
+def test_get_access_token_reuses_a_still_valid_cached_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr("pact.acquisition.stac.requests.post", _fake_token_post(calls))
+
+    first = get_access_token("user@example.com", "hunter2")
+    second = get_access_token("user@example.com", "hunter2")
+
+    assert first == second
+    assert len(calls) == 1  # the second call hit the cache, not the network
+
+
+def test_get_access_token_force_refresh_bypasses_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr("pact.acquisition.stac.requests.post", _fake_token_post(calls))
+
+    first = get_access_token("user@example.com", "hunter2")
+    second = get_access_token("user@example.com", "hunter2", force_refresh=True)
+
+    assert first != second
+    assert len(calls) == 2
+
+
+def test_get_access_token_refetches_after_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(
+        "pact.acquisition.stac.requests.post", _fake_token_post(calls, expires_in=60.0)
+    )
+
+    fake_now = [1000.0]
+    monkeypatch.setattr("pact.acquisition.stac.time.monotonic", lambda: fake_now[0])
+
+    first = get_access_token("user@example.com", "hunter2")
+    fake_now[0] += 60.0  # past expiry (60s TTL - 30s margin = expires at +30s)
+    second = get_access_token("user@example.com", "hunter2")
+
+    assert first != second
+    assert len(calls) == 2
+
+
+def test_get_access_token_cache_is_keyed_per_credential(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr("pact.acquisition.stac.requests.post", _fake_token_post(calls))
+
+    get_access_token("user@example.com", "hunter2")
+    get_access_token("other@example.com", "hunter2")
+
+    assert len(calls) == 2  # different username -> not a cache hit
 
 
 # --- _platform_code ---------------------------------------------------------
@@ -203,7 +276,7 @@ def _patch_credentials_and_client(monkeypatch: pytest.MonkeyPatch, token_calls: 
         "pact.acquisition.stac.get_cdse_credentials", lambda: ("user@example.com", "hunter2")
     )
 
-    def _fake_get_access_token(username: str, password: str) -> str:
+    def _fake_get_access_token(username: str, password: str, *, force_refresh: bool = False) -> str:
         token = f"token-{len(token_calls) + 1}"
         token_calls.append(token)
         return token

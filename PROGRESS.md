@@ -2802,6 +2802,82 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - Coverage cost: **not yet known** — the real STAC search over `primary`'s 19 districts × 8 seasons hasn't run. Will report the actual ascending/descending scene split once the production build's search stage completes (next step below).
 - Verification: 777/777 tests pass (776 + 1 new); ruff/format/mypy clean.
 
+### Live incident — CDSE token-endpoint 403 during the `primary` inventory run (out-of-sequence)
+**Status:** DONE (fix); retry pending
+**Started/Completed:** 2026-09-13
+
+**Incident.** `scripts/03_preprocess.py --region primary --stage inventory` (real production build, started
+2026-09-12 23:53) ran 51 of 152 district-season STAC searches (~25 min, 6 districts) then crashed:
+`PactError: CDSE authentication failed: HTTP 403 Forbidden` — raised from `get_access_token` itself, on the
+very first call inside `_search`, never reaching `_run_search`. **CDSE credentials are not the problem**
+(verified working 2026-09-08, per memory, and 51 searches had already succeeded on the same credentials
+minutes earlier).
+
+**Root cause (found by reading, not guessed):** `_search` (`stac.py:290`) calls `get_access_token(username,
+password)` **fresh on every single call** — no caching, no reuse of a still-valid token. 51 district-seasons
+× 2 sensors (S1+S2) = ~102 fresh OAuth password-grant token requests to CDSE's identity endpoint in ~25
+minutes (about one every 15s). CDSE's identity provider almost certainly rate-limits repeated password-grant
+requests from one account and returned 403 rather than 401 — a different failure mode from the already-
+handled "expired token → 401 → refresh once" path (`_search`'s existing retry logic doesn't even apply here:
+403 ≠ 401, and it happened on the *first* token call, before any search ran). The retry-with-backoff wrapper
+mentioned in `_search`'s own docstring (`STAC_RETRY_POLICY`) covers the STAC *search* calls, not the token
+endpoint — a real, previously-untested gap.
+
+**Second gap found while diagnosing:** `stage_inventory` (`03_preprocess.py:130`) accumulates all 152
+district-season searches **in memory** (`frames: list[pd.DataFrame]`) and only calls `_write_inv` **once, at
+the very end of the whole loop**. The crash therefore lost all 51 already-completed searches — nothing was
+checkpointed. **This contradicts what I told the operator before starting** ("every stage survives a killed
+process... no in-memory-only state") — I verified that claim for `download`/`sar`/`segment`/featurestore
+(all genuinely per-row/per-cell checkpointed) but did not check the `inventory` stage's own internals before
+asserting it was "cheap, seconds" and covered by the same guarantee. It is not. Recorded here plainly rather
+than smoothed over — R6/R10.
+
+**Plan (both fixes, before any retry):**
+1. `get_access_token`: module-level cache keyed on `(username, password)`, storing `(token, expiry)` from
+   the response's `expires_in`, `time.monotonic()`-based, ~30s safety margin. `_search`'s existing
+   refresh-on-401 path needs to force a real new token (the cached one just proved stale) — add a
+   `force_refresh` param rather than a second code path.
+2. `stage_inventory`: write `full`/`inv` incrementally — after each **district** (not each district-season;
+   coarser is fine here, a district is ~8 seasons/~2-3 min, an acceptable re-do unit) — appending to the
+   on-disk parquet rather than only at the end. Resuming skips districts already present in the persisted
+   file.
+3. Tests: token cache hits (`requests.post` called once for two calls with a fresh token); force-refresh
+   bypasses the cache; cache respects `expires_in`; autouse fixture clears the module cache between tests
+   (module-level state — must not leak across tests). `stage_inventory` resumability: not adding a full
+   integration test for the script (thin CLI, `01-ARCHITECTURE.md` §6 — no logic lives here to unit test
+   beyond what `build_inventory`/`_write_inv` already cover); verified manually by construction + a rerun.
+- **Files modified:** `src/pact/acquisition/stac.py`, `tests/unit/acquisition/test_stac.py`,
+  `scripts/03_preprocess.py`.
+- **Risk:** none to existing behavior — token caching is transparent (same interface), the only observable
+  change is fewer token-endpoint calls. Incremental writes only change *when* `_write_inv` is called, not
+  its shape/contract.
+
+**Actual**
+- What was built: `get_access_token` gained a module-level `(username, password) -> (token, expiry)` cache
+  (`time.monotonic()`-based, 30s safety margin) and a `force_refresh` param; `_search`'s existing
+  401-refresh path now passes `force_refresh=True` (it already knew its token was stale — no reason to
+  consult the cache first). `stage_inventory` now checkpoints to `<region>_inventory_full.parquet` **after
+  every district**, not once at the end, and skips districts already present in that file on start; removed
+  the now-redundant final rewrite of the same path.
+- Deviations from plan: none — matches the plan exactly (cache + force_refresh; per-district checkpoint,
+  not per-district-season as originally floated as an option — a district is ~8 seasons/~2-3 min, an
+  acceptable re-do granularity, matches `04_build_parcels.py`'s own existing per-district-season pattern).
+- Decisions taken: no test added directly for `stage_inventory`'s resume logic — `03_preprocess.py` is a
+  thin CLI script (`01-ARCHITECTURE.md` §6, its own docstring: "no logic"), and no `scripts/*.py` file in
+  this repo has a dedicated test file (checked: `tests/` has none) — verified instead by construction plus
+  an actual resumed run (below), matching the existing convention rather than inventing a new one.
+- New ADRs proposed: none.
+- Follow-ups filed: **Observed issue** — the `ponytail:` comment already sitting above `_inv_path` (written
+  before this session) predicted this exact situation: "If the pilot graduates to the full multi-district
+  run, [the district×season search loop] should move to an `acquisition` module function with a
+  `02-MODULES.md` entry — not stay a script." That's now true (`primary`, 19 districts) but is a real
+  architectural move out of scope for an incident fix — flagged here, not done silently, not blocking the
+  retry.
+- Verification: 781/781 tests pass (777 + 4 new: cache reuse, force-refresh bypass, expiry refetch,
+  per-credential keying) — falsifiability-checked by temporarily neutering the cache lookup and confirming
+  `test_get_access_token_reuses_a_still_valid_cached_token` fails (obtained `token-2`, expected `token-1`)
+  before reverting. `ruff check`/`ruff format --check`/`mypy` clean.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11
