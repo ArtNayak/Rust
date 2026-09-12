@@ -2919,6 +2919,24 @@ geoBoundaries spells some Indian state names with them (e.g. "Himāchal Pradesh"
   the 19 in `primary.yaml` before any other region config reuses this district list — not done here (out of
   scope for this incident, no other region currently needs it).
 
+**Third incident, same run.** Retried with both fixes: no 403, resume correctly skipped Bilaspur, Kangra
+started clean — then `MaxRetryError: "too many 429 error responses"` on Kangra's 2nd season, from the STAC
+*search* API itself (not the token endpoint — a different, already-partially-handled failure mode:
+`STAC_RETRY_POLICY` already retries 429/5xx with backoff, and this exact WAF behavior was already documented
+live on 2026-08-18, "recovered within seconds"). **Root cause: that verification was for an isolated 429; a
+sustained multi-district production search exhausts the existing 5-retry/~31s backoff budget** — a
+token-bucket-style WAF limit that recovers, just not within 31s under continuous request volume (every STAC
+page, including pagination follow-ups, already routes through the same `StacApiIO(max_retries=STAC_RETRY_POLICY)`
+— confirmed by reading `open_stac_client`, so this is genuinely the single choke point, not one of several).
+**Fix:** `STAC_RETRY_POLICY` (`core/constants.py`) `total` 5→8, `backoff_factor` 1.0→2.0 (~6m20s max if every
+retry escalates, honours `Retry-After` first when CDSE sends one — almost always far less in practice). Used
+by 4 files (`stac.py`, `download.py`, `preprocess_sar/calibrate.py`, `preprocess_sar/dem.py`) — fixing the
+shared constant fixes all of them, no new pacing mechanism added (rejected a client-side throttle as
+unnecessary surgery once confirmed the existing retry adapter already covers every request).
+- Verification: 781/781 tests pass (no test pins the exact retry numbers — same as before this change,
+  `Retry` is a urllib3 object verified live, per the original 2026-08-18 comment's own convention, not by
+  unit test); `ruff check`/`ruff format --check`/`mypy` clean. Real verification is the next retry, below.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11

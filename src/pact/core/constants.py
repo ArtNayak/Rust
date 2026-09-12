@@ -95,12 +95,27 @@ SELF_REF_TAU_CUTOFF_GDD = 150.0
 # CDSE's STAC API rate-limits per IP (observed live, 2026-08-18: a wide-window
 # search returned HTTP 429 "WAF: Rate limit exceeded" on the second page).
 # No documented quota is published, so this is a general-purpose HTTP retry
-# policy, not a number sourced from CDSE docs: 5 attempts, exponential
-# backoff, retry on 429/5xx, and honour a `Retry-After` header if CDSE sends
-# one. Live-verified this session to recover a real 429 within seconds.
+# policy, not a number sourced from CDSE docs: exponential backoff, retry on
+# 429/5xx, and honour a `Retry-After` header if CDSE sends one.
+#
+# total=5/backoff_factor=1.0 (~31s max) was live-verified 2026-08-18 to
+# recover an ISOLATED 429. It was NOT enough for SUSTAINED load: a real
+# multi-district production search (2026-09-13, `region=primary`) hit
+# repeated 429s across consecutive district-seasons' worth of paginated
+# requests and exhausted the 31s budget (MaxRetryError: "too many 429 error
+# responses"). This is a token-bucket-style WAF limit, not a hard per-request
+# cap -- it recovers, just not within 31s under sustained request volume.
+# total=8/backoff_factor=2.0 (~6m20s max if every retry escalates, almost
+# always far less in practice since Retry-After is honoured when CDSE sends
+# one) is the patience this batch job (unattended, no latency requirement --
+# ADR-0026) can afford. A stricter per-request throttle was considered and
+# rejected: this constant already gates every HTTP request through the
+# shared session/StacApiIO (`stac.py::open_stac_client`, `download.py`,
+# `preprocess_sar/{calibrate,dem}.py`) -- fixing it here fixes every caller,
+# no new pacing mechanism needed.
 STAC_RETRY_POLICY = Retry(
-    total=5,
-    backoff_factor=1.0,
+    total=8,
+    backoff_factor=2.0,
     status_forcelist=(429, 500, 502, 503, 504),
     respect_retry_after_header=True,
     allowed_methods=frozenset({"GET", "POST"}),
