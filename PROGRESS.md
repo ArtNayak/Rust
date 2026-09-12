@@ -3,7 +3,22 @@
 **Current phase:** **P4 (datasets & splits)** — entered 2026-09-06. G0/G1(fallback B)/G2(caveat)/G3(caveat) passed. P4 carried-forward constraints: see the block above the P4 task-status table.
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
-**Current task:** **T-063 DONE (2026-09-11) — Statistics (M15).** `evaluation/statistics.py` extended:
+**Current task:** **Production build, `inventory` stage DONE (2026-09-13) for `region=primary`.** Real CDSE
+STAC search across all 19 `primary.yaml` districts × 8 seasons (152 district-season cells): **27,135 scenes
+found, 1,882 kept after decimation.** Zero errors on the final full run — but getting there surfaced and
+fixed 4 real bugs in one incident chain: (1) `get_access_token` re-authenticated on every call, ~100
+requests/25min tripped CDSE's identity-service rate limit (403) — now cached until near-expiry; (2)
+`stage_inventory` wrote to disk only once at the end — a crash lost all progress — now checkpoints
+per-district and resumes; (3) `district.geojson` has two "Bilaspur" polygons (Himachal Pradesh **and**
+Chhattisgarh, no state field) — `_district_polygons` was silently processing both as the same district;
+now requires explicit `district_states` disambiguation, raises if ambiguous+unconfigured; (4)
+`STAC_RETRY_POLICY`'s 5-retry/~31s budget wasn't enough for *sustained* request volume (a real, different
+failure mode from the isolated 429 it was built for) — bumped to 8/~6m20s. All fixes committed, tested
+(781/781 pass across the three code fixes), pushed. **P5 prerequisite 1 of 2 (CDSE/SNAP production store):
+inventory stage done, `dem`/`download`/`sar`/`composite` stages remain — real downloads + SAR terrain
+processing, the expensive part, not started this session.** P5 prerequisite 2 of 2 (OBS-034 general
+per-fold mask refit) also not started. **P5 still not entered.**
+Prior: **T-063 DONE (2026-09-11) — Statistics (M15).** `evaluation/statistics.py` extended:
 `TestResult` (frozen, `mde` always populated), `mcnemar` (continuity-corrected, reuses T-021's
 `minimum_detectable_effect` at the observed discordant rate, `b+c=0` → "no evidence" not a crash),
 `paired_bootstrap_blocks` (resamples `blocks` not bags per ADR-0021, seeded, CI + `mde=z·SE` from its
@@ -2803,7 +2818,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 - Verification: 777/777 tests pass (776 + 1 new); ruff/format/mypy clean.
 
 ### Live incident — CDSE token-endpoint 403 + district-name collision, `primary` inventory run (out-of-sequence)
-**Status:** DONE (both fixes); retry pending
+**Status:** DONE — `inventory` stage complete for `region=primary`
 **Started/Completed:** 2026-09-13
 
 **Incident.** `scripts/03_preprocess.py --region primary --stage inventory` (real production build, started
@@ -2951,6 +2966,21 @@ check omitted `features=optical` and wrongly looked like a second missing-key bu
 right overrides and confirmed clean. All 152 district-seasons' search results remain checkpointed in
 `primary_inventory_full.parquet`, untouched by this fix — the final retry only needs to run the (cheap)
 decimation + revisit-report tail, not redo any network calls.
+
+**Final retry: `inventory` stage complete for `region=primary`.** Resumed with "19 district(s) already
+done" (correctly recognized every district from the checkpoint, zero re-search), ran decimation + revisit
+report in ~3 seconds: **27,135 scenes found across the full 19-district × 8-season footprint, 1,882 kept
+after decimation** (the `max_optical_per_tile`/`max_sar_per_season` caps just added) →
+`data/interim/inventory/primary_inventory.parquet`. Full inventory (undecimated) and the revisit-quality
+report are also written (`primary_inventory_full.parquet`, `primary_revisit_report.json`) for criterion-2
+gap statistics later. **This closes the `inventory` stage of the CDSE/SNAP production build** (P5
+prerequisite 1 of 2). Remaining stages for that prerequisite: `dem` → `download` → `sar`/optical
+preprocess → composite (`03_preprocess.py --stage {dem,download,sar,composite}`), then `04_build_parcels.py`
+(folds in OBS-034's general per-fold mask refit, P5 prerequisite 2 of 2) → `05_build_featurestore.py` →
+`06_build_splits.py` → Gate G5 re-evaluation. Not started this session — the inventory stage alone
+consumed ~95 minutes of real CDSE traffic and surfaced 4 real bugs; the next stages (actual scene
+downloads, terrain-flattening SAR processing) are the truly expensive part and warrant their own
+session/checkpoint review rather than launching immediately on the back of this one.
 
 ### T-061 — Metrics (M15)
 **Status:** DONE
