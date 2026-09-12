@@ -156,15 +156,24 @@ Critical gates are those whose failure changes the project's claim rather than j
 **Goal.** All baselines including the B6 benchmark, evaluated and **locked**, before PACT exists.
 
 **Entry.** G4 passed (2026-09-11, PASS WITH CAVEAT — `phase-4-gate-reeval`; T-119 build + T-120
-criterion-8 re-close, same day). **Three prerequisites carry into P5 and are not satisfied by the
-entry alone:** (1) the CDSE/SNAP production feature store (the G5 amendment below); (2) a real R5
-hard-transfer region set so all five regimes form; (3) a *demonstrated* per-`(regime, fold)` wheat-mask
-refit — district-modal sowing is **done** (T-120, ADR-0025 2nd amendment: `train_parcel_ids` +
-region-bounded fallback, live-verified on the real 16-fold run), but the mask is only per-fold-exact
-for R2/R4's held-out district on the slice (T-120's leave-one-district-out stand-in) — **not** for
-R1/R3 folds or a train-district composite under R2/R4, which still see the held-out district's C-15
-labels (**OBS-034**, deferred to (1)'s per-fold re-segmentation). See `PROGRESS.md`
-"G4 re-evaluation" → "Fold-forward".
+criterion-8 re-close, same day). **Two prerequisites carry into P5 and are not satisfied by the
+entry alone:** (1) the CDSE/SNAP production feature store (the G5 amendment below); (2) a
+*demonstrated* per-`(regime, fold)` wheat-mask refit — district-modal sowing is **done** (T-120,
+ADR-0025 2nd amendment: `train_parcel_ids` + region-bounded fallback, live-verified on the real
+16-fold run), but the mask is only per-fold-exact for R2/R4's held-out district on the slice (T-120's
+leave-one-district-out stand-in) — **not** for R1/R3 folds or a train-district composite under R2/R4,
+which still see the held-out district's C-15 labels (**OBS-034**, deferred to (1)'s per-fold
+re-segmentation). See `PROGRESS.md` "G4 re-evaluation" → "Fold-forward".
+
+**(Correction, 2026-09-12.)** A third item — "a real R5 hard-transfer region set so all five regimes
+form" — was listed here until this date but is not actually a P5 blocker: `06-EXPERIMENT-PROTOCOL.md`
+§1 (re-instated 2026-09-07, ADR-0032) already states R4/R5 are exploratory and "reported with wide CIs
+where their fold cells are non-empty over the realized footprint, **omitted with a recorded reason
+where they are not**" — the zero-fold-cells case is explicitly anticipated and permitted by the frozen
+protocol, not a gate failure. G5's "B1–B6 ... across R1–R5" criterion below is read consistently with
+this: *attempted* for all five regimes, R4/R5 reported-or-omitted-with-reason per the protocol's own
+terms. Removing this item is a doc correction, not a protocol change (R8/R10 — no primary metric,
+split definition, or threshold moved).
 
 **Work.** B1 NDVI threshold; B2 REDSI threshold; B3 XGBoost on temporal aggregates; B4 1D-CNN; B5 LSTM/GRU; **B6 RustMAE-class re-implementation** with fixed-grid resampling, calendar positional encoding, hard label broadcast, binary head, vanilla MAE, 3/7/14 calendar-day windows; the full metrics and statistics module; run every baseline across all five regimes × ≥5 seeds.
 

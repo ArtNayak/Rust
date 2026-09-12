@@ -2772,6 +2772,15 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 > One entry per task, using the template in `docs/07-CONVENTIONS.md` §10.
 > Append; do not overwrite.
 
+### P5-prereq correction — R5 blocker was stale (doc-only)
+**Status:** DONE
+**Started/Completed:** 2026-09-12
+
+**Plan:** Verify the exact `06-EXPERIMENT-PROTOCOL.md` language on R4/R5 before touching anything (operator asked for the quote first). Confirmed §1: *"R4 (unseen district × unseen season) and R5 are exploratory — reported with wide CIs where their fold cells are non-empty over the realized footprint, **omitted with a recorded reason where they are not**."* This is the 2026-09-07 ADR-0032 re-instatement wording — it explicitly covers the zero-fold-cells case (not just thin folds): "where they are not [non-empty]" = empty. `03-PHASES.md`'s P5-entry prerequisite #2 ("a real R5 hard-transfer region set so all five regimes form") predates or was never reconciled with this and demands something the frozen protocol itself doesn't require.
+
+**Actual:** Removed prerequisite #2 from `03-PHASES.md`'s P5 entry, renumbered the remaining two, and added a dated correction note quoting the protocol language and explaining why G5's "B1–B6 ... across R1–R5" criterion isn't actually in tension with it (attempted-for-all-five, reported-or-omitted-per-protocol). No code touched; no primary metric/split/threshold changed (R8 — this is a documentation correction reconciling two docs, not a protocol amendment). **P5 now has two outstanding prerequisites, not three**: (1) CDSE/SNAP production store + OBS-029, (2) general per-fold wheat-mask refit (OBS-034).
+- Verification: doc-only change; re-read both files after editing to confirm no dangling cross-reference to the removed item elsewhere in the P5 entry.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11
