@@ -2937,6 +2937,21 @@ unnecessary surgery once confirmed the existing retry adapter already covers eve
   `Retry` is a urllib3 object verified live, per the original 2026-08-18 comment's own convention, not by
   unit test); `ruff check`/`ruff format --check`/`mypy` clean. Real verification is the next retry, below.
 
+**Full retry, all three fixes together: complete success on the search itself.** All 19 `primary.yaml`
+districts × 8 seasons (152 district-season cells, ~2 STAC calls each including pagination) searched
+cleanly end to end — **zero 403s, zero 429 exhaustions, zero district collisions** — resuming correctly
+past Bilaspur (already checkpointed) through to Dausa, the last district, over ~95 minutes of continuous
+real CDSE traffic. The only failure left was `_decimate` reading `cfg.region.max_optical_per_tile` /
+`max_sar_per_season`, which `primary.yaml` never defined (only `pilot_ph.yaml`/`slice1_karnataka.yaml`
+had them) — a plain missing-config-key gap, not a repeat of any of the three real bugs above. **Fourth,
+much smaller fix:** added both keys to `primary.yaml`, same values as the other two region configs
+(T-108's disk-budget reasoning applies identically regardless of district count). Verified against the
+actual override set `main()` uses (`region=primary, features=optical, features.n_workers=1`) — my first
+check omitted `features=optical` and wrongly looked like a second missing-key bug; re-checked with the
+right overrides and confirmed clean. All 152 district-seasons' search results remain checkpointed in
+`primary_inventory_full.parquet`, untouched by this fix — the final retry only needs to run the (cheap)
+decimation + revisit-report tail, not redo any network calls.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11

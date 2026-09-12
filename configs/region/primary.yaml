@@ -88,3 +88,13 @@ district_region_groups:
   Bilaspur: hills
   Kangra: hills
   Udham Singh Nagar: hills
+
+# Disk-budget cap for scripts/03_preprocess.py's inventory decimation
+# (_decimate) -- missing here, found live 2026-09-13 when the full-region
+# search (all 19 districts, 152 district-seasons, 0 errors) reached the
+# decimation step and this region config had never carried it. Same values
+# as pilot_ph.yaml/slice1_karnataka.yaml (T-108: "3 windows x tiles -> keep
+# interim count bounded") -- disk usage scales the same way regardless of
+# district count, no reason to pick different numbers for more districts.
+max_optical_per_tile: 1
+max_sar_per_season: 4
