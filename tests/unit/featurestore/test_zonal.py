@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import geopandas as gpd
@@ -12,7 +13,8 @@ from rasterio.transform import from_origin
 from shapely.geometry import box
 
 from pact.core.exceptions import MissingDataError, PactError
-from pact.featurestore.zonal import zonal_stats
+from pact.featurestore.schema import OPT_FEATURES
+from pact.featurestore.zonal import _OPT_DIRECT_BANDS, optical_obs_from_scene, zonal_stats
 
 _CRS = "EPSG:32643"
 
@@ -107,3 +109,162 @@ def test_unknown_stat_raises(raster_5x5: Path) -> None:
     parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 10, 50)], crs=_CRS)
     with pytest.raises(PactError):
         zonal_stats(raster_5x5, parcels, ["bogus_stat"], cfg=None)
+
+
+# --- band / on_missing (T-063-adjacent, Live incident 2026-09-13) -----------
+
+
+def _write_multiband(path: Path, bands: dict[str, np.ndarray], nodata: float = -9999.0) -> None:
+    transform = from_origin(0, 50, 10, 10)
+    names = list(bands)
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=bands[names[0]].shape[0],
+        width=bands[names[0]].shape[1],
+        count=len(names),
+        dtype="float64",
+        crs=_CRS,
+        transform=transform,
+        nodata=nodata,
+    ) as dst:
+        for i, name in enumerate(names, start=1):
+            dst.write(bands[name], i)
+            dst.set_band_description(i, name)
+
+
+def test_zonal_stats_band_by_name_matches_band_by_index(tmp_path: Path) -> None:
+    path = tmp_path / "mb.tif"
+    _write_multiband(path, {"b04": np.full((2, 2), 3.0), "ndvi": np.full((2, 2), 0.5)})
+    parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 20, 50)], crs=_CRS)
+
+    by_name = zonal_stats(path, parcels, ["mean"], cfg=None, band="ndvi")
+    by_index = zonal_stats(path, parcels, ["mean"], cfg=None, band=2)
+    assert by_name.loc[0, "mean"] == pytest.approx(0.5)
+    assert by_index.loc[0, "mean"] == pytest.approx(by_name.loc[0, "mean"])
+
+
+def test_zonal_stats_unknown_band_name_raises(tmp_path: Path) -> None:
+    path = tmp_path / "mb.tif"
+    _write_multiband(path, {"b04": np.full((2, 2), 3.0)})
+    parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 20, 50)], crs=_CRS)
+    with pytest.raises(PactError, match="no band named"):
+        zonal_stats(path, parcels, ["mean"], cfg=None, band="nonexistent")
+
+
+def test_zonal_stats_on_missing_skip_excludes_zero_coverage_parcel(tmp_path: Path) -> None:
+    arr = np.full((2, 2), -9999.0)  # entirely nodata
+    path = tmp_path / "allnodata.tif"
+    _write_multiband(path, {"ndvi": arr})
+    parcels = gpd.GeoDataFrame(
+        {"parcel_id": ["p1", "p2"]},
+        geometry=[box(0, 40, 20, 50), box(0, 40, 20, 50)],
+        crs=_CRS,
+    )
+    out = zonal_stats(path, parcels, ["mean"], cfg=None, band="ndvi", on_missing="skip")
+    assert len(out) == 0, "on_missing='skip' must exclude, not raise, on zero-coverage parcels"
+    with pytest.raises(MissingDataError):
+        zonal_stats(path, parcels, ["mean"], cfg=None, band="ndvi")  # default is still "raise"
+
+
+# --- optical_obs_from_scene ---------------------------------------------------
+
+
+def _make_optical_scene(
+    path: Path, *, ndvi: np.ndarray, cloud_mask: np.ndarray | None = None
+) -> None:
+    """A tiny scene with every `_OPT_DIRECT_BANDS` band present, one real
+    (non-constant) `ndvi` for the heterogeneity/valid_pixel_frac checks,
+    everything else a constant so its zonal mean is trivially known."""
+    bands = {name: np.full(ndvi.shape, 0.1, dtype="float64") for name in _OPT_DIRECT_BANDS}
+    bands["ndvi"] = ndvi.astype("float64")
+    bands["ndre1"] = np.full(ndvi.shape, 0.2, dtype="float64")
+    if cloud_mask is not None:
+        for arr in bands.values():
+            arr[cloud_mask] = np.nan
+    _write_multiband(path, bands, nodata=np.nan)
+
+
+def test_optical_obs_from_scene_hand_computed(tmp_path: Path) -> None:
+    scene = tmp_path / "scene.tif"
+    # 2x2 ndvi grid: one full parcel-covering pixel each of value 0.4/0.6 --
+    # weighted mean over the whole 2x2 parcel below = (0.4+0.4+0.6+0.6)/4 = 0.5.
+    ndvi = np.array([[0.4, 0.6], [0.4, 0.6]])
+    _make_optical_scene(scene, ndvi=ndvi)
+    parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 20, 50)], crs=_CRS)
+    acq = datetime(2023, 12, 1, tzinfo=UTC)
+
+    out = optical_obs_from_scene(
+        scene,
+        parcels,
+        cfg=None,
+        state="Haryana",
+        district="Ambala",
+        season=2023,
+        acquisition_time=acq,
+    )
+
+    assert len(out) == 1
+    row = out.iloc[0]
+    assert row["ndvi"] == pytest.approx(0.5)
+    assert row["b04"] == pytest.approx(0.1)  # constant band, trivial mean
+    assert row["ndvi_std"] == pytest.approx(np.std([0.4, 0.6, 0.4, 0.6]))
+    assert row["ndvi_p90_p10"] > 0  # a real spread, not a fabricated 0
+    assert row["ndre_std"] == pytest.approx(0.0)  # ndre1 was constant
+    assert row["valid_pixel_frac"] == pytest.approx(1.0)  # nothing masked
+    assert row["modality"] == "opt"
+    assert row["quality_flag"] == 0
+    assert bool(row["is_available"]) is True
+    assert np.isnan(row["tau_gdd"])
+    assert np.isnan(row["peer_resid_ndvi"])  # fold-aware -- never set at ingestion
+    assert row["obs_id"] == f"p1_opt_{acq.isoformat()}"
+    # Every declared OPT_FEATURES column is present.
+    assert set(OPT_FEATURES) <= set(out.columns)
+
+
+def test_optical_obs_from_scene_drops_fully_clouded_parcel(tmp_path: Path) -> None:
+    scene = tmp_path / "clouded.tif"
+    ndvi = np.array([[0.5, 0.5], [0.5, 0.5]])
+    _make_optical_scene(scene, ndvi=ndvi, cloud_mask=np.array([[True, True], [True, True]]))
+    parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 20, 50)], crs=_CRS)
+
+    out = optical_obs_from_scene(
+        scene,
+        parcels,
+        cfg=None,
+        state="Haryana",
+        district="Ambala",
+        season=2023,
+        acquisition_time=datetime(2023, 12, 1, tzinfo=UTC),
+    )
+
+    assert len(out) == 0, "a fully clouded parcel is dropped, never a fabricated row"
+
+
+def test_optical_obs_from_scene_partial_cloud_drops_only_the_affected_parcel(
+    tmp_path: Path,
+) -> None:
+    scene = tmp_path / "partial.tif"
+    ndvi = np.full((2, 4), 0.5)
+    # Left half (p1's footprint) clouded; right half (p2's) clear.
+    cloud = np.zeros((2, 4), dtype=bool)
+    cloud[:, :2] = True
+    _make_optical_scene(scene, ndvi=ndvi, cloud_mask=cloud)
+    parcels = gpd.GeoDataFrame(
+        {"parcel_id": ["p1", "p2"]},
+        geometry=[box(0, 40, 20, 50), box(20, 40, 40, 50)],
+        crs=_CRS,
+    )
+
+    out = optical_obs_from_scene(
+        scene,
+        parcels,
+        cfg=None,
+        state="Haryana",
+        district="Ambala",
+        season=2023,
+        acquisition_time=datetime(2023, 12, 1, tzinfo=UTC),
+    )
+
+    assert list(out["parcel_id"]) == ["p2"], "only the clear parcel survives, not both or neither"

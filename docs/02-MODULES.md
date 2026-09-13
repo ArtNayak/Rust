@@ -462,9 +462,30 @@ def qc_report(parcels: gpd.GeoDataFrame) -> dict: ...
 
 ```python
 # zonal.py
-def zonal_stats(raster: Path, parcels: gpd.GeoDataFrame, stats: list[str],
-                cfg) -> pd.DataFrame: ...
+def zonal_stats(raster: Path, parcels: gpd.GeoDataFrame, stats: list[str], cfg, *,
+                band: int | str = 1,
+                on_missing: Literal["raise", "skip"] = "raise") -> pd.DataFrame: ...
     # mean, median, std, p10, p90 — std and p90-p10 are FEATURES (patchiness), not diagnostics
+    # amendment 2026-09-13 (Live incident, CDSE-native optical C-05 ingestion):
+    # `band` selects a named/indexed band on a multi-band raster (was
+    # always band 1); `on_missing="skip"` excludes a zero-coverage parcel
+    # from the result instead of raising -- for per-scene ingestion, where
+    # a real cloud-masked band ordinarily leaves some parcels uncovered in
+    # that one acquisition (expected, not fatal). Default is unchanged
+    # ("raise", band 1) -- every existing caller's contract is preserved.
+
+def optical_obs_from_scene(scene_path: Path, parcels: gpd.GeoDataFrame, cfg, *,
+                           state: str, district: str, season: int,
+                           acquisition_time: datetime) -> pd.DataFrame: ...
+    # amendment 2026-09-13: assembles C-05 modality="opt" rows from one
+    # preprocess_optical.chain.process_scene output (named bands b02..b12 +
+    # 10 precomputed indices + cloud_proximity_px map 1:1 via zonal_stats;
+    # ndvi_std/ndre_std/ndvi_p90_p10 from ndvi's/ndre1's own distribution;
+    # valid_pixel_frac from the ndvi band's coverage). tau_gdd and the 3
+    # fold-aware residual columns stay null -- never computed at ingestion
+    # (M09/M10's job). A parcel missing any required band for this scene is
+    # dropped, not fabricated. SAR equivalent not yet built -- see
+    # PROGRESS.md "CDSE-native optical C-05 ingestion".
 
 # schema.py
 PARCEL_OBS_SCHEMA: pa.Schema                            # contract C-05

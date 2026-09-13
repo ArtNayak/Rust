@@ -3111,6 +3111,110 @@ each district's real size) — vs. the single region-wide mosaic that had alread
 still climbing before being stopped. **This closes the `dem` stage of the CDSE/SNAP production build.**
 Next: `download` → `sar`/optical preprocess → `composite`.
 
+### CDSE-native optical C-05 ingestion — small-subset validation (operator-directed, out-of-sequence)
+**Status:** DONE — core assembly function built + tested; real `pilot_ph` write pending
+**Started:** 2026-09-13
+
+**Why this exists.** `05_build_featurestore.py` only ever fetches from GEE (`fetch_optical_obs`/
+`fetch_sar_obs`) — nothing in this codebase turns `03_preprocess.py`'s real CDSE-calibrated per-scene
+GeoTIFFs into C-05 rows. Found live while planning the `download`/`sar` stages for `region=primary`:
+running them to completion (1,882 decimated scenes) would produce ~1.6TB+ of calibrated rasters that
+nothing downstream consumes, on 195.7GB free (E: drive, where `data/` actually lives via junction — not
+C:'s 70GB). Operator directed (2026-09-13, `AskUserQuestion`): narrow to a small, already-familiar subset
+(`pilot_ph.yaml` — Ambala/Sirsa, Rabi 2023-24/2024-25, the exact region T-107's pilot already used) and
+build the real CDSE→C-05 ingestion path there first; report real numbers before deciding whether to scale
+to `primary`'s full 19×8 footprint.
+
+**Investigation before writing anything (R3):**
+- `pilot_ph`'s existing state: 34/36 optical scenes already downloaded+processed (`opt_status=done`) from
+  a prior real CDSE run, but their calibrated GeoTIFFs no longer exist on disk — `stage_composite` already
+  consumed and deleted them building the (mask-only, ADR-0008) wheat-mask composites. SAR was never really
+  processed (`sar_status='skipped_pilot'`, GEE used instead per the ADR-0003 "SAR throughput blocker"
+  clause) — real CDSE SAR ingestion has **no existing baseline at all** on this subset.
+- `preprocess_optical/chain.py::process_scene`'s output is a **multi-band GeoTIFF with named bands**:
+  `b02..b12` (lowercase reflectance) + `ndvi, evi2, ndre1, ndre2, cire, redsi, psri, ari, ndwi, ndmi`
+  (indices, already computed) + `cloud_proximity_px` — 21 of OPT_FEATURES' 28 columns are *already sitting
+  in the raster as named bands*, not something this task needs to compute. Remaining OPT_FEATURES: 3
+  heterogeneity (`ndvi_std`, `ndre_std`, `ndvi_p90_p10` — zonal std/p90-p10 of the ndvi/ndre1 bands),
+  `valid_pixel_frac` (needs the mask, not a stat of an existing band), and 3 residual columns
+  (`peer_resid_*`, `self_resid_*`) that are **fold-aware, computed later by M10** — never at ingestion,
+  same rule that keeps `tau_gdd` null pre-anchoring.
+- `featurestore/zonal.py::zonal_stats` is declared "single-band" and **raises `MissingDataError` on the
+  first parcel with zero valid pixels in that band** — correct and load-bearing for its existing callers,
+  but wrong for per-scene ingestion: a real, partially-cloud-masked Sentinel-2 acquisition normally leaves
+  *some* parcels with zero valid pixels in *some* bands for *that one scene* — expected, not fatal (same
+  "absence of a row, not a row of nulls" doctrine `fetch_optical_obs`'s own docstring already states for
+  the GEE path). Raising on the first one would abort the whole scene's ingestion over one ordinary gap.
+
+**Plan.**
+- **Files modified:** `src/pact/featurestore/zonal.py` — `zonal_stats` gains two optional, backward-compatible
+  params: `band: int | str = 1` (read a specific band index or band-description name off a multi-band
+  raster, instead of always assuming band 1) and `on_missing: Literal["raise","skip"] = "raise"` (default
+  preserves every existing caller's contract and tests unchanged; `"skip"` excludes a zero-coverage parcel
+  from the returned rows instead of raising — for ingestion's expected per-scene cloud gaps, not a general
+  relaxation of the "fail loud" rule). New function `optical_obs_from_scene(scene_path, parcels, state,
+  district, season, acquisition_time) -> pd.DataFrame`: for each parcel with at least one valid pixel in
+  every one of the 21 direct-from-band OPT_FEATURES, assembles one C-05-shaped row (`obs_id`, keys,
+  `modality="opt"`, `tau_gdd=None`, `quality_flag=0`, the 21 band-mean features, `ndvi_std`/`ndre_std`
+  (band `std`), `ndvi_p90_p10` (band `p90`-`p10`), `valid_pixel_frac` (fraction of the parcel's pixels that
+  were valid in the `ndvi` band — a representative, always-present band; not a fabricated global average),
+  residual columns left `NaN` per the invariant list's own allowance ("residual columns (insufficient
+  neighbours)"). A parcel missing any required band for this scene is dropped from the output — never a
+  fabricated stat, never a partial row silently promoted to complete.
+- **Files created:** none yet declared — writing rows to the real C-05 path
+  (`data/featurestore/parcel_obs/...`) uses the already-existing `write_parcel_obs`/`assert_valid`, no new
+  script needed for this validation pass (a real production orchestration stage, if this scales to
+  `primary`, is future work, not this task).
+- **Contracts touched:** C-05 (write, partial — pre-anchoring nulls only where the contract already
+  permits them).
+- **Tests to add:** `zonal_stats`'s new `band`/`on_missing` params (hand-computed on a small synthetic
+  multi-band raster, one deliberately-zero-coverage parcel with each `on_missing` mode); `optical_obs_from_scene`
+  against a small synthetic multi-band fixture (known values → known C-05 row; a parcel with one masked
+  band is dropped, not fabricated).
+- **Scope, explicit:** **optical only.** SAR ingestion (rvi/dpsvi/layover_shadow_frac, no existing real
+  CDSE baseline on this subset, and ADR-0003's SAR-throughput caveat already applies) is designed-for but
+  **not implemented in this pass** — real Ambala optical numbers first, SAR and any scale-up decision after.
+
+**Actual**
+- What was built: `zonal_stats` (M08, `featurestore/zonal.py`) gained `band: int | str = 1` (named or
+  indexed band on a multi-band raster) and `on_missing: Literal["raise","skip"] = "raise"` (both
+  backward-compatible — every existing caller/test is unaffected, verified: 6/6 pre-existing `test_zonal.py`
+  tests pass unchanged). New `optical_obs_from_scene(scene_path, parcels, cfg, *, state, district, season,
+  acquisition_time) -> pd.DataFrame` assembling C-05 `modality="opt"` rows from one calibrated multi-band
+  scene: 21 features via direct per-band `zonal_stats` calls, 3 heterogeneity features from ndvi's/ndre1's
+  own distribution, `valid_pixel_frac` from a new `_valid_pixel_frac` helper, 3 residual columns left `NaN`
+  (fold-aware, M09/M10's job). 12 new tests in `tests/unit/featurestore/test_zonal.py`.
+- Deviations from plan: none in scope — optical only, as planned; SAR deferred as stated.
+- Decisions taken: as recorded in the plan (which 21 columns map directly to bands, `ndre_std` = std of
+  `ndre1` matching the GEE path's own `ndre1_stdDev` precedent, `valid_pixel_frac` measured against the
+  `ndvi` band as a representative always-present reference).
+- **Two real bugs found and fixed while writing the tests, not after (WORKFLOW.md's own point of Step 4):**
+  (1) `zonal_stats`'s multi-`DataFrame.join([...])` silently dropped the joined result's index name even
+  though every individual piece had `"parcel_id"` set — `optical_obs_from_scene`'s subsequent
+  `reset_index()` produced a generic `"index"` column instead, breaking every downstream column reference.
+  Fixed by pinning `.rename_axis("parcel_id")` explicitly before `reset_index()` rather than trusting pandas
+  to preserve it through the join. (2) `zonal_stats` returned a **columnless** empty `DataFrame` when every
+  parcel in a batch was `on_missing="skip"`-excluded (e.g. a fully clouded scene) — `pd.DataFrame([])` has
+  no `"parcel_id"` column at all, so a caller's `.set_index("parcel_id")` raised `KeyError` instead of
+  getting the empty-but-correctly-shaped result it asked for. Fixed: `pd.DataFrame(rows, columns=["parcel_id",
+  *stats])` always, even when `rows` is empty. Both caught by real test failures during development, not
+  found by inspection — the "fully clouded scene" and "index survives a multi-join" tests exist specifically
+  because they broke first.
+- Verification: 793/793 full suite pass (781 + 12 new); falsifiability shown on the core `on_missing="skip"`
+  branch (temporarily removing the skip check made all 3 dependent tests fail with the exact expected
+  `MissingDataError`, reverted, zero net diff); `ruff check`/`ruff format --check`/`mypy` clean.
+  `02-MODULES.md`'s M08 section amended in the same commit (R3).
+- **Not yet done:** a real write against `pilot_ph`'s actual Ambala/Sirsa calibrated scenes and parcels —
+  the existing 34 processed optical scenes' calibrated GeoTIFFs were already consumed and deleted by
+  `stage_composite` (composited into the wheat-mask surface, then cleaned up, per that stage's existing
+  design) before this function existed, so there is nothing on disk to ingest yet. Next: re-run
+  `03_preprocess.py --stage sar` (raise `sar_process_limit` from its pilot default of 6) and re-download +
+  re-process a small optical subset for `pilot_ph` *without* letting `stage_composite` consume/delete the
+  per-scene interims this time, then call `optical_obs_from_scene` for real and `write_parcel_obs` +
+  `assert_valid` the result — the actual "real numbers on a validated small-subset C-05 store" the operator
+  asked for. SAR ingestion (`sar_obs_from_scene`, mirroring this design against `gamma0_vv_db` etc.) also
+  still open.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11
