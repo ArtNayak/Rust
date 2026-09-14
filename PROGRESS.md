@@ -3258,6 +3258,24 @@ to `primary`'s full 19×8 footprint.
   overshoot value via a monkeypatched `_pixel_weights` rather than fighting shapely for a flaky fixture);
   falsifiability confirmed (`git stash` the fix -> test fails with `assert 1.0000000000025702 == 1.0`;
   restored -> passes). Full suite 794/794 (793 + 1 new) green.
+- **Third real bug, next `assert_valid` failure surfaced right after the second fix:** `unflagged_nan` on
+  `peer_resid_ndvi`, all 6958 rows. Root cause: `optical_obs_from_scene` hardcodes `quality_flag = 0`
+  ("clean"), but the 3 peer/self residual columns are *unconditionally* null in every row it ever returns
+  (fold-aware, computed later by M09/M10, never at ingestion — the function's own docstring already says
+  so). `validate.py`'s `unflagged_nan` check requires `quality_flag > 0` wherever a permitted-NaN feature is
+  actually NaN — meaning **every real row this function has ever produced would fail `assert_valid`**, not
+  just this run's data. `05_build_featurestore.py`'s GEE path already handles this correctly (`nan_any` ->
+  `quality_flag = max(quality_flag, nan_any)`); this CDSE-native path never carried the same rule over.
+  **Fix:** `quality_flag = 1` ("partial", per `schema.py`'s own documented values) unconditionally, since
+  the condition (`peer_resid_*`/`self_resid_ndvi` always null here) is unconditional too — no per-row
+  branch needed. Test updated (`test_optical_obs_from_scene_hand_computed`'s `quality_flag == 0` ->
+  `== 1`) and a new end-to-end regression added (`test_optical_obs_from_scene_output_passes_assert_valid`,
+  reindexing to the full C-05 schema the same way `05_build_featurestore.py` does and calling `assert_valid`
+  for real). Falsifiability confirmed (`git stash` the fix -> both tests fail, the new one with the exact
+  live `unflagged_nan`-shaped failure; restored -> pass). Full suite 795/795 (794 + 1 new) green.
+- All three fixes (tiling, `valid_pixel_frac` clip, `quality_flag`) found and fixed *during* this one
+  small-subset validation run, before any of them could reach the full `region=primary` build — exactly
+  the point of validating on a subset first, per the operator's own instruction.
 
 ### T-061 — Metrics (M15)
 **Status:** DONE

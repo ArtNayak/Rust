@@ -338,6 +338,14 @@ def optical_obs_from_scene(
     combined["acquisition_time"] = acquisition_time
     combined["tau_gdd"] = np.nan
     combined["days_since_sowing"] = pd.NA
-    combined["quality_flag"] = 0
+    # 1 ("partial"), not 0 -- the 3 peer/self residual columns just above are
+    # unconditionally null here (fold-aware, computed later by M09/M10, never
+    # at ingestion). `validate.py`'s `unflagged_nan` check requires
+    # quality_flag > 0 wherever a permitted-NaN feature is actually NaN, same
+    # rule `05_build_featurestore.py`'s GEE path already applies (its own
+    # `nan_any` -> `quality_flag = max(quality_flag, nan_any)`) -- live-
+    # verified, 2026-09-15: every real row this function returns failed
+    # `assert_valid` with a hardcoded 0 here.
+    combined["quality_flag"] = 1
     combined["is_available"] = True
     return combined

@@ -13,7 +13,8 @@ from rasterio.transform import from_origin
 from shapely.geometry import box
 
 from pact.core.exceptions import MissingDataError, PactError
-from pact.featurestore.schema import OPT_FEATURES
+from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
+from pact.featurestore.validate import assert_valid
 from pact.featurestore.zonal import (
     _OPT_DIRECT_BANDS,
     _valid_pixel_frac,
@@ -219,13 +220,42 @@ def test_optical_obs_from_scene_hand_computed(tmp_path: Path) -> None:
     assert row["ndre_std"] == pytest.approx(0.0)  # ndre1 was constant
     assert row["valid_pixel_frac"] == pytest.approx(1.0)  # nothing masked
     assert row["modality"] == "opt"
-    assert row["quality_flag"] == 0
+    # 1 ("partial"), not 0 -- the peer/self residual columns below are
+    # unconditionally null here, and validate.py requires quality_flag > 0
+    # wherever a permitted-NaN feature is actually NaN.
+    assert row["quality_flag"] == 1
     assert bool(row["is_available"]) is True
     assert np.isnan(row["tau_gdd"])
     assert np.isnan(row["peer_resid_ndvi"])  # fold-aware -- never set at ingestion
     assert row["obs_id"] == f"p1_opt_{acq.isoformat()}"
     # Every declared OPT_FEATURES column is present.
     assert set(OPT_FEATURES) <= set(out.columns)
+
+
+def test_optical_obs_from_scene_output_passes_assert_valid(tmp_path: Path) -> None:
+    """Live-verified, 2026-09-15: every real row this function ever returned
+    failed `assert_valid` with `unflagged_nan` on `peer_resid_ndvi` -- the 3
+    residual columns are unconditionally null here, but `quality_flag` was
+    hardcoded to 0 ("clean"). Exercises the real C-05 write path end-to-end
+    (reindex to the full schema column set, same as `05_build_featurestore.py`),
+    not just the raw `quality_flag` value."""
+    scene = tmp_path / "scene.tif"
+    _make_optical_scene(scene, ndvi=np.array([[0.4, 0.6], [0.4, 0.6]]))
+    parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 20, 50)], crs=_CRS)
+
+    out = optical_obs_from_scene(
+        scene,
+        parcels,
+        cfg=None,
+        state="Haryana",
+        district="Ambala",
+        season=2023,
+        acquisition_time=datetime(2023, 12, 1, tzinfo=UTC),
+    )
+    for col in (*SAR_FEATURES, *MET_FEATURES):
+        out[col] = np.nan
+    out["days_since_sowing"] = out["days_since_sowing"].astype("Int64")
+    assert_valid(out)  # must not raise
 
 
 def test_valid_pixel_frac_clips_floating_point_overshoot(
