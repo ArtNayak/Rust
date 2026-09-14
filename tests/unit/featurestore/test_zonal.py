@@ -14,7 +14,12 @@ from shapely.geometry import box
 
 from pact.core.exceptions import MissingDataError, PactError
 from pact.featurestore.schema import OPT_FEATURES
-from pact.featurestore.zonal import _OPT_DIRECT_BANDS, optical_obs_from_scene, zonal_stats
+from pact.featurestore.zonal import (
+    _OPT_DIRECT_BANDS,
+    _valid_pixel_frac,
+    optical_obs_from_scene,
+    zonal_stats,
+)
 
 _CRS = "EPSG:32643"
 
@@ -221,6 +226,33 @@ def test_optical_obs_from_scene_hand_computed(tmp_path: Path) -> None:
     assert row["obs_id"] == f"p1_opt_{acq.isoformat()}"
     # Every declared OPT_FEATURES column is present.
     assert set(OPT_FEATURES) <= set(out.columns)
+
+
+def test_valid_pixel_frac_clips_floating_point_overshoot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live-verified, 2026-09-15: a real, fully-covered Ambala parcel's
+    per-pixel polygon-intersection sum came back 1.0000000000025702 --
+    scientifically 1.0, but C-05's `valid_pixel_frac` bound is a hard
+    [0, 1] and `assert_valid` doesn't tolerate a 3e-12 float overshoot.
+    Forces that overshoot deterministically (real geometry noise isn't
+    reproducible on demand) by monkeypatching the one function that
+    produces the weights, rather than fighting shapely for a fixture."""
+    scene = tmp_path / "scene.tif"
+    _make_optical_scene(scene, ndvi=np.array([[0.5, 0.5], [0.5, 0.5]]))
+    parcels = gpd.GeoDataFrame({"parcel_id": ["p1"]}, geometry=[box(0, 40, 20, 50)], crs=_CRS)
+
+    import pact.featurestore.zonal as zonal_mod
+
+    real = zonal_mod._pixel_weights
+
+    def _overshoot(arr, transform, geom, nodata):
+        values, weights = real(arr, transform, geom, nodata)
+        return values, weights * 1.0000000000025702
+
+    monkeypatch.setattr(zonal_mod, "_pixel_weights", _overshoot)
+    frac = _valid_pixel_frac(scene, parcels, band="ndvi")
+    assert frac["p1"] == 1.0  # clipped, not the raw >1.0 the mocked sum implies
 
 
 def test_optical_obs_from_scene_drops_fully_clouded_parcel(tmp_path: Path) -> None:

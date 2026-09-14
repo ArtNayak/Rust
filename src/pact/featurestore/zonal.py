@@ -252,7 +252,13 @@ def _valid_pixel_frac(raster: Path, parcels: gpd.GeoDataFrame, band: int | str) 
             win_transform = src.window_transform(window)
             _, weights = _pixel_weights(arr, win_transform, geom, src.nodata)
             px_area = win_transform.a * -win_transform.e
-            out[parcel["parcel_id"]] = float(weights.sum() * px_area / geom.area)
+            # Real fully-covered parcels round to a hair over 1.0 here (float
+            # noise in the per-pixel polygon-intersection sum, live-verified
+            # against real Ambala parcels, 2026-09-15: max observed
+            # 1.0000000000025702) -- clip to C-05's [0, 1] bound rather than
+            # let a scientifically-meaningless 3e-12 overshoot fail validation.
+            frac = weights.sum() * px_area / geom.area
+            out[parcel["parcel_id"]] = min(1.0, float(frac))
     return pd.Series(out, name="valid_pixel_frac")
 
 

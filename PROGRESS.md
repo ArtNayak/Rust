@@ -3243,9 +3243,21 @@ to `primary`'s full 19×8 footprint.
   `assert False is True`; restored -> passes). Full `tests/unit/preprocess_optical/` suite (52 tests) still
   green. This bug would have made the full `region=primary` production build (19 districts x 8 seasons x
   many scenes) impractically slow, so worth catching now rather than at scale.
-- Killed the stuck pre-fix run, deleted/let overwrite the stale strip-layout interim, re-running
-  `process_scene` + `optical_obs_from_scene` + `write_parcel_obs` + `assert_valid` end-to-end with the fix.
-  Real numbers to follow once this completes.
+- Killed the stuck pre-fix run, deleted/let overwrite the stale strip-layout interim, re-ran with the tiling
+  fix. Both scenes' `process_scene` + `optical_obs_from_scene` completed this time (4174 + 2784 = 6958 opt
+  rows, ~27 min zonal-stats each — a real improvement over "did not finish in an hour", though still slow;
+  scaling this to full production is a separate, later concern, not blocking this subset validation).
+- **Second real bug found, at `assert_valid` time:** `valid_pixel_frac` failed C-05's hard `[0, 1]` bound on
+  119/6958 rows (70 in scene 1 alone). Root cause: `_valid_pixel_frac`'s per-pixel polygon-intersection sum
+  for a genuinely fully-covered real Ambala parcel came back `1.0000000000025702` — float noise in the
+  per-pixel `pixel_box.intersection(geom).area` summation, not a real over-coverage. **Fix:** clip the
+  computed fraction to `1.0` (`min(1.0, float(frac))`) — a scientifically meaningless ~3e-12 overshoot, not a
+  relaxation of the actual bound (R10 does not apply: this is float-precision cleanup at the single
+  computation site, not weakening a real constraint). Regression test added
+  (`test_valid_pixel_frac_clips_floating_point_overshoot`, deterministically reproducing the exact live
+  overshoot value via a monkeypatched `_pixel_weights` rather than fighting shapely for a flaky fixture);
+  falsifiability confirmed (`git stash` the fix -> test fails with `assert 1.0000000000025702 == 1.0`;
+  restored -> passes). Full suite 794/794 (793 + 1 new) green.
 
 ### T-061 — Metrics (M15)
 **Status:** DONE
