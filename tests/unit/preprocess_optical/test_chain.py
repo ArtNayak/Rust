@@ -167,6 +167,12 @@ def test_process_scene_writes_expected_bands(
             "cloud_proximity_px",
         }  # fmt: skip
         assert set(names) == expected
+        # Tiled, not GDAL's default row-strip layout -- M08's zonal_stats
+        # does one small per-parcel windowed read per stat call, thousands
+        # of times per scene; a strip layout was live-verified (2026-09-15)
+        # to make that not finish in over an hour on one real scene.
+        assert ds.profile["tiled"] is True
+        assert ds.block_shapes[0] == (256, 256)
 
 
 def test_process_scene_scl_mask_propagates_to_nan(

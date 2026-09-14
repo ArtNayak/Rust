@@ -3215,6 +3215,38 @@ to `primary`'s full 19×8 footprint.
   asked for. SAR ingestion (`sar_obs_from_scene`, mirroring this design against `gamma0_vv_db` etc.) also
   still open.
 
+**2026-09-15 continuation — real download + a genuine perf bug found and fixed:**
+- Reset the 2 Ambala/2023 optical scenes already `download_status="pending"` in `pilot_ph_inventory.parquet`
+  (T-43RFP, T-43RGP tiles, both 2023-12-20) and ran the real `03_preprocess.py --stage download` against them
+  via CDSE. Both downloaded and checksum-verified in full (`download_status="done"`) — 1.21 GB and 1.20 GB.
+  The download stage picked up 8 more previously-pending scenes too while it ran (checkpointed per-scene, so
+  stopping it early after the 2 target scenes is safe — the ADR-0026 checkpoint infra worked as designed).
+  Live note: this same CDSE download endpoint that looked hung in an earlier session's diagnosis was not
+  actually hung — that was a short shell timeout racing a legitimate multi-minute full-file transfer (the
+  endpoint ignores `Range` on this asset class and returns 200 with the full body, which `_stream_download`
+  already correctly detects and falls back to `wb` overwrite for, per its existing docstring/comment). No
+  code change was needed there; the earlier "hang" diagnosis (curl-subprocess rewrite plan) does not hold up
+  under a longer-timeout re-test and was abandoned.
+- Ran `process_scene` (M05) on both real scenes -> calibrated 21-band interim GeoTIFFs (10980x10980,
+  ~13 min each, real OBS-018 index-clipping noise logged as expected). Then called `optical_obs_from_scene`
+  against real `pilot_ph_parcels.parquet` Ambala/2023 rows (4974 parcels).
+- **Real bug found:** `optical_obs_from_scene`'s ~13 `zonal_stats` passes (one per direct band + ndvi
+  std/p90/p10 + ndre std + valid-frac) over those 4974 parcels did not finish in over an hour on the first
+  scene. Root cause: `_write_interim_geotiff` (M05, `preprocess_optical/chain.py`) wrote GDAL's default
+  row-strip block layout (`blockshapes=(1, 10980)`), not tiled — every small per-parcel windowed read
+  (`zonal_stats` does one per parcel per stat call) forced GDAL to decompress a full 10980-px-wide DEFLATE
+  row strip. ~65k such reads against a strip-layout raster is the real cost, not a hang.
+  **Fix:** added `tiled=True, blockxsize=256, blockysize=256` to the writer's `rasterio.open(..., "w")` call
+  — output values are unchanged, only the on-disk block layout. Regression test added
+  (`test_process_scene_writes_expected_bands` now also asserts `ds.profile["tiled"] is True` and
+  `ds.block_shapes[0] == (256, 256)`); falsifiability confirmed (`git stash` the fix -> test fails with
+  `assert False is True`; restored -> passes). Full `tests/unit/preprocess_optical/` suite (52 tests) still
+  green. This bug would have made the full `region=primary` production build (19 districts x 8 seasons x
+  many scenes) impractically slow, so worth catching now rather than at scale.
+- Killed the stuck pre-fix run, deleted/let overwrite the stale strip-layout interim, re-running
+  `process_scene` + `optical_obs_from_scene` + `write_parcel_obs` + `assert_valid` end-to-end with the fix.
+  Real numbers to follow once this completes.
+
 ### T-061 — Metrics (M15)
 **Status:** DONE
 **Started:** 2026-09-11   **Completed:** 2026-09-11

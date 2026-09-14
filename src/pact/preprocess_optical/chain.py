@@ -251,6 +251,16 @@ def _write_interim_geotiff(
         predictor=3,
         interleave="band",
         bigtiff="YES",
+        # Tiled, not GDAL's default row-strip layout -- zonal_stats (M08)
+        # reads one small per-parcel window per stat call, thousands of
+        # times per scene; a strip layout forces a full 10980-px-wide row
+        # decompress per read. Live-verified, 2026-09-15: on a strip-layout
+        # interim, optical_obs_from_scene's ~13 zonal_stats passes over
+        # 4974 Ambala parcels did not finish in over an hour. 256x256
+        # blocks make each windowed read touch only its own small tile.
+        tiled=True,
+        blockxsize=256,
+        blockysize=256,
     ) as out:
         for i, name in enumerate(names, start=1):
             out.write(bands[name].to_numpy().astype(np.float32), i)
