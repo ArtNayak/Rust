@@ -1,6 +1,172 @@
 # PROGRESS
 
+### T-064 — Seed aggregation
+**Status:** DONE
+**Started:** 2026-09-15   **Completed:** 2026-09-15
+
+**Plan**
+- Files created: `src/pact/evaluation/aggregate.py`, `tests/unit/evaluation/test_aggregate.py`
+- Files modified: none
+- Public API added: `Result` (frozen dataclass — `model`, `regime`, `fold_id`, `seed`,
+  `metrics: dict[str,float]`, `predictions: pd.DataFrame` with C-12 columns `bag_id`/`y_true`/
+  `y_pred`/`block_id`) — the minimal subset of C-11 `RunResult` + C-12 `Predictions` that
+  `aggregate_seeds`/`pool_paired_decisions` need; M14/M16 don't exist yet so there is no
+  existing canonical `Result`/`RunResult` Python type to import. `aggregate_seeds(results:
+  list[Result]) -> pd.DataFrame` (group by `(model, regime, fold_id)`, raise below 5 distinct
+  seeds per group, else mean±sd per metric key). `pool_paired_decisions(results: list[Result])
+  -> pd.DataFrame` (one model/regime's `Result`s across its folds → one bag_id-indexed frame of
+  pooled test-set `y_true`/`y_pred`/`block_id`; raises on a bag_id appearing in two folds —
+  folds must partition their regime's test bags).
+- Contracts touched: C-11 (`RunResult`, partially — metrics only, no persistence), C-12
+  (`Predictions`, partially — in-memory only, no persisted parquet; M16 will do that later)
+- Tests to add: raises below 5 seeds; raises on mixed metric keys within a group; correct
+  mean/sd against hand-computed fixture; `pool_paired_decisions` concatenates disjoint folds
+  correctly; raises on overlapping bag_ids across folds; empty-input edge case
+- Risks / what could break: `Result` is a new type nothing else references yet — if M16 later
+  needs a fuller `RunResult` (full C-11 provenance, persisted JSON), this type gets superseded
+  or wrapped, not fought — call that out explicitly rather than over-building provenance fields
+  no current consumer needs.
+- Defaults assumed: Q14 (≥5 seeds, `08-OPEN-QUESTIONS.md`) — already the ADR-0021 floor, not a
+  new default.
+
+**Actual**
+- What was built: exactly as planned — `src/pact/evaluation/aggregate.py` (`Result`,
+  `aggregate_seeds`, `pool_paired_decisions`) + `tests/unit/evaluation/test_aggregate.py` (11
+  tests). `pool_paired_decisions`'s pooling key ended up being `fold_id` alone (one `Result`
+  per fold is used; duplicate `(model, seed)` rows of the same fold are de-duplicated, not an
+  error) rather than `(fold_id, seed)` — the plan's own wording ("Pooling ... across folds")
+  already implied this, made explicit once `evaluate_index_baseline` (T-065) needed to hand it
+  5 identical-seed `Result`s per fold and not have them silently counted 5×.
+- Deviations from plan: none of substance — the plan's `Result` shape and both functions'
+  raise conditions were implemented exactly as written.
+- Decisions taken: `Result` lives in `evaluation.aggregate` (M15), not `models` — M15 must not
+  import `models` (`01-ARCHITECTURE.md` §6, enforced by `test_evaluation_does_not_import_models`)
+  but `models` may import `evaluation`, so the type has to live on the M15 side for T-065 to
+  reuse it without violating the import-direction rule.
+- Defaults assumed: Q14 (≥5 seeds) — the floor ADR-0021 already sets, not a new default.
+- New ADRs proposed: none.
+- Follow-ups filed: none beyond `## Observed issues` (below).
+- Verification: universal checklist (all items, see T-065's shared verification below — both
+  tasks were verified together in the same test/lint/mypy/full-suite pass); leakage checklist
+  (peer-reference/mask/phenology items N/A — this module touches none of those; "any two folds
+  share a parcel/window" is `pool_paired_decisions`'s own `duplicate_bag_id` guard, exercised
+  for real in T-065's verification run below).
+
+### T-065 — B1/B2 index baselines
+**Status:** DONE
+**Started:** 2026-09-15   **Completed:** 2026-09-15
+
+**Plan**
+- Files created: `src/pact/models/baselines.py`, `tests/unit/models/__init__.py`,
+  `tests/unit/models/test_baselines.py`
+- Files modified: none
+- Public API added: `IndexThresholdClassifier` (frozen dataclass: `index_col`, `threshold`,
+  `below_is_positive`). `bag_index_values(bags, obs, index_col) -> pd.Series` (median raw
+  C-05 `ndvi`/`redsi` across every in-window optical obs of every parcel in each bag; raises
+  `MissingDataError` on a bag with no in-window optical obs — R7, never silently impute).
+  `fit_index_threshold(bags, obs, fold, index_col) -> IndexThresholdClassifier` (restricted to
+  `fold.train_bag_ids` only — LEAKAGE control; grid-searches over observed train values ×
+  {below,above} direction, maximizing train balanced accuracy; raises `PactError` if the train
+  split has only one `label_binary` class). `predict_index_threshold(clf, bags, obs) ->
+  pd.Series`. `evaluate_index_baseline(model_name, index_col, bags, obs, folds, seeds=(1..5))
+  -> list[pact.evaluation.aggregate.Result]` — fits per fold on train, predicts on test,
+  computes `balanced_accuracy`, wraps as one `Result` per `(fold, seed)` (deterministic
+  classifier ⇒ identical metric across the 5 seeds, `sd=0` — a real, honest report of zero
+  stochastic variance, not a fabricated 5-seed spread).
+- Contracts touched: C-02 (`Bag`, read), C-05 (`ParcelObservation`, read — `ndvi`/`redsi`,
+  `tau_gdd`, `modality=='opt'`), C-07 (`Fold`, read)
+- Reused, not rebuilt: `pact.featurestore.reader.read_parcel_obs` (partition-pruned C-05
+  read), `pact.splits.regimes.load_folds`/`Fold`, `pact.splits.blocks.spatial_blocks` (C-12
+  `block_id`), `pact.evaluation.metrics.balanced_accuracy`, `pact.evaluation.aggregate.Result`
+  (T-064, this session).
+- Tests to add: `bag_index_values` known-input/known-output on a small synthetic obs fixture;
+  raises on a bag with no in-window optical obs; `fit_index_threshold` finds the correct
+  threshold on a separable synthetic fixture; raises on single-class train fold; `predict_
+  index_threshold` reproduces train-set labels on the same separable fixture; `evaluate_
+  index_baseline` end-to-end on a tiny synthetic bags/obs/fold fixture, asserting the emitted
+  `Result`s carry `n=5` identical-metric rows per fold; leakage regression test — perturbing a
+  test-fold-only observation must not change the fitted threshold.
+- Real-data verification (not a substitute for the fixture tests above): running
+  `evaluate_index_baseline` for real over the real `slice1_karnataka_bags.parquet` (16 real
+  bags) × the real `data/processed/splits/{r1_random,r2_spatial,r3_temporal,r4_spatiotemporal}`
+  folds (16 real folds; every real train split has both `label_binary` classes present —
+  checked directly) × the real Karnataka C-05 optical store, for both B1 (`ndvi`) and B2
+  (`redsi`). R5 has 0 real folds on disk — omitted with this recorded reason (ADR-0031/0032
+  precedent: "reported with wide CIs where non-empty, omitted with a recorded reason where
+  not" — this is a doc-established pattern, not a new one invented for T-065).
+- Risks / what could break: 16 bags total, up to 9-bag test sets on some folds — balanced
+  accuracy on these folds will be noisy and is reported as such, never as a headline number
+  (that's G5/reporting's job, out of scope here); `bag_index_values`' per-bag filter loop is
+  O(n_bags × n_obs) — fine at 16 bags, would need vectorizing well before this data scales to
+  full `region=primary`.
+- Defaults assumed: none new — Q14 (≥5 seeds) reused from T-064.
+
+**Actual**
+- What was built: exactly as planned — `src/pact/models/baselines.py`
+  (`IndexThresholdClassifier`, `bag_index_values`, `fit_index_threshold`,
+  `predict_index_threshold`, `evaluate_index_baseline`) + `tests/unit/models/test_baselines.py`
+  (10 tests, `tests/unit/models/__init__.py`).
+- Deviations from plan: the leakage-regression test's original design (perturb a test-only
+  bag's observation, assert the fitted threshold is unchanged) turned out to have **no actual
+  detection power** on the separable fixture — the argmax threshold happened to land on the
+  same value whether or not the test bag was leaked into the fit (confirmed by neutering the
+  `bags.loc[fold.train_bag_ids]` restriction and watching the "regression" test still pass).
+  Rewrote it to poison the test-only bag's parcel so it has **zero** rows in `obs`; any code
+  path that touches it while fitting raises `MissingDataError`, so the test is now a direct,
+  decisive check. Re-verified falsifiability against the *rewritten* test: neutering the
+  restriction now makes it fail (raises), confirming the guard is load-bearing this time.
+- Decisions taken: (1) `bag_index_values` uses `median`, not `mean`, across in-window optical
+  obs — robust to the single extreme outlier a `valid_pixel_frac`/cloud-adjacent scene can
+  produce; not specified by any ADR, a reasonable house choice, not a new open question. (2)
+  Threshold search grid-searches every observed train value in both directions (`below`/
+  `above`) rather than assuming a fixed direction per index — NDVI/REDSI's "high index = more
+  wheat stress" polarity isn't asserted anywhere as a project-wide constant, so direction is
+  fit rather than hardcoded. (3) Bag parcel counts in the real corpus (9,951–22,367 parcels/bag)
+  are far above the M11 `max_instances_per_bag` cap (64) used for the neural pipeline — B1/B2
+  use **every** in-window optical observation of every parcel, uncapped, since there is no
+  bounded-sequence-length constraint here and using the full population is more accurate, not
+  less; this is a real B1/B2-specific choice, not a hidden inconsistency with M11.
+- Defaults assumed: none new.
+- New ADRs proposed: none.
+- Follow-ups filed: none beyond `## Observed issues` (below).
+- **Real-data verification (not fixture tests — see `## Observed issues` for what this
+  surfaced):** ran `evaluate_index_baseline` for both `b1_ndvi` and `b2_redsi` over the real
+  `slice1_karnataka_bags.parquet` (16 real bags, Dharwad/Gadag/Bagalkot, Karnataka) × the real
+  `data/processed/splits/{r1_random,r2_spatial,r3_temporal,r4_spatiotemporal}` folds (16 real
+  folds; confirmed beforehand that every real fold's train split has both `label_binary`
+  classes present) × the real Karnataka C-05 optical feature store (454,256 obs rows). Every
+  fold fit and predicted without error; `aggregate_seeds` and `pool_paired_decisions` (T-064)
+  both ran successfully on the real output (pooling R3's 6 folds' real test predictions gave
+  exactly 16 pooled bags with no `duplicate_bag_id`, matching the real bag count — the leakage
+  guard's real-data pass). B1 (NDVI) per-fold balanced accuracy ranged 0.0–1.0 across the 16
+  folds (mean of fold means ≈0.62); B2 (REDSI) ranged 0.25–1.0 (mean of fold means ≈0.79).
+  **These are real numbers on a 16-bag corpus and are not headline results** — no fold's test
+  set exceeds 9 bags, several test sets are single-class (sklearn's own "class not in y_true"
+  warning fired, expected per `balanced_accuracy`'s documented behavior), and no MDE/
+  significance test has been run — that is later reporting/G5 work, out of T-065's scope. R5
+  omitted (0 real folds on disk, per the ADR-0031/0032-established "omitted with a recorded
+  reason" pattern — not this task's finding, just its second confirmation of it).
+- Verification: universal checklist — all items pass (see commands below). Leakage checklist:
+  peer-reference/mask/phenology-fit items N/A (this module fits none of those); "does this
+  compute any statistic from data outside the current training fold" — yes by design risk, and
+  is exactly what `fit_index_threshold`'s `fold.train_bag_ids` restriction (+ regression test)
+  guards; "do any two folds share a parcel/bag" — checked for real above via
+  `pool_paired_decisions`'s duplicate-free pooling. Scientific-integrity checklist: not yet
+  applicable — B1/B2 are two of six baselines the checklist's "same tuning budget as PACT"/
+  "every reported metric pre-registered" items gate at Gate G5, once all of B1–B6 exist; no
+  number from this task is being reported as a result now. Full suite (816 pass), `ruff check`
+  + `ruff format --check` clean, `mypy` clean, `test_import_rules.py` (14 pass, incl.
+  `test_evaluation_does_not_import_models`), no scratch/tracked-artifact pollution
+  (`git status` clean besides the 2 new source files + 2 new test files + this PROGRESS.md
+  edit).
+
 **Current phase:** **P5 (baselines and benchmark)** — entered 2026-09-15. G0/G1(fallback B)/G2(caveat)/G3(caveat)/G4(caveat) passed. Both P5 prerequisites resolved to the operator's explicit satisfaction (CDSE/SNAP optical path validated end-to-end on a real subset, not yet scaled to full production — OBS-036; per-fold wheat-mask refit accepted open — OBS-034) — see `03-PHASES.md` P5 entry for the full record. P4 carried-forward constraints: see the block above the P4 task-status table.
+**T-064/T-065 DONE (2026-09-15).** T-064 (`evaluation/aggregate.py`: `Result`, `aggregate_seeds`,
+`pool_paired_decisions`, M15) and T-065 (`models/baselines.py`: B1 NDVI / B2 REDSI index-threshold
+classifiers, M13) both complete — full detail in their own entries below. Both were verified
+against the real `slice1_karnataka` corpus (16 real bags × 16 real folds across R1–R4; R5 omitted,
+0 real folds) end-to-end, not just fixtures — real numbers and their caveats logged under OBS-037.
+**Next unblocked task: T-066 (B3 XGBoost baseline, M13, deps T-065 ✓) — not started.**
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
 **Current task:** **Production build, `inventory` + `dem` stages DONE (2026-09-13) for `region=primary`.**
@@ -6096,6 +6262,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|
+| OBS-037 | T-065 real-data verification (2026-09-15) | **Real per-fold test sets in the current 16-bag `slice1_karnataka` corpus are small enough that several are single-class** (e.g. `r1_random` fold_3 test = 3 bags, all `label_binary=False`; several `r3_temporal`/`r4_spatiotemporal` folds similarly). Not a bug — `balanced_accuracy`'s documented behavior (T-061, ADR-0020: "a class entirely absent from `y` contributes no term") handles this correctly, and every real train split does have both classes (checked directly for all 16 real folds before implementing). But it means **B1/B2's real per-fold balanced-accuracy numbers on this corpus are noisy and not headline-quality** (folds range from 0.0 to 1.0) — expected and already anticipated by ADR-0021's power table (100 test bags → ~11pt MDE; here test sets are 1–9 bags), not a new finding, just the first real confirmation of it once an actual baseline ran against the real corpus. Relevant to B3–B6 (T-066+) as they hit the same folds. | Low (expected, not a defect; a reporting reminder for whoever writes up B1–B6, not a code fix) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline |
 | OBS-035 | Live incident audit, `region=primary` (2026-09-13) | `groundtruth/negatives.py`'s `_district_adjacency` keys its adjacency dict on `_normalize_name(shapeName)` over the **whole-India** `district.geojson` layer. "Bilaspur" (Himachal Pradesh and Chhattisgarh — same collision as `03_preprocess.py`/`05_build_featurestore.py`'s `_district_polygons`, OBS-034's sibling bug) normalizes to one key, silently merging both districts' real neighbour sets (verified live: the merged set mixes HP neighbours — Mandi, Hamirpur, Una, Solan, Rupnagar — with Chhattisgarh ones — Korba, Baloda Bazar, Janjgir-Champa, etc.). **Verified harmless to every real result produced so far, not just assumed:** (1) `geocode_survey_unit` (T-105/T-116's actual geocoding path) anchors every district match inside its already-resolved *state* polygon (`_match_within`'s `parent_geom` containment check) — live-tested directly against real boundary data for both Bilaspur/Himachal-Pradesh and Bilaspur/Chhattisgarh, each correctly resolves to its own polygon (lat ~31.4°N vs ~22.2°N) — never touches the buggy whole-India adjacency dict. (2) `build_matched_negatives` (the only caller of `_district_adjacency`) is independently documented (ADR-0021/T-105's tolerance sweep) as structurally 0 strict negatives *because of the ±10-day sowing-window criterion* — 0 persists to 30 days tolerance, first nonzero at 45 — so geography/adjacency was never the binding constraint here, bug or not. (3) The negative pool actually used per ADR-0032 is `build_relaxed_negatives`, which explicitly drops district adjacency entirely and never calls `_district_adjacency`. Not fixed here — same disambiguation pattern as OBS-034's fix would apply, but there is no live caller for it to affect; fix opportunistically if `_district_adjacency`/`build_matched_negatives` is ever revived for a design that isn't sowing-window-bound. | Low (real latent defect, zero verified effect on any real result to date — 2 of 3 reasons are structural/independent of this bug, not luck) | Open, deferred (dead code path) |
 | OBS-034 | T-120 (2026-09-11) | **Slice-1 wheat mask is per-fold-exact only for R2's held-out district and R4, not for R2-train / R1 / R3 composites.** ADR-0006 3rd amendment's true rule is one classifier per fold on that fold's whole train side, applied to every composite → per-fold parcel *geometry*. Slice-1 can't do that: per-fold re-segmentation needs a 16× GEE feature-store re-fetch (infeasible on the `wheatrust-508121` quota). Slice-1 keeps one mask per `(district, season)`, retrained **leave-one-district-out** (T-120): under R2/R4 the held-out district's parcels — *the test set* — are segmented by a provably train-only classifier; but a *train*-district composite's mask still sees the held-out district's C-15 labels, and R1/R3 aren't blocked at all. Third-order: C-15 wheat-mask labels never reach the model, only parcel geometry does. **Precise current scope, restated 2026-09-15 for the P5-entry decision: per-fold-exact for R2/R4's held-out (test) district only; open for R1/R3 folds and for any train-district composite under R2/R4.** | Medium (a real per-P4-fold mask refit — the ADR-0006 control — is *demonstrated* only for the R2/R4 held-out case on slice-1; the general case is not) | **Operator decision (2026-09-15): accepted as an open, forward-visible limitation — P5 entered with this open, not deferred-and-blocking.** Fixing it still needs the CDSE/SNAP production build at full 19-district × 8-season scale (real, just-measured throughput: ~10–13 min/scene calibration + ~27 min/scene zonal stats — on the order of weeks of continuous compute for the full footprint, logged as a separate future optimization task, OBS-036, not started). Cross-referenced from `03-PHASES.md` P5 entry, `06-EXPERIMENT-PROTOCOL.md` §11 (new mandatory stratified-reporting split, 2026-09-15 amendment) and §12 (dated amendment row), and this OBS-034 row — every P5 headline result carries this caveat, same forward-visibility class as the Ambala/2024 anchor-fallback exclusion and the Ambala/2023 39.6% rule. |
 | OBS-036 | CDSE-native optical C-05 subset validation (2026-09-15) | **Zonal-stats/calibration throughput is too slow to run at full `region=primary` production scale as currently implemented.** Real, live-measured costs on one real Ambala/2023 scene against ~5000 parcels: `process_scene` (calibration + masking + 10 indices over a full 10980×10980px MGRS tile) ~10–13 min/scene; `optical_obs_from_scene`'s zonal stats (~13 separate `zonal_stats` calls, each one `rasterio` windowed read per parcel) ~27 min/scene even after fixing the interim-GeoTIFF tiling bug (was "did not finish in over an hour" before that fix). At this rate the full ~1,882-scene decimated `region=primary` inventory is on the order of weeks of continuous compute. **Root cause of the remaining cost (not yet fixed):** `zonal_stats` does one `rasterio` window read per parcel per stat call — ~13 full passes over every parcel per scene, no batching/vectorization across parcels or stat columns. | Medium (blocks scaling the CDSE/SNAP production build and, transitively, OBS-034's general per-fold mask refit — not a correctness bug, a throughput ceiling) | **Open, deferred — logged as a separately-scoped future optimization task per operator instruction (2026-09-15), not started now.** Optimization opportunity: vectorize `zonal_stats` (e.g. `rasterstats`-style batched/vectorized zonal aggregation, or a single multi-band read per scene instead of per-stat-per-parcel windowed reads) and batch reads across parcels sharing a raster window. |
