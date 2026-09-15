@@ -1,0 +1,20 @@
+# B3 baseline (T-066, M13) — XGBoost on per-bag temporal-aggregate features.
+# `models.baselines.bag_temporal_aggregate_features` computes mean/std/min/max
+# of every C-05 SAR/optical/meteorological feature column across a bag's
+# in-window observations, plus a per-modality observation count.
+#
+# Hyperparameter search budget: Q13 default (`08-OPEN-QUESTIONS.md`) — 30
+# Optuna TPE trials, searched once per fold at `cfg.seed` (deterministic),
+# scored on that fold's own `val_bag_ids`. The final per-seed models
+# (`>=5`, ADR-0021) reuse the winning params with `random_state=seed`, so
+# seed-to-seed variance is XGBoost's own real stochastic component
+# (subsample/colsample_bytree/tie-breaking), not fabricated.
+name: b3_xgboost
+n_trials: 30
+search_space:
+  max_depth: [2, 6]
+  learning_rate: [0.01, 0.3]     # sampled log-uniform
+  n_estimators: [20, 200]
+  subsample: [0.5, 1.0]
+  colsample_bytree: [0.5, 1.0]
+  min_child_weight: [1, 5]

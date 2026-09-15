@@ -1,5 +1,98 @@
 # PROGRESS
 
+### T-066 — B3 XGBoost baseline
+**Status:** DONE
+**Started:** 2026-09-15   **Completed:** 2026-09-15
+
+**Plan**
+- Files created: `configs/model/b3_xgboost.yaml` (declared in `01-ARCHITECTURE.md` §4's
+  `configs/model/` listing), `tests/unit/models/test_baselines_b3.py`
+- Files modified: `src/pact/models/baselines.py` (M13 spec lists B1/B2/B3 as the same file,
+  "`models/baselines.py` and `models/shortcut.py`")
+- Public API added: `DEFAULT_B3_FEATURE_COLS` (the 51 C-05 SAR(14)+optical(28)+meteo(9) raw
+  feature columns, module constant). `bag_temporal_aggregate_features(bags, obs, feature_cols=
+  DEFAULT_B3_FEATURE_COLS) -> pd.DataFrame` (per bag: mean/std/min/max of every feature column
+  across every in-window obs of every parcel, skipna — a column absent for a given modality is
+  already NaN by construction in C-05's single-table schema, verified directly against the
+  real store, so no per-modality filtering is needed; plus `n_obs_{sar,opt,met}` counts;
+  raises `MissingDataError` on a bag with zero in-window obs, same failure mode as B1/B2).
+  `B3Model` (frozen dataclass: `booster`, `feature_cols`, `best_params`). `fit_b3_xgboost(bags,
+  obs, fold, cfg) -> B3Model` (Optuna TPE search, `cfg.model.b3_xgboost.n_trials`/
+  `search_space`, scored by `balanced_accuracy` on `fold.val_bag_ids`, searched **once** per
+  fold at `cfg.seed` — not re-searched per evaluation seed; raises on a degenerate train split
+  or an empty `val_bag_ids`). `predict_b3_xgboost(model, bags, obs) -> pd.Series`.
+  `evaluate_b3_xgboost(bags, obs, folds, cfg, seeds=DEFAULT_SEEDS) -> list[Result]` (search once
+  per fold, then refit fresh per seed with `random_state=seed` — real seed-to-seed variance
+  from XGBoost's own stochastic components, not the B1/B2 pattern of 5 identical rows).
+- Contracts touched: C-02 (`Bag`, read), C-05 (`ParcelObservation`, read — all SAR/opt/met
+  feature columns), C-07 (`Fold`, read, including `val_bag_ids` this time).
+- Reused, not rebuilt: everything T-065 already reused (`spatial_blocks`, `balanced_accuracy`,
+  `pact.evaluation.aggregate.Result`), plus the already-pinned `xgboost`/`optuna` deps (`ml`
+  extra, no new dependency).
+- Tests to add: `bag_temporal_aggregate_features` known-input/output on a small fixture
+  (hand-computed mean/std/min/max); confirms a bag with no in-window obs raises; confirms a
+  modality-absent column comes back NaN, not fabricated. `fit_b3_xgboost` restricted to train
+  (leakage regression, same poisoned-test-bag technique as T-065); raises on empty
+  `val_bag_ids`; raises on degenerate train labels. `evaluate_b3_xgboost` end-to-end on a tiny
+  synthetic fixture, asserting 5 seed rows per fold and (falsifiability target) that changing
+  `seed` changes the fitted model's predictions on at least one held-out bag when the search
+  space is wide enough to matter.
+- Real-data verification (not a substitute for fixture tests): run `evaluate_b3_xgboost` over
+  the same real `slice1_karnataka` corpus (16 bags × 16 real folds, R1–R4; R5 omitted, 0 real
+  folds) T-065 already validated against, with the real `configs/model/b3_xgboost.yaml` budget
+  (30 trials).
+- Risks / what could break: 207 aggregate features from ~6-8 train bags is a real, extreme
+  p>>n regime — expected to produce noisy, likely-overfit floor-baseline numbers; documented,
+  not hidden (same treatment as OBS-037). Hyperparameter selection scored on `val_bag_ids` sets
+  as small as 1 bag is close to meaningless as a search signal — real limitation of the corpus
+  size, logged, not fabricated around.
+- Defaults assumed: Q13 (`08-OPEN-QUESTIONS.md` — 30 trials, Optuna TPE, "identical for B6 and
+  B9" is the binding case; T-066's own DoD says "under the standard budget" with no B3-specific
+  number anywhere else in the docs, so Q13's number is taken as that standard). Search space
+  (max_depth/learning_rate/n_estimators/subsample/colsample_bytree/min_child_weight, declared
+  in `configs/model/b3_xgboost.yaml`) is a house choice — no ADR/open-question specifies XGBoost
+  hyperparameter ranges; documented in the config file's own comment, not hidden in code.
+
+**Actual**
+- What was built: exactly as planned - `configs/model/b3_xgboost.yaml`; `src/pact/models/
+  baselines.py` extended in place (not a new file - M13's spec lists B1/B2/B3 as one file) with
+  `DEFAULT_B3_FEATURE_COLS`, `bag_temporal_aggregate_features`, `B3Model`, `fit_b3_xgboost`,
+  `predict_b3_xgboost`, `evaluate_b3_xgboost`; `tests/unit/models/test_baselines_b3.py` (8 tests).
+- Deviations from plan: (1) `bag_temporal_aggregate_features` uses `DataFrame.mean()/.std()/
+  .min()/.max()` directly rather than a single `.agg([...])` call - the `.agg` form hit a real
+  `mypy` overload-resolution failure (a list of aggregation-function name strings doesn't
+  type-check cleanly against pandas' `.agg` overloads) and the four-method form is no more code
+  and fully typed; the now-unused `_B3_AGG_FUNCS` constant was deleted rather than left dangling.
+  (2) Added a `raw_feature_cols` parameter to `fit_b3_xgboost`/`evaluate_b3_xgboost` (defaulting
+  to `DEFAULT_B3_FEATURE_COLS`) that wasn't in the original plan - needed so unit tests could
+  exercise the fit/evaluate path against a small synthetic `obs` fixture (3 columns) instead of
+  requiring all 51 real C-05 columns in every test fixture; a real caller never needs to pass it.
+- Decisions taken: as planned. Hyperparameter search runs **once per fold** at `cfg.seed` (not
+  once per evaluation seed) - re-searching hyperparameters 5x per fold would be wasteful and
+  would conflate "hyperparameter search variance" with "seed variance," muddying what ADR-0021's
+  seed protocol is meant to measure (training-time stochasticity of one fixed configuration).
+- Defaults assumed: Q13 (30 trials, Optuna TPE), as logged in the plan.
+- New ADRs proposed: none.
+- Follow-ups filed: none beyond `## Observed issues` (below, OBS-038).
+- Real-data verification: ran `evaluate_b3_xgboost` over the real `slice1_karnataka` corpus
+  (16 real bags) x the real 16 folds (R1-R4; all 16 had non-empty `val_bag_ids`, confirmed
+  live - no fold needed skipping) x the real Karnataka C-05 optical/SAR/met store (454,256 obs
+  rows), using the real `configs/model/b3_xgboost.yaml` budget (30 trials). Ran end-to-end
+  without error. Per-fold balanced accuracy ranged 0.0-0.8 (mean of fold means ~0.36) with
+  **genuine non-zero seed-to-seed sd in 7 of 16 folds** (0.037-0.447) - confirms XGBoost's real
+  stochastic components produce real variance, unlike B1/B2's uniform `sd=0`. Not a headline
+  number - same MDE/reporting caveat as T-065, logged under OBS-038.
+- Verification: universal checklist - all pass (824-test full suite incl. the 8 new; `ruff
+  check`/`ruff format --check` clean; `mypy` clean after the `.agg` -> per-stat-method fix;
+  `test_import_rules.py` unaffected - no new cross-module import). Leakage checklist: "does this
+  compute any statistic from data outside the current training fold" - yes by design risk,
+  guarded by `fit_b3_xgboost`'s `fold.train_bag_ids`/`fold.val_bag_ids` restriction
+  (regression-tested with the same poisoned-bag technique as T-065; falsifiability confirmed by
+  neutering the restriction and watching the test raise, then restoring it); "any two folds
+  share a bag" - covered by T-065's `pool_paired_decisions` real-data check, unaffected by this
+  task. Scientific-integrity checklist: not yet applicable (Gate G5 gates that, once B1-B6 all
+  exist); no number from this task reported as a result.
+
 ### T-064 — Seed aggregation
 **Status:** DONE
 **Started:** 2026-09-15   **Completed:** 2026-09-15
@@ -161,12 +254,15 @@
   edit).
 
 **Current phase:** **P5 (baselines and benchmark)** — entered 2026-09-15. G0/G1(fallback B)/G2(caveat)/G3(caveat)/G4(caveat) passed. Both P5 prerequisites resolved to the operator's explicit satisfaction (CDSE/SNAP optical path validated end-to-end on a real subset, not yet scaled to full production — OBS-036; per-fold wheat-mask refit accepted open — OBS-034) — see `03-PHASES.md` P5 entry for the full record. P4 carried-forward constraints: see the block above the P4 task-status table.
-**T-064/T-065 DONE (2026-09-15).** T-064 (`evaluation/aggregate.py`: `Result`, `aggregate_seeds`,
-`pool_paired_decisions`, M15) and T-065 (`models/baselines.py`: B1 NDVI / B2 REDSI index-threshold
-classifiers, M13) both complete — full detail in their own entries below. Both were verified
-against the real `slice1_karnataka` corpus (16 real bags × 16 real folds across R1–R4; R5 omitted,
-0 real folds) end-to-end, not just fixtures — real numbers and their caveats logged under OBS-037.
-**Next unblocked task: T-066 (B3 XGBoost baseline, M13, deps T-065 ✓) — not started.**
+**T-064/T-065/T-066 DONE (2026-09-15).** T-064 (`evaluation/aggregate.py`: `Result`,
+`aggregate_seeds`, `pool_paired_decisions`, M15), T-065 (`models/baselines.py`: B1 NDVI / B2
+REDSI index-threshold classifiers, M13), and T-066 (same file: B3 XGBoost on per-bag temporal-
+aggregate features, Optuna-tuned per fold, M13) all complete — full detail in their own entries
+below. All three verified against the real `slice1_karnataka` corpus (16 real bags × 16 real
+folds across R1–R4; R5 omitted, 0 real folds) end-to-end, not just fixtures — real numbers and
+their caveats logged under OBS-037/OBS-038.
+**Next unblocked task: T-067 (B4/B5 deep baselines — 1D-CNN/LSTM, M13, deps T-066 ✓) — not
+started.**
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
 **Current task:** **Production build, `inventory` + `dem` stages DONE (2026-09-13) for `region=primary`.**
@@ -6262,6 +6358,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|
+| OBS-038 | T-066 real-data verification (2026-09-15) | **B3's 207-feature (51 raw cols x mean/std/min/max + 3 counts) temporal-aggregate vector, fit against 6-8 real train bags per fold, is an extreme p>>n regime.** Real numbers: per-fold balanced accuracy ranged 0.0-0.8 across the 16 real folds, with genuine (not fabricated) seed-to-seed sd up to 0.447 in some folds — XGBoost's own stochastic components (subsample/colsample_bytree/split tie-breaking) produce real variance on a model this overparameterized for its train size. Not a bug — this is what B3 (a required benchmark floor per `06-EXPERIMENT-PROTOCOL.md`) *is* on the current corpus, same treatment as OBS-037's B1/B2 finding. Hyperparameter selection scored on `val_bag_ids` sets as small as 1 bag (several real folds) is close to a coin flip as a search signal — a real, documented limitation of the corpus size, not something the search budget or algorithm can fix. Relevant to B4-B6 (T-067+) as they hit the same folds and the same p>>n regime (deep baselines will face it even more acutely). | Low (expected given the corpus size established at Gate G1/ADR-0032; a reporting reminder, not a code defect) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline, same as OBS-037 |
 | OBS-037 | T-065 real-data verification (2026-09-15) | **Real per-fold test sets in the current 16-bag `slice1_karnataka` corpus are small enough that several are single-class** (e.g. `r1_random` fold_3 test = 3 bags, all `label_binary=False`; several `r3_temporal`/`r4_spatiotemporal` folds similarly). Not a bug — `balanced_accuracy`'s documented behavior (T-061, ADR-0020: "a class entirely absent from `y` contributes no term") handles this correctly, and every real train split does have both classes (checked directly for all 16 real folds before implementing). But it means **B1/B2's real per-fold balanced-accuracy numbers on this corpus are noisy and not headline-quality** (folds range from 0.0 to 1.0) — expected and already anticipated by ADR-0021's power table (100 test bags → ~11pt MDE; here test sets are 1–9 bags), not a new finding, just the first real confirmation of it once an actual baseline ran against the real corpus. Relevant to B3–B6 (T-066+) as they hit the same folds. | Low (expected, not a defect; a reporting reminder for whoever writes up B1–B6, not a code fix) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline |
 | OBS-035 | Live incident audit, `region=primary` (2026-09-13) | `groundtruth/negatives.py`'s `_district_adjacency` keys its adjacency dict on `_normalize_name(shapeName)` over the **whole-India** `district.geojson` layer. "Bilaspur" (Himachal Pradesh and Chhattisgarh — same collision as `03_preprocess.py`/`05_build_featurestore.py`'s `_district_polygons`, OBS-034's sibling bug) normalizes to one key, silently merging both districts' real neighbour sets (verified live: the merged set mixes HP neighbours — Mandi, Hamirpur, Una, Solan, Rupnagar — with Chhattisgarh ones — Korba, Baloda Bazar, Janjgir-Champa, etc.). **Verified harmless to every real result produced so far, not just assumed:** (1) `geocode_survey_unit` (T-105/T-116's actual geocoding path) anchors every district match inside its already-resolved *state* polygon (`_match_within`'s `parent_geom` containment check) — live-tested directly against real boundary data for both Bilaspur/Himachal-Pradesh and Bilaspur/Chhattisgarh, each correctly resolves to its own polygon (lat ~31.4°N vs ~22.2°N) — never touches the buggy whole-India adjacency dict. (2) `build_matched_negatives` (the only caller of `_district_adjacency`) is independently documented (ADR-0021/T-105's tolerance sweep) as structurally 0 strict negatives *because of the ±10-day sowing-window criterion* — 0 persists to 30 days tolerance, first nonzero at 45 — so geography/adjacency was never the binding constraint here, bug or not. (3) The negative pool actually used per ADR-0032 is `build_relaxed_negatives`, which explicitly drops district adjacency entirely and never calls `_district_adjacency`. Not fixed here — same disambiguation pattern as OBS-034's fix would apply, but there is no live caller for it to affect; fix opportunistically if `_district_adjacency`/`build_matched_negatives` is ever revived for a design that isn't sowing-window-bound. | Low (real latent defect, zero verified effect on any real result to date — 2 of 3 reasons are structural/independent of this bug, not luck) | Open, deferred (dead code path) |
 | OBS-034 | T-120 (2026-09-11) | **Slice-1 wheat mask is per-fold-exact only for R2's held-out district and R4, not for R2-train / R1 / R3 composites.** ADR-0006 3rd amendment's true rule is one classifier per fold on that fold's whole train side, applied to every composite → per-fold parcel *geometry*. Slice-1 can't do that: per-fold re-segmentation needs a 16× GEE feature-store re-fetch (infeasible on the `wheatrust-508121` quota). Slice-1 keeps one mask per `(district, season)`, retrained **leave-one-district-out** (T-120): under R2/R4 the held-out district's parcels — *the test set* — are segmented by a provably train-only classifier; but a *train*-district composite's mask still sees the held-out district's C-15 labels, and R1/R3 aren't blocked at all. Third-order: C-15 wheat-mask labels never reach the model, only parcel geometry does. **Precise current scope, restated 2026-09-15 for the P5-entry decision: per-fold-exact for R2/R4's held-out (test) district only; open for R1/R3 folds and for any train-district composite under R2/R4.** | Medium (a real per-P4-fold mask refit — the ADR-0006 control — is *demonstrated* only for the R2/R4 held-out case on slice-1; the general case is not) | **Operator decision (2026-09-15): accepted as an open, forward-visible limitation — P5 entered with this open, not deferred-and-blocking.** Fixing it still needs the CDSE/SNAP production build at full 19-district × 8-season scale (real, just-measured throughput: ~10–13 min/scene calibration + ~27 min/scene zonal stats — on the order of weeks of continuous compute for the full footprint, logged as a separate future optimization task, OBS-036, not started). Cross-referenced from `03-PHASES.md` P5 entry, `06-EXPERIMENT-PROTOCOL.md` §11 (new mandatory stratified-reporting split, 2026-09-15 amendment) and §12 (dated amendment row), and this OBS-034 row — every P5 headline result carries this caveat, same forward-visibility class as the Ambala/2024 anchor-fallback exclusion and the Ambala/2023 39.6% rule. |
