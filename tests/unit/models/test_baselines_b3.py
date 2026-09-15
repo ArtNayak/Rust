@@ -44,6 +44,8 @@ def _obs_row(
 ) -> dict:
     return {
         "parcel_id": parcel_id,
+        "district": "D",
+        "season": 2020,
         "modality": "opt",
         "tau_gdd": tau_gdd,
         "ndvi": ndvi,
@@ -55,6 +57,8 @@ def _obs_row(
 def _sar_row(parcel_id: str, tau_gdd: float, gamma0_vv_db: float) -> dict:
     return {
         "parcel_id": parcel_id,
+        "district": "D",
+        "season": 2020,
         "modality": "sar",
         "tau_gdd": tau_gdd,
         "ndvi": np.nan,
@@ -94,6 +98,7 @@ _SEP_BAGS = _bags(
             "tau_end": 100.0,
             "label_binary": label,
             "district": "D",
+            "season": 2020,
             "state": "S",
         }
         for i, label in enumerate([True, False, True, False, True, False, True, False])
@@ -119,29 +124,13 @@ class TestBagTemporalAggregateFeatures:
                     "tau_end": 100.0,
                     "label_binary": True,
                     "district": "D",
+                    "season": 2020,
                     "state": "S",
                 }
             ]
         )
         obs = pd.DataFrame(
-            [
-                {
-                    "parcel_id": "p0",
-                    "modality": "opt",
-                    "tau_gdd": 10.0,
-                    "ndvi": 0.2,
-                    "gamma0_vv_db": np.nan,
-                    "t_mean_c": np.nan,
-                },
-                {
-                    "parcel_id": "p0",
-                    "modality": "opt",
-                    "tau_gdd": 20.0,
-                    "ndvi": 0.4,
-                    "gamma0_vv_db": np.nan,
-                    "t_mean_c": np.nan,
-                },
-            ]
+            [_obs_row("p0", 10.0, 0.2, 0.0, 0.0), _obs_row("p0", 20.0, 0.4, 0.0, 0.0)]
         )
         feats = bag_temporal_aggregate_features(bags, obs, feature_cols=_TINY_FEATURE_COLS)
         assert feats.loc["b0", "ndvi_mean"] == pytest.approx(0.3)
@@ -160,6 +149,7 @@ class TestBagTemporalAggregateFeatures:
                     "tau_end": 100.0,
                     "label_binary": True,
                     "district": "D",
+                    "season": 2020,
                     "state": "S",
                 }
             ]
@@ -179,6 +169,7 @@ class TestBagTemporalAggregateFeatures:
                     "tau_end": 10.0,
                     "label_binary": True,
                     "district": "D",
+                    "season": 2020,
                     "state": "S",
                 }
             ]
@@ -186,6 +177,49 @@ class TestBagTemporalAggregateFeatures:
         obs = pd.DataFrame([_sar_row("p0", 500.0, -10.0)])
         with pytest.raises(MissingDataError, match="no_observations_in_window"):
             bag_temporal_aggregate_features(bags, obs, feature_cols=_TINY_FEATURE_COLS)
+
+    def test_met_matched_by_district_season_not_parcel_id(self) -> None:
+        """OBS-039 follow-up: `met` is stored under a synthetic district-scale
+        `parcel_id` that never appears in any bag's real `parcel_ids` -- it
+        must still be picked up by (district, season) + tau window, not
+        excluded just because its parcel_id doesn't match."""
+        bags = _bags(
+            [
+                {
+                    "bag_id": "b0",
+                    "parcel_ids": ["p0"],
+                    "tau_start": 0.0,
+                    "tau_end": 100.0,
+                    "label_binary": True,
+                    "district": "D",
+                    "season": 2020,
+                    "state": "S",
+                }
+            ]
+        )
+        obs = pd.DataFrame(
+            [
+                {
+                    "parcel_id": "p0",
+                    "district": "D",
+                    "season": 2020,
+                    "modality": "opt",
+                    "tau_gdd": 50.0,
+                    "t_mean_c": np.nan,
+                },
+                {
+                    "parcel_id": "D__district_met",  # synthetic id, not in bag's parcel_ids
+                    "district": "D",
+                    "season": 2020,
+                    "modality": "met",
+                    "tau_gdd": 50.0,
+                    "t_mean_c": 22.5,
+                },
+            ]
+        )
+        feats = bag_temporal_aggregate_features(bags, obs, feature_cols=("t_mean_c",))
+        assert feats.loc["b0", "n_obs_met"] == 1.0
+        assert feats.loc["b0", "t_mean_c_mean"] == pytest.approx(22.5)
 
 
 class TestFitB3Xgboost:

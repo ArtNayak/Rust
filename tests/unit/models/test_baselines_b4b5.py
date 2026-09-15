@@ -63,6 +63,7 @@ def _bag_row(bag_id: str, parcel_id: str, label: bool) -> dict:
         "tau_end": 20.0,
         "label_binary": label,
         "district": "D",
+        "season": 2020,
         "state": "S",
     }
 
@@ -75,6 +76,8 @@ def _obs_rows(
         rows.append(
             {
                 "parcel_id": parcel_id,
+                "district": "D",
+                "season": 2020,
                 "modality": "opt",
                 "tau_gdd": tau,
                 "ndvi": ndvi,
@@ -85,6 +88,8 @@ def _obs_rows(
         rows.append(
             {
                 "parcel_id": parcel_id,
+                "district": "D",
+                "season": 2020,
                 "modality": "sar",
                 "tau_gdd": tau,
                 "ndvi": np.nan,
@@ -137,6 +142,7 @@ class TestResampleBagSeries:
                     "tau_end": 10.0,
                     "label_binary": True,
                     "district": "D",
+                    "season": 2020,
                     "state": "S",
                 }
             ]
@@ -160,6 +166,8 @@ class TestResampleBagSeries:
             [
                 {
                     "parcel_id": "p0",
+                    "district": "D",
+                    "season": 2020,
                     "modality": "opt",
                     "tau_gdd": 0.0,
                     "ndvi": 0.5,
@@ -167,6 +175,8 @@ class TestResampleBagSeries:
                 },
                 {
                     "parcel_id": "p0",
+                    "district": "D",
+                    "season": 2020,
                     "modality": "opt",
                     "tau_gdd": 20.0,
                     "ndvi": 0.5,

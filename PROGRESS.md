@@ -1,5 +1,83 @@
 # PROGRESS
 
+## OBS-039 root-cause + fix (2026-09-15)
+
+**Not a new task — an explicit operator-directed stop before T-068.** T-067's real-data
+verification found `met`'s `tau_gdd` null for 100% of real rows corpus-wide (OBS-039). Given B6
+is the benchmark that gets locked for the rest of the project and RustMAE-class fusion is core
+to its design (`docs/adr/02-data.md` ADR-0002: `cfg.model.modalities` is `{["sar","opt","met"],
+["sar","met"]}` — met is in *every* valid configuration, never optional), the operator directed:
+root-cause it, state the retroactive impact on B1-B3, confirm whether B4/B5's existing
+verification says anything about met loading, fix it, rebuild, and re-verify — before starting
+B6's tuning budget on a comparator that would silently not be the fusion model it claims to be.
+
+**Root cause 1 — met never anchored (a wiring omission, not a join failure).**
+`scripts/05_build_featurestore.py`'s `_thermaltime_stage` called `reindex_to_tau` only for
+`("opt", "sar")`; `_write_stage` built `met` straight from the daily meteo NetCDF with
+`met["tau_gdd"] = np.nan` hardcoded, unconditionally, no anchoring attempted at all. Confirmed
+by code inspection, not inference: `reindex_to_tau` itself raises loudly on any date it can't
+match (`thermaltime.py`), so a *failed* join would have crashed, not silently nulled — this was
+never attempted. Likely reason: `met` is one synthetic district-scale pseudo-parcel with no
+per-parcel sowing anchor in `anch`, and nothing computed a district-representative one for it.
+The neighbouring `s["dpsvi"] = np.nan` line carries a reason comment; this one carried none.
+
+**Fix 1.** `_thermaltime_stage` now anchors `met` to the district-season **modal** sowing date
+(ADR-0025 step 3, `phenology.fallback.district_modal_sowing` — the same rung any parcel without
+a clean optical/SAR fit already falls to), reusing the `anch` frame already loaded in that stage
+(`parcels=anch.reset_index()`, no second file read). `_write_stage`'s met block simplified to
+read the now-anchored parquet instead of rebuilding from the NetCDF. A district-season with no
+eligible modal anchor leaves `tau_gdd` null (unchanged for that cell), never fabricated.
+
+**Root cause 2 — found only after fixing root cause 1, when `n_obs_met` was still 0 for every
+bag.** `models/baselines.py`'s window filter (`obs["parcel_id"].isin(parcel_ids)`) always
+excludes `met`, because `met` carries one synthetic district-level `parcel_id`
+(`f"{district}__district_met"`, C-05: "values repeat per parcel") that never appears in any
+bag's real `parcel_ids` list — confirmed directly (`"Dharwad__district_met" in row["parcel_ids"]
+== False`). This is a real bug in M13's own code, not the featurestore.
+
+**Fix 2.** New shared `_bag_window_obs(obs, row, parcel_ids)` matches a bag's own real parcels
+by `parcel_id`, **or** `met` rows by `(district, season)` — one root-cause fix in a shared
+function, not three separate patches, since `bag_index_values` (B1/B2), `bag_temporal_
+aggregate_features` (B3), and `resample_bag_series` (B4/B5) all had the identical bug. (`bag_
+index_values` itself needed no code change — it already pre-filters to `modality=='opt'` before
+windowing, so `met` was never reachable there regardless — but now routes through the shared
+helper too for consistency.) Test fixtures updated to carry `district`/`season` (previously
+absent, since the bug meant they were never read); one new regression test (`test_met_matched_
+by_district_season_not_parcel_id`), falsifiability-verified.
+
+**(2) Retroactive impact on B1-B3's already-committed results.**
+- **B1/B2: no caveat, no rerun needed.** They only ever use `ndvi`/`redsi` — never touched met.
+- **B3: retroactive caveat was correct, not a defect** — and now resolved by the fix. The
+  numbers already in OBS-038 were computed correctly (XGBoost's native missing-value handling
+  correctly treated the always-NaN MET columns as zero-information, not a computation error);
+  they simply didn't include real MET signal, which is now fixed going forward.
+
+**(3) Did T-067's existing verification say anything about met loading? No — confirmed
+explicitly, not assumed.** The run that passed used `sar_opt_cols` (MET excluded by
+construction); the one run that included MET failed deterministically on `t_min_c`. Both
+findings were accurately recorded as "unverified," not glossed over.
+
+**Real re-verification after both fixes (not claimed without evidence):**
+- Rebuilt `slice1_karnataka`'s featurestore for real: `thermaltime` (met now anchored per
+  district-season, logged per-cell) → `write` (454,256 rows, same counts as before — only
+  `tau_gdd` values differ) → `validate` (all 11 partitions VALID).
+- `met.tau_gdd` populated for all 1,995 real rows corpus-wide (was 0/1,995).
+- B1/B2 real numbers **byte-identical** to the original T-065 run, row for row — confirms the
+  fix touched nothing optical/SAR-side, exactly as expected.
+- B3's real `n_obs_met` now 1-2 per bag (was 0 for every bag even after fix 1 alone — the
+  moment that surfaced root cause 2); real values (e.g. `t_mean_c` ≈ 18-23°C — plausible
+  Karnataka Rabi-season temperatures, not a fabricated placeholder).
+- B4/B5 now succeed on **all 16 real folds with the full 51-column set including MET**
+  (`normalize=False`) — previously this exact configuration failed. `normalize=True` (the
+  production path) is still separately blocked by `cloud_proximity_px`'s per-fold zero-variance
+  finding (T-067's own real-data verification, unrelated to met, `fit_normalizer` correctly
+  refusing rather than being weakened per R10) — not claimed as fixed, because it isn't.
+- Full suite: 835 tests pass (834 + 1 new regression test); `ruff check`/`ruff format --check`
+  clean; `mypy` clean.
+
+**Decision, per explicit operator direction:** proceed to T-068 (B6) now that met is confirmed
+flowing correctly through the real pipeline end-to-end, for real, not assumed.
+
 ### T-067 — B4/B5 deep baselines
 **Status:** DONE
 **Started:** 2026-09-15   **Completed:** 2026-09-15
@@ -404,12 +482,19 @@ aggregate features, Optuna-tuned per fold, M13), and T-067 (same file: B4 1D-CNN
 regularly-resampled per-bag series, M13) all complete — full detail in their own entries below.
 All four verified against the real `slice1_karnataka` corpus (16 real bags × 16 real folds
 across R1–R4; R5 omitted, 0 real folds) end-to-end, not just fixtures — real numbers and their
-caveats logged under OBS-037/OBS-038/OBS-039. **T-067's real run also surfaced two real,
-pre-existing corpus/pipeline gaps outside M13's scope: `cloud_proximity_px` has zero per-fold
-train-slice variance in every one of the 16 real folds (blocks the real leakage-safe-normalized
-production path entirely, `fit_normalizer` correctly refusing rather than being weakened — R10),
-and `met`'s `tau_gdd` is null for 100% of real rows corpus-wide (OBS-039 — silently affects
-B1-B3's already-reported real numbers too, which carry no real meteorological signal).**
+caveats logged under OBS-037/OBS-038. **T-067's real run also surfaced `cloud_proximity_px`
+zero per-fold train-slice variance in every one of the 16 real folds (blocks the real
+leakage-safe-normalized production path, `fit_normalizer` correctly refusing rather than being
+weakened — R10, still open) and OBS-039 (met's `tau_gdd` null for 100% of real rows
+corpus-wide).**
+**OBS-039 root-caused and fixed (2026-09-15), per explicit operator direction, before T-068 —
+full detail in the dedicated entry at the top of this file.** Two independent bugs, both fixed:
+(1) `scripts/05_build_featurestore.py` never anchored `met` at all (fixed: district-modal
+sowing anchor, ADR-0025); (2) `models/baselines.py`'s window filter excluded `met`'s synthetic
+parcel_id regardless of anchoring (fixed: shared `_bag_window_obs` matches `met` by
+`(district, season)`). Featurestore rebuilt and revalidated for real; B1/B2 unchanged
+(byte-identical); B3's real `n_obs_met` now 1-2/bag with real values; B4/B5 now succeed on all
+16 real folds with the full 51-column set including MET. 835 tests pass.
 **Next unblocked task: T-068 (B6 benchmark re-implementation, M13, deps T-067 ✓) — not
 started.**
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
@@ -6507,7 +6592,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|
-| OBS-039 | T-067 real-data verification (2026-09-15) | **`met`'s `tau_gdd` is NULL for 100% of its real rows across all three Karnataka pilot districts** (1,088 Dharwad + 725 Gadag + 182 Bagalkot met rows, 0 with a non-null `tau_gdd`) — `met` was never thermal-time-anchored in this GEE-pilot (`slice1_karnataka`) build, a corpus-wide structural gap, not a per-bag or per-fold fluke. Every consumer that filters obs by `tau_gdd.between(tau_start, tau_end)` (T-065's `bag_index_values`, T-066's `bag_temporal_aggregate_features`, T-067's `resample_bag_series`) therefore structurally excludes 100% of real MET features from every bag, silently — B1-B3 never surfaced this because their NaN-tolerant aggregation (XGBoost's native missing-value handling, or a simple median that's just never computed) absorbed it without erroring; T-067's real run only surfaced it because `resample_bag_series` raises on an entirely-absent, non-`_NAN_PERMITTED_COLS` column, and MET columns aren't (correctly — this isn't a documented NaN-permitted case, it's a real anchoring gap). **Also directly the same root cause named in `cloud_proximity_px`'s Gate-G1/ADR-0032-era corpus concerns and OBS-034's per-fold mask-refit scope** — the slice1_karnataka pilot store's SAR/optical path is real and CDSE-native-validated (T-065/T-066), but its meteorological modality was evidently built through a different (GEE?) path that never ran phenology anchoring. | Medium (every real B1-B6 result reported so far, and every one still to come on this corpus, silently carries zero real meteorological signal — not wrong, but a real, undocumented-until-now gap in what "51 raw feature columns" actually means on this corpus) | Open — outside M13/T-067's scope (M05/M08 phenology-anchoring pipeline, a different module); real per-fold B1-B6 numbers on this corpus should be read as "SAR+OPT effectively, MET nominally" until this is fixed or explicitly re-scoped |
+| OBS-039 | T-067 real-data verification (2026-09-15); root-caused and fixed same day per explicit operator direction, before T-068 | **Two independent, compounding bugs, both now fixed and re-verified — full detail in the "OBS-039 root-cause + fix" dated entry below.** (1) `met` was never thermal-time-anchored in `scripts/05_build_featurestore.py` — `_write_stage` built `met` straight from the daily NetCDF with `tau_gdd` hardcoded `np.nan`, and `_thermaltime_stage` never looped over `met` at all (only opt/sar). Root cause: a genuine wiring omission (no comment, unlike the neighbouring `dpsvi` line's), not a join failure — `met`'s synthetic pseudo-parcel id has no per-parcel sowing anchor of its own, and nothing computed a district-representative one for it. **Fixed:** `_thermaltime_stage` now anchors `met` to the district-season **modal** sowing date (ADR-0025 step 3, `district_modal_sowing`), same rung any parcel without a clean fit falls to. (2) Independently, `models/baselines.py`'s window filter (`obs["parcel_id"].isin(parcel_ids)`) always excluded `met` regardless of its `tau_gdd`, because `met` carries a synthetic district-level `parcel_id` (C-05: "values repeat per parcel") that never appears in any bag's real `parcel_ids` — found only *after* fixing (1), when `n_obs_met` was still 0 for every bag. **Fixed:** new shared `_bag_window_obs` helper matches `met` by `(district, season)` instead of parcel membership; `bag_index_values`/`bag_temporal_aggregate_features`/`resample_bag_series` all route through it now (one fix, not three patches). **Re-verified for real, both fixes together:** rebuilt `slice1_karnataka`'s featurestore (`thermaltime`→`write`→`validate`, all 11 partitions VALID); `met.tau_gdd` populated for all 1,995 real rows corpus-wide; B1/B2's real numbers byte-identical to their original T-065 run (expected — never touched met); B3's real per-fold `n_obs_met` now 1-2 per bag with real values (e.g. `t_mean_c` ~22°C, plausible Rabi-season Karnataka); B4/B5 now succeed on all 16 real folds with the **full 51-column set including MET**, not just the SAR+OPT subset T-067 originally verified. | Resolved (both root causes fixed and re-verified against the real corpus; `cloud_proximity_px`'s separate zero-variance-per-fold blocker on the leakage-safe-normalized (`normalize=True`) production path is unrelated and still open — see T-067's own "Real-data verification" entry above) | Resolved 2026-09-15 |
 | OBS-038 | T-066 real-data verification (2026-09-15) | **B3's 207-feature (51 raw cols x mean/std/min/max + 3 counts) temporal-aggregate vector, fit against 6-8 real train bags per fold, is an extreme p>>n regime.** Real numbers: per-fold balanced accuracy ranged 0.0-0.8 across the 16 real folds, with genuine (not fabricated) seed-to-seed sd up to 0.447 in some folds — XGBoost's own stochastic components (subsample/colsample_bytree/split tie-breaking) produce real variance on a model this overparameterized for its train size. Not a bug — this is what B3 (a required benchmark floor per `06-EXPERIMENT-PROTOCOL.md`) *is* on the current corpus, same treatment as OBS-037's B1/B2 finding. Hyperparameter selection scored on `val_bag_ids` sets as small as 1 bag (several real folds) is close to a coin flip as a search signal — a real, documented limitation of the corpus size, not something the search budget or algorithm can fix. Relevant to B4-B6 (T-067+) as they hit the same folds and the same p>>n regime (deep baselines will face it even more acutely). | Low (expected given the corpus size established at Gate G1/ADR-0032; a reporting reminder, not a code defect) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline, same as OBS-037 |
 | OBS-037 | T-065 real-data verification (2026-09-15) | **Real per-fold test sets in the current 16-bag `slice1_karnataka` corpus are small enough that several are single-class** (e.g. `r1_random` fold_3 test = 3 bags, all `label_binary=False`; several `r3_temporal`/`r4_spatiotemporal` folds similarly). Not a bug — `balanced_accuracy`'s documented behavior (T-061, ADR-0020: "a class entirely absent from `y` contributes no term") handles this correctly, and every real train split does have both classes (checked directly for all 16 real folds before implementing). But it means **B1/B2's real per-fold balanced-accuracy numbers on this corpus are noisy and not headline-quality** (folds range from 0.0 to 1.0) — expected and already anticipated by ADR-0021's power table (100 test bags → ~11pt MDE; here test sets are 1–9 bags), not a new finding, just the first real confirmation of it once an actual baseline ran against the real corpus. Relevant to B3–B6 (T-066+) as they hit the same folds. | Low (expected, not a defect; a reporting reminder for whoever writes up B1–B6, not a code fix) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline |
 | OBS-035 | Live incident audit, `region=primary` (2026-09-13) | `groundtruth/negatives.py`'s `_district_adjacency` keys its adjacency dict on `_normalize_name(shapeName)` over the **whole-India** `district.geojson` layer. "Bilaspur" (Himachal Pradesh and Chhattisgarh — same collision as `03_preprocess.py`/`05_build_featurestore.py`'s `_district_polygons`, OBS-034's sibling bug) normalizes to one key, silently merging both districts' real neighbour sets (verified live: the merged set mixes HP neighbours — Mandi, Hamirpur, Una, Solan, Rupnagar — with Chhattisgarh ones — Korba, Baloda Bazar, Janjgir-Champa, etc.). **Verified harmless to every real result produced so far, not just assumed:** (1) `geocode_survey_unit` (T-105/T-116's actual geocoding path) anchors every district match inside its already-resolved *state* polygon (`_match_within`'s `parent_geom` containment check) — live-tested directly against real boundary data for both Bilaspur/Himachal-Pradesh and Bilaspur/Chhattisgarh, each correctly resolves to its own polygon (lat ~31.4°N vs ~22.2°N) — never touches the buggy whole-India adjacency dict. (2) `build_matched_negatives` (the only caller of `_district_adjacency`) is independently documented (ADR-0021/T-105's tolerance sweep) as structurally 0 strict negatives *because of the ±10-day sowing-window criterion* — 0 persists to 30 days tolerance, first nonzero at 45 — so geography/adjacency was never the binding constraint here, bug or not. (3) The negative pool actually used per ADR-0032 is `build_relaxed_negatives`, which explicitly drops district adjacency entirely and never calls `_district_adjacency`. Not fixed here — same disambiguation pattern as OBS-034's fix would apply, but there is no live caller for it to affect; fix opportunistically if `_district_adjacency`/`build_matched_negatives` is ever revived for a design that isn't sowing-window-bound. | Low (real latent defect, zero verified effect on any real result to date — 2 of 3 reasons are structural/independent of this bug, not luck) | Open, deferred (dead code path) |

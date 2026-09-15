@@ -18,7 +18,8 @@ Stages (run one at a time or `--stage all`):
   sar         GEE S1 → data/interim/gee/<region>_sar_<district>_<season>.parquet
   meteo       CDS ERA5-Land → data/processed/meteo_daily/<district>_<season>.nc
   anchor      per-parcel fallback ladder → C-06 anchoring cols + fallback-rate report
-  thermaltime tau_gdd on the opt/sar rows
+  thermaltime tau_gdd on the opt/sar rows, and on met via the district-modal
+              sowing anchor (OBS-039 fix — met was previously never anchored)
   references  provisional peer/self residuals (single train mask)
   write       assemble C-05 rows (all 3 modalities) → write_parcel_obs
   validate    assert_valid on every partition
@@ -476,11 +477,26 @@ def _iter_ds(cfg):
 
 
 def _thermaltime_stage(cfg) -> None:
-    """Attach `tau_gdd` + `days_since_sowing` to each optical/SAR obs row (ADR-0007)."""
+    """Attach `tau_gdd` + `days_since_sowing` to each optical/SAR/met obs row (ADR-0007).
+
+    **OBS-039 fix.** `met` previously never went through this stage at all —
+    `_write_stage` built it straight from the daily meteo NetCDF with
+    `tau_gdd` hardcoded to `np.nan`, unconditionally, no anchoring attempted.
+    `met` has no per-parcel sowing anchor of its own (it's one synthetic
+    district-scale pseudo-parcel, C-05: "values repeat per parcel"), so it is
+    anchored to the district-season **modal** sowing date (ADR-0025 step 3,
+    `phenology.fallback.district_modal_sowing`) — the same rung any parcel
+    without a clean optical/SAR fit falls through to. A district-season with
+    no eligible modal anchor leaves `met`'s `tau_gdd` null (unchanged
+    behavior for that cell, logged) rather than fabricating one (R7).
+    """
     import numpy as np
     import pandas as pd
     import xarray as xr
 
+    from pact.core.exceptions import MissingDataError
+    from pact.featurestore.schema import MET_FEATURES
+    from pact.phenology.fallback import district_modal_sowing
     from pact.phenology.thermaltime import reindex_to_tau, thermal_time_axis
 
     anch = pd.read_parquet(_anchored_path(cfg)).set_index("parcel_id")
@@ -514,6 +530,43 @@ def _thermaltime_stage(cfg) -> None:
                 len(df),
                 out.name,
             )
+
+        md = (
+            xr.open_dataset(get_paths(cfg).processed / "meteo_daily" / f"{district}_{season}.nc")
+            .to_dataframe()
+            .reset_index()
+        )
+        md = md.dropna(subset=list(MET_FEATURES))  # last day's precip_mm can be absent
+        met = md[["time", *MET_FEATURES]].rename(columns={"time": "acquisition_time"})
+        met["parcel_id"] = f"{district}__district_met"
+        try:
+            modal_sow = district_modal_sowing(district, season, cfg, parcels=anch.reset_index())
+        except MissingDataError:
+            _LOGGER.info(
+                "thermaltime: met/%s/%s — no eligible district-modal sowing anchor, "
+                "tau_gdd stays null",
+                district,
+                season,
+            )
+            met["tau_gdd"] = np.nan
+            met["days_since_sowing"] = pd.NA
+        else:
+            tau = thermal_time_axis(modal_sow, gdd)
+            taued = reindex_to_tau(met, tau)
+            met["tau_gdd"] = taued["tau_gdd"].to_numpy()
+            acq = pd.DatetimeIndex(met["acquisition_time"]).tz_localize(None).normalize()
+            met["days_since_sowing"] = (acq - pd.Timestamp(modal_sow)).days
+        out = _obs_parquet(cfg, "met", district, season)
+        met.to_parquet(out, index=False)
+        n_tau = int(met["tau_gdd"].notna().sum())
+        _LOGGER.info(
+            "thermaltime: met/%s/%s — %d/%d rows anchored → %s",
+            district,
+            season,
+            n_tau,
+            len(met),
+            out.name,
+        )
 
 
 def _references_stage(cfg) -> None:
@@ -602,7 +655,6 @@ def _write_stage(cfg) -> None:
     """Assemble C-05 rows for all three modalities and write the partitioned store."""
     import numpy as np
     import pandas as pd
-    import xarray as xr
 
     from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
     from pact.featurestore.writer import write_parcel_obs
@@ -645,17 +697,10 @@ def _write_stage(cfg) -> None:
         s["pass_direction_code"] = s["pass_direction"].map({"asc": 0.0, "desc": 1.0})
         s["modality"] = "sar"
         # --- met (district-scale, one synthetic parcel_id — C-05 "values repeat per parcel")
-        md = (
-            xr.open_dataset(get_paths(cfg).processed / "meteo_daily" / f"{district}_{season}.nc")
-            .to_dataframe()
-            .reset_index()
-        )
-        md = md.dropna(subset=MET_FEATURES)  # last day's precip_mm can be absent
-        met = md[["time", *MET_FEATURES]].rename(columns={"time": "acquisition_time"})
-        met["parcel_id"] = f"{district}__district_met"
+        # tau_gdd/days_since_sowing come from `_thermaltime_stage`'s district-modal
+        # anchoring (OBS-039 fix) — no longer hardcoded null here.
+        met = pd.read_parquet(_obs_parquet(cfg, "met", district, season))
         met["modality"] = "met"
-        met["tau_gdd"] = np.nan
-        met["days_since_sowing"] = pd.NA
 
         for part in (o, s, met):
             part["state"], part["district"], part["season"] = state, district, season

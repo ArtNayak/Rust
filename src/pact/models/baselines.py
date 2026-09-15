@@ -150,6 +150,30 @@ class IndexThresholdClassifier:
     below_is_positive: bool
 
 
+def _bag_window_obs(obs: pd.DataFrame, row: pd.Series, parcel_ids: set[str]) -> pd.DataFrame:
+    """Obs rows belonging to one bag: its own real parcels, plus `met`.
+
+    `met` is stored once per `(district, season)` under a synthetic
+    `parcel_id` (C-05: "values repeat per parcel" — one row stands in for
+    every real parcel in the district), which never appears in any bag's
+    real `parcel_ids` list. Matching on `parcel_id.isin(parcel_ids)` alone
+    therefore always excludes `met` regardless of its `tau_gdd` — found via
+    T-067's real-data verification (OBS-039 follow-up) after fixing met's
+    anchoring still left every bag's `n_obs_met` at 0. `met` rows are
+    matched by `(district, season)` instead; every other modality still
+    requires real parcel membership. Restricted to `[tau_start, tau_end]`
+    GDD, same as any other window filter in this module.
+    """
+    own_parcel = obs["parcel_id"].isin(parcel_ids)
+    own_district_met = (
+        (obs["modality"] == "met")
+        & (obs["district"] == row["district"])
+        & (obs["season"] == row["season"])
+    )
+    in_window = obs["tau_gdd"].between(row["tau_start"], row["tau_end"])
+    return obs[(own_parcel | own_district_met) & in_window]
+
+
 def bag_index_values(bags: pd.DataFrame, obs: pd.DataFrame, index_col: str) -> pd.Series:
     """Median raw `index_col` across every in-window optical obs of every bag.
 
@@ -351,10 +375,7 @@ def bag_temporal_aggregate_features(
     rows: dict[str, dict[str, float]] = {}
     for bag_id, row in bags.iterrows():
         parcel_ids = set(row["parcel_ids"])
-        window = obs[
-            obs["parcel_id"].isin(parcel_ids)
-            & obs["tau_gdd"].between(row["tau_start"], row["tau_end"])
-        ]
+        window = _bag_window_obs(obs, row, parcel_ids)
         if window.empty:
             raise MissingDataError(
                 f"bag_temporal_aggregate_features: bag {bag_id!r} has no observation in "
@@ -594,10 +615,7 @@ def resample_bag_series(
     cols = list(feature_cols)
     for bag_id, row in bags.iterrows():
         parcel_ids = set(row["parcel_ids"])
-        window = obs[
-            obs["parcel_id"].isin(parcel_ids)
-            & obs["tau_gdd"].between(row["tau_start"], row["tau_end"])
-        ]
+        window = _bag_window_obs(obs, row, parcel_ids)
         if window.empty:
             raise MissingDataError(
                 f"resample_bag_series: bag {bag_id!r} has no observation in "
