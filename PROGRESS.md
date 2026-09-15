@@ -3276,6 +3276,25 @@ to `primary`'s full 19×8 footprint.
 - All three fixes (tiling, `valid_pixel_frac` clip, `quality_flag`) found and fixed *during* this one
   small-subset validation run, before any of them could reach the full `region=primary` build — exactly
   the point of validating on a subset first, per the operator's own instruction.
+- **Final rerun, all three fixes applied: real, validated C-05 store produced end-to-end.**
+  `optical_obs_from_scene` -> 4174 + 2784 = 6958 real opt rows (Ambala/2023, 2 real CDSE-downloaded/
+  checksum-verified/calibrated Sentinel-2 scenes, same acquisition pass, adjacent MGRS tiles T43RFP/T43RGP)
+  -> `assert_valid`: **PASS** -> `write_parcel_obs`: 6958 rows written to
+  `data/featurestore/parcel_obs/state=Haryana/district=Ambala/season=2023/` -> read back via
+  `pyarrow.dataset` and re-verified: 6958 rows, 4973/4974 Ambala/2023 parcels covered (1 got zero valid
+  pixels in both tiles combined — a real, honest gap, not fabricated), 1 unique acquisition timestamp (both
+  tiles are one overpass). Sanity ranges on the real data: `b04` reflectance 0.024–0.447 (within C-05's
+  [0, 1.6] bound), `ndvi` -0.376–0.855, `valid_pixel_frac` max exactly 1.000000 (the clip fix holding),
+  `quality_flag` uniformly 1 (the residual-null fix holding). Full test suite 795/795 green throughout.
+- **Prerequisite 1 (CDSE/SNAP production feature store, optical path) — real numbers delivered, per the
+  operator's instruction, before any decision on scaling to the full 19-district x 8-season `region=primary`
+  footprint.** Open before scaling: (a) zonal-stats throughput (~27 min/scene for one district's ~5000
+  parcels even after the tiling fix — production is ~19 districts x 8 seasons x several scenes each, so
+  this needs a real throughput plan, not just "run it," before committing to the full build); (b) SAR
+  ingestion (`sar_obs_from_scene`, mirroring this design) is still unbuilt — this prerequisite has only
+  been satisfied for the optical modality; (c) `met` modality ingestion into this same CDSE-native path is
+  also unbuilt (the existing `meteo/ingest.py` produces its own artifact, not yet wired to `write_parcel_obs`
+  via this path). Scaling decision deferred to the operator per their own instruction.
 
 ### T-061 — Metrics (M15)
 **Status:** DONE
