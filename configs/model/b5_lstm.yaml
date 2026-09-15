@@ -1,0 +1,8 @@
+# B5 baseline (T-067, M13) — LSTM/GRU on a regularly resampled per-bag
+# series. Same resampling as B4 (models.baselines.resample_bag_series);
+# see configs/model/b4_cnn1d.yaml's comment for the full rationale.
+name: b5_lstm
+hidden_size: 16
+num_layers: 1
+epochs: 100
+lr: 0.01

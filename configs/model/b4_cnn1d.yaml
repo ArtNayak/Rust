@@ -1,0 +1,12 @@
+# B4 baseline (T-067, M13) — 1D-CNN on a regularly resampled per-bag series.
+# Resampling: models.baselines.resample_bag_series aggregates obs across
+# parcels/modalities to one median value per observed tau_gdd, then linearly
+# interpolates (np.interp, edge-constant beyond the observed range) onto a
+# fixed grid (models.baselines._RESAMPLE_GRID_STEP_GDD). Deliberate gap-
+# filling -- B4/B5 resample, unlike PACT (ADR-0008's single narrow B6
+# exception is extended to B4/B5 by 06-EXPERIMENT-PROTOCOL.md's own table).
+name: b4_cnn1d
+hidden_channels: 16
+kernel_size: 3
+epochs: 100
+lr: 0.01

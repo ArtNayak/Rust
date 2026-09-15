@@ -1,5 +1,148 @@
 # PROGRESS
 
+### T-067 — B4/B5 deep baselines
+**Status:** DONE
+**Started:** 2026-09-15   **Completed:** 2026-09-15
+
+**Plan**
+- Files created: `configs/model/b4_cnn1d.yaml`, `configs/model/b5_lstm.yaml` (both declared in
+  `01-ARCHITECTURE.md` §4), `tests/unit/models/test_baselines_b4b5.py`
+- Files modified: `src/pact/models/baselines.py` (M13 lists B4/B5 in the same file as B1-B3)
+- Note on ADR-0008 vs. T-067's DoD: ADR-0008 says "no interpolation... anywhere in the modelling
+  path. The single narrow exception is [B6]." T-067's own DoD text ("these baselines *do*
+  resample — that is what they are") and `06-EXPERIMENT-PROTOCOL.md`'s frozen table ("B4 | 1D-CNN
+  **on resampled series**", "B5 | LSTM/GRU **on resampled series**") both explicitly authorize
+  B4/B5 to resample too. Read as: ADR-0008's prose names B6 because B6 is *the* comparison
+  target: the pre-registered protocol table is the more specific and more recent authority for
+  the full baseline set, so B4/B5 resampling is not a conflict, just an ADR that didn't spell out
+  every non-headline baseline by name. No new ADR needed — the protocol table already settles it.
+- Read-before-extend finding: `models/baselines.py`'s existing `_SAR_FEATURES`/`_OPTICAL_FEATURES`/
+  `_MET_FEATURES` (added in T-065/T-066) duplicate `pact.featurestore.schema.SAR_FEATURES`/
+  `OPT_FEATURES`/`MET_FEATURES`, which already exist and are the canonical source `splits.
+  normalize` itself is built on. Bundling a small fix into this task (import from `featurestore.
+  schema` instead of the hand-copied tuples; verified byte-identical before switching) rather
+  than filing it as a separate Observed issue — it's the exact header block T-067 touches, not
+  new surface area, and R2 calls duplicated logic a defect to fix, not just log.
+- Public API added: `resample_bag_series(bags, obs, feature_cols=DEFAULT_B3_FEATURE_COLS,
+  grid_step_gdd=_RESAMPLE_GRID_STEP_GDD) -> dict[str, np.ndarray]` (per bag: obs aggregated
+  across parcels/modalities to one median value per distinct observed `tau_gdd`, then linearly
+  interpolated — `np.interp`, edge-constant beyond the observed range — onto a fixed grid; raises
+  on a bag with no in-window obs, or a specific column with zero real values in-window). `B4Conv1D`/
+  `B5LSTM` (`nn.Module`s — a single conv/LSTM layer + linear head, binary logit output).
+  `fit_b4_cnn`/`fit_b5_lstm(bags, obs, fold, cfg, seed) -> nn.Module` (full-batch Adam/BCE loop,
+  `torch.manual_seed(seed)`, restricted to `fold.train_bag_ids`; raise on degenerate train
+  labels or ragged per-bag window lengths). `evaluate_b4_cnn`/`evaluate_b5_lstm(bags, obs, folds,
+  cfg, seeds=DEFAULT_SEEDS) -> list[Result]` (per fold: `pact.splits.normalize.fit_normalizer`/
+  `apply_normalizer` — REUSED, not reimplemented, leakage-safe per-fold z-scoring already built
+  in T-115 — then fit+predict per seed with a fresh `torch.manual_seed(seed)`, so seed variance
+  is genuinely the network's own init/training stochasticity, same honesty standard as T-066's
+  XGBoost).
+- Contracts touched: C-02 (`Bag`, read), C-05 (`ParcelObservation`, read), C-07 (`Fold`, read,
+  including `train_parcel_ids` — needed by `fit_normalizer`), C-16 (`Normalizer`, read via reuse).
+- Reused, not rebuilt: `pact.featurestore.schema.{SAR,OPT,MET}_FEATURES`, `pact.splits.normalize.
+  fit_normalizer`/`apply_normalizer` (T-115), `spatial_blocks`, `balanced_accuracy`,
+  `pact.evaluation.aggregate.Result` — same as T-065/T-066.
+- No hyperparameter search for B4/B5 (unlike T-066/B3): T-067's own DoD only says "resampling
+  documented" + "evaluated across all regimes and seeds" — it does not say "hyperparameter
+  search under the standard budget" the way T-066's DoD explicitly did. Fixed, documented
+  hyperparameters in each model's config file are the correct, smaller scope here — building an
+  unrequested Optuna search for B4/B5 would be scope creep past what the DoD asks.
+- Tests to add: `resample_bag_series` known-input/output (hand-computed linear interpolation on
+  a small fixture); edge-constant extrapolation beyond the observed tau range; raises on no
+  in-window obs; raises on a column with zero real values in-window. `fit_b4_cnn`/`fit_b5_lstm`
+  leakage regression (poisoned test-bag technique, same as T-065/T-066, falsifiability-verified);
+  raises on degenerate train labels; raises on ragged per-bag window lengths. `evaluate_b4_cnn`/
+  `evaluate_b5_lstm` end-to-end on a tiny synthetic fixture (with `normalize=False` — a fixture
+  small enough to exercise the wiring doesn't have real variance across all ~40 `Normalizer`-
+  covered columns; real normalization is exercised in the real-data verification run below, not
+  skipped, just not duplicated in the unit fixture), asserting 5 seed rows per fold and C-12
+  prediction columns.
+- Real-data verification: run `evaluate_b4_cnn`/`evaluate_b5_lstm` (with real `fit_normalizer`
+  normalization, `normalize=True`, the production path) over the same real `slice1_karnataka`
+  corpus (16 bags × 16 real folds, R1–R4; R5 omitted) T-065/T-066 already validated against.
+- Risks / what could break: 6-8 train bags training a real neural net (even a tiny one) is
+  another extreme low-data regime, same character as T-066's OBS-038 — expect noisy numbers,
+  documented not hidden. All 16 real bags currently share an identical 30-GDD window, so
+  `resample_bag_series`'s per-bag grid length is uniform in practice; the "ragged bag windows"
+  guard exists for when that stops being true, not exercised as a real-data path yet.
+- Defaults assumed: `_RESAMPLE_GRID_STEP_GDD` (a module constant, not a config value — no
+  task/ADR asks for it to be tunable, so a documented constant satisfies "resampling documented"
+  without unrequested config-group ceremony) and each model's `hidden_channels`/`kernel_size`/
+  `hidden_size`/`num_layers`/`epochs`/`lr` (declared in their own config files, house choices, no
+  ADR/open-question pins deep-baseline hyperparameters — same treatment as T-066's search space).
+
+**Actual**
+- What was built: as planned, plus one real design revision the real-data run forced (below).
+  `configs/model/b4_cnn1d.yaml`, `configs/model/b5_lstm.yaml`; `src/pact/models/baselines.py`
+  extended with `resample_bag_series`, `B4Conv1D`/`B5LSTM`, `fit_b4_cnn`/`fit_b5_lstm`,
+  `evaluate_b4_cnn`/`evaluate_b5_lstm`; `tests/unit/models/test_baselines_b4b5.py` (10 tests).
+- Deviations from plan (three, all found by actually running the real corpus, not by inspection):
+  1. **`resample_bag_series` originally raised on *any* column with zero real in-window values.**
+     Running against the real corpus hit this immediately on `dpsvi` (a SAR index) — and C-05's
+     own stated invariant (`05-DATA-CONTRACTS.md`) explicitly permits `dpsvi` and the
+     `peer_resid_*`/`self_resid_ndvi` residual columns to be NaN ("a zero-denominator index",
+     "insufficient neighbours") — this is a documented, contractual state, not corruption.
+     Raising on it made B4/B5 unable to evaluate real bags the data contract itself anticipates.
+     Fixed: a new `_NAN_PERMITTED_COLS` set (exactly C-05's own named exceptions) is zero-filled
+     with a logged warning instead of raised on; every other column still raises, unchanged.
+     Added `test_nan_permitted_column_zero_filled_not_raised`, falsifiability-verified.
+  2. **Real, pre-existing environment bug surfaced and fixed in the same file:** `src/pact/models/
+     baselines.py` imported `pandas` before `torch`. Under pytest this is masked (`tests/
+     conftest.py` already imports `torch` first for exactly this reason, per its own comment:
+     "torch's bundled MKL/OpenMP DLLs and GDAL's ... conflict if GDAL loads first"), but any
+     process that imports this module directly — e.g. the real-data verification script itself —
+     hit `OSError: [WinError 1114] DLL initialization routine failed`. Root-caused by bisecting
+     which import combination reproduced it (confirmed `numpy+pandas+torch`, no geopandas
+     needed, fails; `numpy+optuna+torch` does not). Fixed at the root (reordered baselines.py's
+     own imports, `import torch` first, matching conftest's documented pattern) rather than
+     papering over it per-script — this was a latent defect in every import of this module
+     outside pytest, not new surface area from T-067, but only T-067 needed the module to work
+     standalone (T-065/T-066's own verification scripts happened to import `pandas` after
+     `pact.models.baselines`, never triggering it).
+  3. **Real, pre-existing corpus/pipeline gap found, not fixed (out of T-067's scope):** every
+     one of `met`'s 1,995 real rows across all three Karnataka districts has `tau_gdd = NULL` —
+     `met` was never thermal-time-anchored in this GEE-pilot build, corpus-wide, not per-bag.
+     `resample_bag_series`'s window filter (`tau_gdd.between(...)`) correctly excludes all-NaN-τ
+     rows, so every bag's MET features are structurally absent — not a B4/B5 defect, a real gap
+     in the featurestore/phenology-anchoring pipeline (M05/M08), outside M13's scope to fix.
+     This silently affected T-066/B3 too (XGBoost tolerates the resulting NaN aggregates without
+     erroring, so B3's earlier real run never surfaced it) — logged retroactively. Filed as
+     OBS-039 (below); not fixed here.
+- Decisions taken: (1)/(2)/(3) above. Additionally: `evaluate_b4_cnn`/`evaluate_b5_lstm` gained a
+  `normalize: bool` parameter (not in the original plan) so tests can skip `fit_normalizer`'s
+  full-column-coverage requirement on a small fixture — mirrors T-066's `raw_feature_cols`
+  testability pattern. `fit_b4_cnn`/`fit_b5_lstm`/`evaluate_*` also gained a `feature_cols`
+  passthrough for the same reason.
+- Defaults assumed: as planned, no changes.
+- New ADRs proposed: none — item 1 above is read from C-05's existing invariant, not a new rule.
+- Follow-ups filed: OBS-039 (met tau-anchoring gap, below).
+- **Real-data verification, in full (three attempts, honestly recorded):**
+  - **Production path (`normalize=True`, all 51 columns):** all 16 real folds fail with
+    `zero_variance_column` — `fit_normalizer` (T-115, working exactly as designed) correctly
+    refuses `cloud_proximity_px`, which is capped at 128 for ~93% of real observations
+    corpus-wide; every real fold's tiny (6-8-bag) train slice happens to draw only from
+    district-seasons where it is uniformly 128. This is `fit_normalizer`'s leakage/data-integrity
+    guard doing its job on a genuinely thin corpus — not weakened, not routed around (R10).
+  - **Mechanical verification (`normalize=False`, all 51 columns):** blocked by finding 3 above
+    (`met`'s null `tau_gdd`) before finding 3 was understood; superseded by the next row.
+  - **Mechanical verification (`normalize=False`, SAR+OPT only, MET excluded per finding 3):**
+    all 16 real folds succeeded for both B4 and B5, end-to-end, real 454,256-row featurestore.
+    Real per-fold balanced accuracy: B4 ranged 0.0–1.0 (mean of fold means ≈0.72), B5 ranged
+    0.0–1.0 (mean of fold means ≈0.63), with genuine non-zero seed-to-seed sd in most folds
+    (network's own real init/training stochasticity, e.g. B4 r3_temporal fold_5 sd=0.418). This
+    proves `resample_bag_series`/`fit_*`/`evaluate_*`/`Result` wiring is correct at real scale —
+    it is **not** a normalized, production-path, headline number (no MET, no leakage-safe
+    z-scoring), consistent with — not a substitute for — the still-open `cloud_proximity_px`
+    blocker above.
+- Verification: universal checklist — all pass (834-test full suite incl. the 10 new; `ruff
+  check`/`ruff format --check` clean; `mypy` clean). Leakage checklist: `fit_b4_cnn`/`fit_b5_lstm`
+  restricted to `fold.train_bag_ids` (regression-tested, falsifiability confirmed by neutering
+  and watching the test raise, then restoring); `fit_normalizer`'s own leakage guard exercised
+  for real above and correctly left un-weakened when it blocked the production path. Scientific-
+  integrity checklist: not yet applicable — no number from this task is reported as a headline
+  result; both real blockers (cloud_proximity_px zero-variance, met tau-anchoring) are corpus/
+  pipeline issues for a later, different task to resolve, not this one to paper over.
+
 ### T-066 — B3 XGBoost baseline
 **Status:** DONE
 **Started:** 2026-09-15   **Completed:** 2026-09-15
@@ -254,14 +397,20 @@
   edit).
 
 **Current phase:** **P5 (baselines and benchmark)** — entered 2026-09-15. G0/G1(fallback B)/G2(caveat)/G3(caveat)/G4(caveat) passed. Both P5 prerequisites resolved to the operator's explicit satisfaction (CDSE/SNAP optical path validated end-to-end on a real subset, not yet scaled to full production — OBS-036; per-fold wheat-mask refit accepted open — OBS-034) — see `03-PHASES.md` P5 entry for the full record. P4 carried-forward constraints: see the block above the P4 task-status table.
-**T-064/T-065/T-066 DONE (2026-09-15).** T-064 (`evaluation/aggregate.py`: `Result`,
+**T-064/T-065/T-066/T-067 DONE (2026-09-15).** T-064 (`evaluation/aggregate.py`: `Result`,
 `aggregate_seeds`, `pool_paired_decisions`, M15), T-065 (`models/baselines.py`: B1 NDVI / B2
-REDSI index-threshold classifiers, M13), and T-066 (same file: B3 XGBoost on per-bag temporal-
-aggregate features, Optuna-tuned per fold, M13) all complete — full detail in their own entries
-below. All three verified against the real `slice1_karnataka` corpus (16 real bags × 16 real
-folds across R1–R4; R5 omitted, 0 real folds) end-to-end, not just fixtures — real numbers and
-their caveats logged under OBS-037/OBS-038.
-**Next unblocked task: T-067 (B4/B5 deep baselines — 1D-CNN/LSTM, M13, deps T-066 ✓) — not
+REDSI index-threshold classifiers, M13), T-066 (same file: B3 XGBoost on per-bag temporal-
+aggregate features, Optuna-tuned per fold, M13), and T-067 (same file: B4 1D-CNN / B5 LSTM on
+regularly-resampled per-bag series, M13) all complete — full detail in their own entries below.
+All four verified against the real `slice1_karnataka` corpus (16 real bags × 16 real folds
+across R1–R4; R5 omitted, 0 real folds) end-to-end, not just fixtures — real numbers and their
+caveats logged under OBS-037/OBS-038/OBS-039. **T-067's real run also surfaced two real,
+pre-existing corpus/pipeline gaps outside M13's scope: `cloud_proximity_px` has zero per-fold
+train-slice variance in every one of the 16 real folds (blocks the real leakage-safe-normalized
+production path entirely, `fit_normalizer` correctly refusing rather than being weakened — R10),
+and `met`'s `tau_gdd` is null for 100% of real rows corpus-wide (OBS-039 — silently affects
+B1-B3's already-reported real numbers too, which carry no real meteorological signal).**
+**Next unblocked task: T-068 (B6 benchmark re-implementation, M13, deps T-067 ✓) — not
 started.**
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
@@ -6358,6 +6507,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|
+| OBS-039 | T-067 real-data verification (2026-09-15) | **`met`'s `tau_gdd` is NULL for 100% of its real rows across all three Karnataka pilot districts** (1,088 Dharwad + 725 Gadag + 182 Bagalkot met rows, 0 with a non-null `tau_gdd`) — `met` was never thermal-time-anchored in this GEE-pilot (`slice1_karnataka`) build, a corpus-wide structural gap, not a per-bag or per-fold fluke. Every consumer that filters obs by `tau_gdd.between(tau_start, tau_end)` (T-065's `bag_index_values`, T-066's `bag_temporal_aggregate_features`, T-067's `resample_bag_series`) therefore structurally excludes 100% of real MET features from every bag, silently — B1-B3 never surfaced this because their NaN-tolerant aggregation (XGBoost's native missing-value handling, or a simple median that's just never computed) absorbed it without erroring; T-067's real run only surfaced it because `resample_bag_series` raises on an entirely-absent, non-`_NAN_PERMITTED_COLS` column, and MET columns aren't (correctly — this isn't a documented NaN-permitted case, it's a real anchoring gap). **Also directly the same root cause named in `cloud_proximity_px`'s Gate-G1/ADR-0032-era corpus concerns and OBS-034's per-fold mask-refit scope** — the slice1_karnataka pilot store's SAR/optical path is real and CDSE-native-validated (T-065/T-066), but its meteorological modality was evidently built through a different (GEE?) path that never ran phenology anchoring. | Medium (every real B1-B6 result reported so far, and every one still to come on this corpus, silently carries zero real meteorological signal — not wrong, but a real, undocumented-until-now gap in what "51 raw feature columns" actually means on this corpus) | Open — outside M13/T-067's scope (M05/M08 phenology-anchoring pipeline, a different module); real per-fold B1-B6 numbers on this corpus should be read as "SAR+OPT effectively, MET nominally" until this is fixed or explicitly re-scoped |
 | OBS-038 | T-066 real-data verification (2026-09-15) | **B3's 207-feature (51 raw cols x mean/std/min/max + 3 counts) temporal-aggregate vector, fit against 6-8 real train bags per fold, is an extreme p>>n regime.** Real numbers: per-fold balanced accuracy ranged 0.0-0.8 across the 16 real folds, with genuine (not fabricated) seed-to-seed sd up to 0.447 in some folds — XGBoost's own stochastic components (subsample/colsample_bytree/split tie-breaking) produce real variance on a model this overparameterized for its train size. Not a bug — this is what B3 (a required benchmark floor per `06-EXPERIMENT-PROTOCOL.md`) *is* on the current corpus, same treatment as OBS-037's B1/B2 finding. Hyperparameter selection scored on `val_bag_ids` sets as small as 1 bag (several real folds) is close to a coin flip as a search signal — a real, documented limitation of the corpus size, not something the search budget or algorithm can fix. Relevant to B4-B6 (T-067+) as they hit the same folds and the same p>>n regime (deep baselines will face it even more acutely). | Low (expected given the corpus size established at Gate G1/ADR-0032; a reporting reminder, not a code defect) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline, same as OBS-037 |
 | OBS-037 | T-065 real-data verification (2026-09-15) | **Real per-fold test sets in the current 16-bag `slice1_karnataka` corpus are small enough that several are single-class** (e.g. `r1_random` fold_3 test = 3 bags, all `label_binary=False`; several `r3_temporal`/`r4_spatiotemporal` folds similarly). Not a bug — `balanced_accuracy`'s documented behavior (T-061, ADR-0020: "a class entirely absent from `y` contributes no term") handles this correctly, and every real train split does have both classes (checked directly for all 16 real folds before implementing). But it means **B1/B2's real per-fold balanced-accuracy numbers on this corpus are noisy and not headline-quality** (folds range from 0.0 to 1.0) — expected and already anticipated by ADR-0021's power table (100 test bags → ~11pt MDE; here test sets are 1–9 bags), not a new finding, just the first real confirmation of it once an actual baseline ran against the real corpus. Relevant to B3–B6 (T-066+) as they hit the same folds. | Low (expected, not a defect; a reporting reminder for whoever writes up B1–B6, not a code fix) | Open — informational, feeds Gate G5's eventual "not a headline number below MDE" reporting discipline |
 | OBS-035 | Live incident audit, `region=primary` (2026-09-13) | `groundtruth/negatives.py`'s `_district_adjacency` keys its adjacency dict on `_normalize_name(shapeName)` over the **whole-India** `district.geojson` layer. "Bilaspur" (Himachal Pradesh and Chhattisgarh — same collision as `03_preprocess.py`/`05_build_featurestore.py`'s `_district_polygons`, OBS-034's sibling bug) normalizes to one key, silently merging both districts' real neighbour sets (verified live: the merged set mixes HP neighbours — Mandi, Hamirpur, Una, Solan, Rupnagar — with Chhattisgarh ones — Korba, Baloda Bazar, Janjgir-Champa, etc.). **Verified harmless to every real result produced so far, not just assumed:** (1) `geocode_survey_unit` (T-105/T-116's actual geocoding path) anchors every district match inside its already-resolved *state* polygon (`_match_within`'s `parent_geom` containment check) — live-tested directly against real boundary data for both Bilaspur/Himachal-Pradesh and Bilaspur/Chhattisgarh, each correctly resolves to its own polygon (lat ~31.4°N vs ~22.2°N) — never touches the buggy whole-India adjacency dict. (2) `build_matched_negatives` (the only caller of `_district_adjacency`) is independently documented (ADR-0021/T-105's tolerance sweep) as structurally 0 strict negatives *because of the ±10-day sowing-window criterion* — 0 persists to 30 days tolerance, first nonzero at 45 — so geography/adjacency was never the binding constraint here, bug or not. (3) The negative pool actually used per ADR-0032 is `build_relaxed_negatives`, which explicitly drops district adjacency entirely and never calls `_district_adjacency`. Not fixed here — same disambiguation pattern as OBS-034's fix would apply, but there is no live caller for it to affect; fix opportunistically if `_district_adjacency`/`build_matched_negatives` is ever revived for a design that isn't sowing-window-bound. | Low (real latent defect, zero verified effect on any real result to date — 2 of 3 reasons are structural/independent of this bug, not luck) | Open, deferred (dead code path) |
