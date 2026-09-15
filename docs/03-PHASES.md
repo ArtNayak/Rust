@@ -156,14 +156,34 @@ Critical gates are those whose failure changes the project's claim rather than j
 **Goal.** All baselines including the B6 benchmark, evaluated and **locked**, before PACT exists.
 
 **Entry.** G4 passed (2026-09-11, PASS WITH CAVEAT — `phase-4-gate-reeval`; T-119 build + T-120
-criterion-8 re-close, same day). **Two prerequisites carry into P5 and are not satisfied by the
-entry alone:** (1) the CDSE/SNAP production feature store (the G5 amendment below); (2) a
-*demonstrated* per-`(regime, fold)` wheat-mask refit — district-modal sowing is **done** (T-120,
-ADR-0025 2nd amendment: `train_parcel_ids` + region-bounded fallback, live-verified on the real
-16-fold run), but the mask is only per-fold-exact for R2/R4's held-out district on the slice (T-120's
-leave-one-district-out stand-in) — **not** for R1/R3 folds or a train-district composite under R2/R4,
-which still see the held-out district's C-15 labels (**OBS-034**, deferred to (1)'s per-fold
-re-segmentation). See `PROGRESS.md` "G4 re-evaluation" → "Fold-forward".
+criterion-8 re-close, same day). Two prerequisites were carried forward from G4; both are now
+resolved to the operator's explicit satisfaction and **P5 is formally entered as of 2026-09-15**:
+
+1. **CDSE/SNAP production feature store (optical path).** Built and validated end-to-end on a real
+   subset (2 real CDSE-downloaded, checksum-verified, calibrated Ambala/2023 Sentinel-2 scenes → 6958
+   real C-05 rows, `assert_valid` PASS, written to and read back from the real store — 3 real bugs
+   found and fixed in the process: interim-GeoTIFF tiling, a `valid_pixel_frac` float-overshoot clip,
+   and a hardcoded `quality_flag`). **Not yet run at the full 19-district × 8-season `region=primary`
+   scale** — real, just-measured throughput (~10–13 min/scene calibration, ~27 min/scene zonal stats)
+   puts a full-footprint run on the order of weeks of continuous compute, so scaling is deliberately
+   deferred, not attempted blind. SAR and `met` modality ingestion through this same CDSE-native path
+   are also not yet built. See `PROGRESS.md` "CDSE-native optical C-05 ingestion — small-subset
+   validation" for the real numbers.
+2. **A genuine per-`(regime, fold)` wheat-mask refit — accepted open (OBS-034), not fixed before entry.**
+   District-modal sowing is **done** (T-120, ADR-0025 2nd amendment: `train_parcel_ids` + region-bounded
+   fallback, live-verified on the real 16-fold run). The mask itself is per-fold-exact only for R2/R4's
+   held-out (test) district — **not** for R1/R3 folds or a train-district composite under R2/R4, which
+   still see the held-out district's C-15 labels — because the general refit needs the CDSE/SNAP store
+   at full production scale (item 1, above), which is itself deferred. **Operator decision (2026-09-15):**
+   document this precisely and enter P5 with it open, same forward-visibility class as the Ambala/2024
+   anchor-fallback exclusion. Every R1/R3 headline result, and every R2/R4 result's train-side
+   contribution, must carry this caveat — `06-EXPERIMENT-PROTOCOL.md` §11 amended (2026-09-15) to make
+   this a mandatory stratified-reporting split, not a one-off footnote. See `PROGRESS.md` OBS-034 and
+   "G4 re-evaluation" → "Fold-forward".
+
+The zonal-stats/calibration throughput numbers above are logged as a separately-scoped future
+optimization (vectorize `zonal_stats`, batch reads instead of one `rasterio` window per parcel per
+stat call) — not started, not blocking P5 entry.
 
 **(Correction, 2026-09-12.)** A third item — "a real R5 hard-transfer region set so all five regimes
 form" — was listed here until this date but is not actually a P5 blocker: `06-EXPERIMENT-PROTOCOL.md`
