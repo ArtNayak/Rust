@@ -210,6 +210,7 @@ A phase ends only when its **gate** in `docs/03-PHASES.md` is evaluated and reco
 | Adding a dependency without recording it | New dependency → note in `PROGRESS.md`, pin in lockfile, justify in commit. |
 | Peeking at test-fold results "just to see" | You cannot un-see it. It contaminates every subsequent choice. |
 | Reporting the run that worked best | Report the pre-registered protocol's result. |
+| Rebuilding/overwriting a real data artifact (a store, a partition, an intermediate parquet) that an already-reported result depends on, without snapshotting the affected partitions first | The only way to prove a fix left a prior result's inputs unchanged is having a copy of "before." Once overwritten, "the numbers matched" downgrades from a provable diff to a remembered comparison — permanently, no matter how careful the rerun is. Snapshot only what the rebuild touches (a `cp` of the affected partition(s) into `scratch/`, gitignored, deleted once the rebuild is verified) — not the whole store. |
 
 ---
 
