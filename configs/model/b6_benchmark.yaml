@@ -1,0 +1,27 @@
+# B6 baseline (T-068, M13) — RustMAE-class re-implementation, the primary
+# comparator (ADR-0019). DELIBERATE design choices, not bugs: fixed-grid
+# calendar-day resampling with linear gap-fill, calendar-day positional
+# encoding, hard label broadcast + mean pooling (no MIL), binary head,
+# multi-scale attention over 3/7/14 calendar-day windows. Do not "improve"
+# these — see models/benchmark_b6.py's module docstring for the ambiguity
+# resolutions ADR-0019 requires be documented and resolved in B6's favour.
+#
+# Hyperparameters start from PACT's own documented target (d_model=192,
+# depth=8, heads=6, ffn 4x, ~7.5M params, 02-MODULES.md) since ADR-0019
+# requires B6's parameter count within +/-15% of PACT and PACT's own code
+# doesn't exist yet (built after B6, by design) -- its target param count is
+# already frozen, so starting from identical base hyperparameters is the
+# simplest way to land in range, verified empirically (test_benchmark_b6.py).
+name: b6_benchmark
+d_model: 192
+depth: 8
+heads: 6
+ffn_mult: 4
+dropout: 0.1
+# B6's own resampling grid (calendar days) -- ambiguity resolution #1
+# (models/benchmark_b6.py docstring): daily, the finest reasonable
+# resolution, chosen in B6's favour per ADR-0019.
+grid_step_days: 1
+# Multi-scale attention window radii in calendar days (ambiguity resolution
+# #3): +/-1/+/-3/+/-7 days realize the paper's stated 3/7/14-day windows.
+window_radii_days: [1, 3, 7]

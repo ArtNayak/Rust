@@ -1,5 +1,144 @@
 # PROGRESS
 
+### T-068 — B6 benchmark re-implementation
+**Status:** DONE
+**Started:** 2026-09-17   **Completed:** 2026-09-17
+
+**Plan correction (same session, before any code written):** the first draft below collapsed
+each bag to one aggregated calendar series (B1-B5's pattern). Re-reading the module spec's own
+bullet list caught this: "hard label broadcast (**no MIL**), mean pooling" is a *contrast with*
+MIL, not an absence of the instance (parcel) structure MIL operates over — B6 still processes
+each bag as a set of per-parcel instances (ADR-0009's bag/instance framing, shared with PACT),
+it just broadcasts the bag label to every instance and mean-pools their independent predictions
+instead of PACT's gated-attention pooling. Real bags have 10,000-22,000 parcels, so B6 must reuse
+the same seeded instance cap PACT's own `datasets.bagset` already established
+(`cfg.datasets.max_instances_per_bag`, Q11 default 64, `_cap_seed`'s hash-keyed-on-`(bag_id,
+seed)` rule) — ADR-0019's fairness protocol requires "identical data, parcels" for B6 vs PACT,
+so a *different* ad-hoc cap would itself be a fairness violation, not a simplification. The plan
+below is corrected accordingly before any implementation exists to conflict with it.
+
+**Plan**
+- Files created: `src/pact/models/benchmark_b6.py` (declared in `01-ARCHITECTURE.md` §4),
+  `configs/model/b6_benchmark.yaml`, `tests/unit/models/test_benchmark_b6.py`
+- Files modified: none (M13's `registry.py`/`shortcut.py` are separate, not-yet-built files —
+  wiring B6 into a registry is out of scope until something needs it, T-088+)
+- Scope boundary (M13 only, per module spec): T-068 is the `nn.Module` architecture — forward
+  pass, parameter count, documented fidelity to the published description. Training (MAE
+  pretraining, the finetune loop, the tuning budget) is T-069's job (M13/M14) and is not built
+  here; a `ReconstructionHead` exists structurally so T-069 has something to train against, but
+  no masking/loss/optimizer code is added.
+- Public API added: `parcel_calendar_series(obs_for_parcel, date_start, date_end, feature_cols,
+  grid_step_days) -> np.ndarray` — per-**instance** (per-parcel) fixed-grid calendar resampling,
+  reusing `resample_bag_series`'s median-per-distinct-timestamp + `np.interp` linear gap-fill
+  structure (T-067) but keyed on real acquisition dates instead of `tau_gdd`, and per-parcel
+  instead of collapsed-across-parcels — the corrected design (see "Plan correction" above). Uses
+  C-02's `date_start`/`date_end` as B6's actual windowing axis instead of the "for inspection
+  only" role C-05/C-02 assign it everywhere else — the one place that's correct, not a
+  violation: B6 *is* the calendar-native comparator (ADR-0019). `cap_bag_instances(bag_id,
+  parcel_ids, cap, seed) -> list[str]` — the exact same seeded-subsample rule as `datasets.
+  bagset._cap_seed`/`_cap_parcels` (ADR-0009: "a documented sampling rule applied identically at
+  train and eval"), reimplemented as a standalone function here rather than imported, since
+  `bagset`'s version is a private method bound to `BagDataset.__init__`'s state, not a
+  standalone callable — reproduces the identical hash-keyed-on-`(bag_id, seed)` rule bit-for-bit
+  (verified by test, not just described) so B6 and PACT genuinely see the same capped instance
+  set, per ADR-0019's fairness requirement. `BenchmarkB6(nn.Module)` — per-modality linear
+  projection, sinusoidal calendar-day positional encoding (Vaswani-style, days-since-bag-start —
+  not year-of-day, avoids a Rabi-season year-wrap ambiguity), 3/7/14-calendar-day fixed-window
+  multi-scale self-attention (three bounded-window `nn.MultiheadAttention` branches, concatenated
+  + projected back to `d_model`) applied along each instance's own time axis, a per-instance
+  binary head (hard label broadcast: every instance is scored as if it independently carried the
+  bag label), plain mean pooling **across instances** (not across time) to the bag-level
+  prediction — no MIL/gating, the deliberate B6 vs. PACT contrast — and a `ReconstructionHead`
+  (structural only, unexercised until T-069). Hyperparameters sized to land within ±15% of
+  PACT's documented ≈7.5M-param target (`02-MODULES.md` M13 PACT spec) — PACT's own code doesn't
+  exist yet (T-076+), but its target param count is already a frozen design number, so B6 can
+  and must size against it now (ADR-0019 requires B6 locked *before* PACT is built, not after).
+- Contracts touched: C-02 (`Bag`, read — `date_start`/`date_end` used as B6's real windowing
+  axis, `parcel_ids`), C-05 (`ParcelObservation`, read — `acquisition_time`, feature columns).
+- Reused, not rebuilt: the resample/gap-fill code shape from T-067's `resample_bag_series`
+  (adapted to calendar dates, not copy-pasted wholesale — the aggregation-by-distinct-timestamp
+  + `np.interp` pattern is identical, the axis is not); `pact.featurestore.schema` canonical
+  column lists (same as T-065–067); PyTorch's built-in `nn.MultiheadAttention`/
+  `nn.TransformerEncoderLayer` primitives rather than hand-rolled attention (rung 5 — an
+  already-installed dependency solves it).
+- Ambiguities in the published RustMAE description, each resolved explicitly in B6's favour
+  (ADR-0019 requirement) and documented in the module docstring, not just here: (1) resampling
+  grid step — not specified in the docs available to this project; resolved to a **daily**
+  calendar grid (finest reasonable resolution — the most favourable, most information-preserving
+  choice, not a coarser one that would starve B6 of signal). (2) Positional-encoding origin —
+  resolved to **days-since-bag-window-start** (relative), not day-of-year, avoiding a spurious
+  Rabi-season year-wrap discontinuity that would unfairly hurt a calendar-native model. (3)
+  Multi-scale window realization — resolved to three parallel fixed-radius attention masks (±1,
+  ±3, ±7 days around each token, i.e. 3/7/14-day windows), the most literal reading of "multi-
+  scale attention over 3/7/14 calendar-day windows" available without inventing an unstated
+  mechanism.
+- Tests to add: `parcel_calendar_series` known-input/output (hand-computed linear interpolation
+  on calendar dates); edge-constant extrapolation; raises on no in-window obs (same failure mode
+  as T-067). `cap_bag_instances` matches `bagset`'s seeded rule bit-for-bit on a shared fixture
+  (falsifiability: perturbing the seed formula changes the selection); same parcels selected
+  regardless of split (ADR-0009's own requirement). `BenchmarkB6` forward-pass shape test on a
+  ragged multi-instance bag fixture; parameter count within ±15% of PACT's ≈7.5M target (the
+  module-spec-required test, verified numerically not just planned); hard-label-broadcast/
+  mean-pool structural test (every instance gets an independent logit, bag score is their plain
+  mean, no attention-weighted pooling — falsifiability: replacing the mean with a weighted
+  pool must change the test's expected output); multi-scale attention window test (a token
+  cannot attend beyond its window's radius — a masking correctness check, same spirit as PACT's
+  own masked-attention requirement in the module spec).
+- Real-data verification: run `parcel_calendar_series` + instance capping end-to-end against the
+  real `slice1_karnataka` corpus (16 bags, real instance counts in the thousands, capped to 64),
+  and a forward pass of `BenchmarkB6` on the real capped-and-resampled batch, confirming no
+  shape/NaN errors at real scale — not a training run (T-069's job), a structural real-data
+  smoke test, matching the standard this session has held B1-B5 to.
+- Risks / what could break: sizing to ~7.5M params with a small `d_model`/depth is a real
+  engineering balancing act since B6 additionally carries the reconstruction head's extra
+  parameters (a full FFN back to input dimensionality) that PACT's own count already includes an
+  analogous amount for — documented as sized empirically, not derived analytically, and recorded
+  honestly if the ±15% target needs a second pass.
+- Defaults assumed: none from `08-OPEN-QUESTIONS.md` directly (ADR-0019 already answers the
+  "how much fidelity" question) — the three ambiguity resolutions above are new, task-specific
+  defaults, each recorded per ADR-0019's own requirement ("every ambiguity ... documented"),
+  not hidden assumptions.
+
+**Actual**
+- What was built: exactly as the corrected plan, with `d_model=192, depth=8, heads=6, ffn_mult=4`
+  (matching PACT's own documented hyperparameters, `02-MODULES.md` M13) landing B6 at
+  **6,836,788 params — 0.912× PACT's ≈7.5M target, comfortably within ±15%** on the first
+  attempt (no second sizing pass needed, despite the "Risks" line above flagging it as one).
+  `src/pact/models/benchmark_b6.py`: `cap_bag_instances`, `parcel_calendar_series`,
+  `bag_instance_series`, `BenchmarkB6` (+ `_SinusoidalCalendarPositionalEncoding`,
+  `_MultiScaleCalendarAttention`, `_B6Block`, `_window_mask`, `B6Output`);
+  `configs/model/b6_benchmark.yaml`; `tests/unit/models/test_benchmark_b6.py` (11 tests).
+- Deviations from plan: the plan's own mid-session correction (per-instance, not per-bag
+  aggregation) is the only real deviation, and it happened *before* any code was written — see
+  "Plan correction" above. Beyond that, the implementation matches the corrected plan closely;
+  no further surprises. One small addition not originally itemized: `NAN_PERMITTED_COLS` in
+  `models/baselines.py` was renamed from `_NAN_PERMITTED_COLS` (private → public) so
+  `benchmark_b6.py` could import the same C-05 NaN-permitted-column fact instead of a third
+  hand-copied list (T-065/T-066/T-067's own "read before extend" precedent, applied again).
+- Decisions taken: as planned (three documented ambiguity resolutions); `cap_bag_instances`'s
+  bit-for-bit replication of `bagset._cap_seed` was verified by test against the exact digest
+  construction, not just described the same way — falsifiability confirmed (perturbing the mask
+  radius / mean-pool logic in the corresponding tests both caught the break, then were restored).
+- New ADRs proposed: none — ADR-0019 already covers every design axis touched.
+- Follow-ups filed: none beyond what's already tracked (OBS-034/036/039 are unrelated to T-068).
+- **Real-data verification:** ran `bag_instance_series` (cap=64, seed=42, all 51
+  `DEFAULT_B3_FEATURE_COLS`) against the real `slice1_karnataka` corpus (16 real bags, real
+  454,256-row Karnataka featurestore) — every bag capped to exactly 64 real instances (all 16
+  bags have far more than 64 real parcels), every bag's calendar grid `T=31` (all real bag
+  windows are 30-31 calendar days), zero NaN in any resampled series. A `BenchmarkB6(in_channels
+  =51)` forward pass ran clean (no NaN in `bag_logit`) on every one of the 16 real bags. This is
+  a structural smoke test (real shapes, real data, no training) — not a training run, which is
+  T-069's job.
+- Verification: universal checklist — all pass (846-test full suite incl. the 11 new; `ruff
+  check`/`ruff format --check` clean; `mypy` clean). Module-spec-required test ("B6 parameter
+  count within ±15% of PACT") passes numerically, not just asserted in prose. Leakage checklist:
+  N/A in the leakage-guard sense (no fold/train-mask logic touched — B6 here is architecture
+  only, fold-restricted training is T-069's job) but the fairness-relevant "same parcels as
+  PACT" requirement was addressed directly (`cap_bag_instances`'s bit-for-bit `bagset` parity).
+  Scientific-integrity checklist: not yet applicable — no result is reported, this task produces
+  no metric at all (T-069 trains, T-070 freezes the pre-registration, only then do numbers
+  exist to check against the checklist's items).
+
 ## OBS-039 root-cause + fix (2026-09-15)
 
 **Not a new task — an explicit operator-directed stop before T-068.** T-067's real-data
@@ -495,8 +634,16 @@ parcel_id regardless of anchoring (fixed: shared `_bag_window_obs` matches `met`
 `(district, season)`). Featurestore rebuilt and revalidated for real; B1/B2 unchanged
 (byte-identical); B3's real `n_obs_met` now 1-2/bag with real values; B4/B5 now succeed on all
 16 real folds with the full 51-column set including MET. 835 tests pass.
-**Next unblocked task: T-068 (B6 benchmark re-implementation, M13, deps T-067 ✓) — not
-started.**
+**T-068 DONE (2026-09-17) — B6 benchmark re-implementation (M13).** `BenchmarkB6`: per-instance
+(per-parcel) calendar-day resampling + gap-fill, calendar positional encoding, 3/7/14-day
+multi-scale attention, hard-label-broadcast + mean pooling (no MIL), binary + reconstruction
+heads. 6,836,788 params — 0.912× PACT's ≈7.5M target, within ±15% on the first attempt. Real
+end-to-end verification against `slice1_karnataka` (16 bags, capped to 64 real instances each,
+real 31-day calendar grid, zero NaN). 846 tests pass. Mid-session plan correction: the first
+draft wrongly collapsed each bag to one aggregated series (B1-B5's pattern); corrected to
+per-instance processing (matching PACT's own bag/instance structure, ADR-0009) before any code
+was written — see the task's own "Plan correction" note.
+**Next unblocked task: T-069 (B6 training and tuning, M13/M14, deps T-068 ✓) — not started.**
 **Pilot update (2026-08-25):** the manual-labelling mechanism is now proven end-to-end for real — Ambala, Rabi 2019-20, 4 real scenes: acquired (CDSE, OBS-015 fixed), processed (masked/indexed, OBS-018 fixed), district-clipped, composited (OBS-020 fixed), spot-checked (NDVI −0.363..0.872, 100% valid pixels, sane reflectance), and `sample_label_candidates` exported 200 real points (exactly 100/100 low/high-NDVI split) to `data/processed/parcels/wheat_mask_labels/season=2019/pending/ambala_candidates.csv` — awaiting operator's real wheat/non-wheat labels. Real cost: ~1.75hr wall time, ~7GB/scene transient disk, 2.8GB final composite. Three real bugs found and fixed along the way (OBS-015/018/020), all in M03/M05, none in scope for T-038/M07 itself but all blocking a real run. Intermediate interim/clipped scene files deleted after the composite was built (operator confirmed); only the composite and the candidate CSV remain.
 
 **Current task:** **Production build, `inventory` + `dem` stages DONE (2026-09-13) for `region=primary`.**

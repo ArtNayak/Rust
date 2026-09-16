@@ -104,7 +104,7 @@ DEFAULT_SEEDS: tuple[int, ...] = (1, 2, 3, 4, 5)
 # natural "no signal" value for these zero-centered/degenerate columns)
 # rather than raising, since B4/B5 need a numeric tensor. Any other column
 # reaching zero real values in-window still raises (real data problem).
-_NAN_PERMITTED_COLS = frozenset(
+NAN_PERMITTED_COLS = frozenset(
     {
         "dpsvi",
         "peer_resid_gamma0_vv_db",
@@ -637,7 +637,7 @@ def resample_bag_series(
         for j, col in enumerate(cols):
             valid = grouped[col].dropna()
             if valid.empty:
-                if col not in _NAN_PERMITTED_COLS:
+                if col not in NAN_PERMITTED_COLS:
                     raise MissingDataError(
                         f"resample_bag_series: bag {bag_id!r} has zero real values for column "
                         f"{col!r} in [{tau_start}, {tau_end}] GDD.",
