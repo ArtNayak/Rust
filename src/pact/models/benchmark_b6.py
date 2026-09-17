@@ -64,16 +64,27 @@ from typing import TYPE_CHECKING
 import torch  # isort:skip
 
 import numpy as np
+import optuna
 import pandas as pd
 from torch import nn
 
-from pact.core.exceptions import MissingDataError
-from pact.models.baselines import DEFAULT_B3_FEATURE_COLS, NAN_PERMITTED_COLS
+from pact.core.exceptions import MissingDataError, PactError
+from pact.evaluation.aggregate import Result
+from pact.evaluation.metrics import balanced_accuracy
+from pact.models.baselines import DEFAULT_B3_FEATURE_COLS, DEFAULT_SEEDS, NAN_PERMITTED_COLS
+from pact.splits.blocks import spatial_blocks
+from pact.splits.normalize import apply_normalizer, fit_normalizer
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from omegaconf import DictConfig
+
+    from pact.splits.regimes import Fold
+
 _STAGE = "models.benchmark_b6"
+_B6_INT_PARAMS = {"epochs"}
+_B6_LOG_PARAMS = {"lr", "weight_decay"}
 
 
 def cap_bag_instances(bag_id: str, parcel_ids: Sequence[str], cap: int, seed: int) -> list[str]:
@@ -360,3 +371,339 @@ class BenchmarkB6(nn.Module):
         return B6Output(
             bag_logit=bag_logit, instance_logits=instance_logits, recon=recon, embeddings=h
         )
+
+
+@dataclass(frozen=True)
+class B6Model:
+    """A fitted B6 (T-069): the trained module plus the winning search hyperparameters."""
+
+    module: nn.Module
+    best_params: dict[str, float | int]
+
+
+def _sample_b6_params(trial: optuna.Trial, search_space: dict[str, tuple[float, float]]) -> dict:
+    """B6's tuning search space: `epochs` (int), `lr`/`weight_decay` (log-uniform).
+
+    Architecture is deliberately excluded (see module docstring / PROGRESS.md T-069) --
+    only the optimization schedule is tuned.
+    """
+    params: dict[str, float | int] = {}
+    for name, (lo, hi) in search_space.items():
+        if name in _B6_INT_PARAMS:
+            params[name] = trial.suggest_int(name, int(lo), int(hi))
+        elif name in _B6_LOG_PARAMS:
+            params[name] = trial.suggest_float(name, float(lo), float(hi), log=True)
+        else:
+            params[name] = trial.suggest_float(name, float(lo), float(hi))
+    return params
+
+
+def _train_b6(
+    bags: pd.DataFrame,
+    obs: pd.DataFrame,
+    bag_ids: Sequence[str],
+    arch_kwargs: dict,
+    cap: int,
+    cap_seed: int,
+    init_seed: int,
+    lr: float,
+    weight_decay: float,
+    epochs: int,
+    feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+    grid_step_days: int = 1,
+) -> nn.Module:
+    """Full-batch Adam/BCE training of one `BenchmarkB6` on `bag_ids`.
+
+    Per-bag forward passes are accumulated into one loss per epoch rather than
+    stacked into a single `[N, I, T, d]` tensor, since capped instance counts
+    `I` are only guaranteed uniform on the real corpus (T-068's own real-data
+    verification), not in general -- this handles ragged `I` correctly at the
+    cost of batching efficiency.
+
+    Args:
+        bags: C-02 `Bag` frame indexed by `bag_id`.
+        obs: C-05 observations covering `bag_ids`'s parcels.
+        bag_ids: Bags to train on (`fold.train_bag_ids`).
+        arch_kwargs: `BenchmarkB6` constructor kwargs excluding `in_channels`.
+        cap: Max instances per bag (`cfg.datasets.max_instances_per_bag`).
+        cap_seed: Seed for `cap_bag_instances`/`bag_instance_series` -- fixed
+            (`cfg.seed`) across every evaluation seed, ADR-0009's "identical
+            parcels" fairness requirement.
+        init_seed: `torch.manual_seed` before construction -- varies per
+            evaluation seed (Q14), the only source of model stochasticity.
+        lr, weight_decay: Adam hyperparameters (the tuned axes).
+        epochs: Fixed epoch count for this fit (the third tuned axis).
+        feature_cols: See `parcel_calendar_series`.
+        grid_step_days: See `parcel_calendar_series`.
+
+    Returns:
+        The trained model, in `eval()` mode.
+
+    Raises:
+        PactError: `bag_ids` has only one `label_binary` class present
+            (`reason_code="degenerate_train_labels"`).
+    """
+    train_bags = bags.loc[list(bag_ids)]
+    labels = train_bags["label_binary"].astype(bool)
+    if labels.nunique() < 2:
+        raise PactError(
+            "_train_b6: train split has only one label_binary class -- cannot fit a classifier.",
+            stage=_STAGE,
+            reason_code="degenerate_train_labels",
+        )
+    series = bag_instance_series(
+        train_bags,
+        obs,
+        cap=cap,
+        seed=cap_seed,
+        feature_cols=feature_cols,
+        grid_step_days=grid_step_days,
+    )
+
+    torch.manual_seed(init_seed)
+    model = BenchmarkB6(in_channels=len(feature_cols), **arch_kwargs)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    loss_fn = nn.BCEWithLogitsLoss()
+    bag_order = list(train_bags.index)
+    y_t = torch.tensor(labels.astype(int).to_numpy(), dtype=torch.float32)
+
+    model.train()
+    for _ in range(epochs):
+        optimizer.zero_grad()
+        logits = torch.stack(
+            [
+                model(
+                    torch.tensor(series[str(bid)], dtype=torch.float32).unsqueeze(0)
+                ).bag_logit.squeeze(0)
+                for bid in bag_order
+            ]
+        )
+        loss = loss_fn(logits, y_t)
+        loss.backward()
+        optimizer.step()
+    model.eval()
+    return model
+
+
+def predict_b6(
+    model: nn.Module,
+    bags: pd.DataFrame,
+    obs: pd.DataFrame,
+    cap: int,
+    cap_seed: int,
+    feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+    grid_step_days: int = 1,
+) -> pd.Series:
+    """Apply a fitted B6 model to `bags`. Returns int 0/1, indexed by `bag_id` (str)."""
+    series = bag_instance_series(
+        bags, obs, cap=cap, seed=cap_seed, feature_cols=feature_cols, grid_step_days=grid_step_days
+    )
+    preds: dict[str, int] = {}
+    model.eval()
+    with torch.no_grad():
+        for bag_id in bags.index:
+            x = torch.tensor(series[str(bag_id)], dtype=torch.float32).unsqueeze(0)
+            logit = model(x).bag_logit.squeeze(0)
+            preds[str(bag_id)] = int(torch.sigmoid(logit) >= 0.5)
+    return pd.Series(preds, name="y_pred")
+
+
+def _b6_arch_kwargs(b6_cfg: DictConfig) -> dict:
+    return {
+        "d_model": int(b6_cfg.d_model),
+        "depth": int(b6_cfg.depth),
+        "heads": int(b6_cfg.heads),
+        "ffn_mult": int(b6_cfg.ffn_mult),
+        "dropout": float(b6_cfg.dropout),
+        "window_radii": tuple(int(r) for r in b6_cfg.window_radii_days),
+    }
+
+
+def fit_b6(
+    bags: pd.DataFrame,
+    obs: pd.DataFrame,
+    fold: Fold,
+    cfg: DictConfig,
+    feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+) -> B6Model:
+    """Search `{lr, weight_decay, epochs}` + fit B6 on `fold.train_bag_ids` (T-069).
+
+    Runs an Optuna TPE search of `cfg.model.b6_benchmark.n_trials` trials
+    (Q13 default: 30) over `cfg.model.b6_benchmark.search_space`,
+    deterministic at `cfg.seed`, each trial scored by `balanced_accuracy` on
+    `fold.val_bag_ids`. Architecture is fixed (see module docstring); only
+    the optimization schedule is searched. The final model is the winning
+    params refit on the train bags.
+
+    Args:
+        bags: C-02 `Bag` frame indexed by `bag_id`.
+        obs: C-05 observations covering the fold's train/val bags' parcels.
+        fold: The C-07 `Fold` to fit on.
+        cfg: Composed config; reads `cfg.seed`, `cfg.datasets.
+            max_instances_per_bag`, `cfg.model.b6_benchmark`.
+        feature_cols: Which raw C-05 columns to resample (default:
+            `DEFAULT_B3_FEATURE_COLS`).
+
+    Returns:
+        The fitted `B6Model`.
+
+    Raises:
+        PactError: `fold.train_bag_ids` has only one `label_binary` class
+            (`reason_code="degenerate_train_labels"`), or `fold.val_bag_ids`
+            is empty (`reason_code="empty_val_split"`).
+    """
+    train_labels = bags.loc[fold.train_bag_ids, "label_binary"].astype(bool)
+    if train_labels.nunique() < 2:
+        raise PactError(
+            f"fit_b6: {fold.regime}/fold_{fold.fold_id} train split has only one label_binary "
+            "class -- cannot fit a classifier.",
+            stage=_STAGE,
+            reason_code="degenerate_train_labels",
+        )
+    if not fold.val_bag_ids:
+        raise PactError(
+            f"fit_b6: {fold.regime}/fold_{fold.fold_id} has no val_bag_ids -- cannot score a "
+            "hyperparameter search.",
+            stage=_STAGE,
+            reason_code="empty_val_split",
+        )
+
+    b6_cfg = cfg.model.b6_benchmark
+    arch_kwargs = _b6_arch_kwargs(b6_cfg)
+    cap = int(cfg.datasets.max_instances_per_bag)
+    seed = int(cfg.seed)
+    grid_step_days = int(b6_cfg.grid_step_days)
+    search_space = {name: (bounds[0], bounds[1]) for name, bounds in b6_cfg.search_space.items()}
+
+    val_bags = bags.loc[fold.val_bag_ids]
+    y_val = val_bags["label_binary"].astype(int).to_numpy()
+
+    def objective(trial: optuna.Trial) -> float:
+        params = _sample_b6_params(trial, search_space)
+        model = _train_b6(
+            bags,
+            obs,
+            fold.train_bag_ids,
+            arch_kwargs,
+            cap,
+            seed,
+            seed,
+            lr=params["lr"],
+            weight_decay=params["weight_decay"],
+            epochs=int(params["epochs"]),
+            feature_cols=feature_cols,
+            grid_step_days=grid_step_days,
+        )
+        y_pred = predict_b6(model, val_bags, obs, cap, seed, feature_cols, grid_step_days)
+        return balanced_accuracy(y_val, y_pred.to_numpy())
+
+    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed))
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    study.optimize(objective, n_trials=int(b6_cfg.n_trials))
+
+    final_model = _train_b6(
+        bags,
+        obs,
+        fold.train_bag_ids,
+        arch_kwargs,
+        cap,
+        seed,
+        seed,
+        lr=study.best_params["lr"],
+        weight_decay=study.best_params["weight_decay"],
+        epochs=int(study.best_params["epochs"]),
+        feature_cols=feature_cols,
+        grid_step_days=grid_step_days,
+    )
+    return B6Model(module=final_model, best_params=dict(study.best_params))
+
+
+def evaluate_b6(
+    bags: pd.DataFrame,
+    obs: pd.DataFrame,
+    folds: Sequence[Fold],
+    cfg: DictConfig,
+    seeds: Sequence[int] = DEFAULT_SEEDS,
+    normalize: bool = True,
+    feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+) -> list[Result]:
+    """Search once per fold, then fit-on-train / predict-on-test per seed (T-069).
+
+    Mirrors `baselines.evaluate_b3_xgboost`'s pattern: the >=5 seed rows are
+    not identical -- each seed refits `_train_b6` fresh with
+    `torch.manual_seed(seed)`, reusing the fold's winning hyperparameters, so
+    seed-to-seed variance reflects the network's own real init/training
+    stochasticity. The instance-cap seed stays fixed at `cfg.seed` across
+    every evaluation seed (ADR-0009 fairness -- see module docstring).
+
+    Args:
+        bags: C-02 `Bag` frame, indexed by `bag_id`.
+        obs: C-05 observations covering every bag's parcels.
+        folds: One regime's `Fold`s (or several regimes' -- each carries its
+            own `regime`).
+        cfg: Composed config; see `fit_b6`.
+        seeds: Q14 default: `DEFAULT_SEEDS`, 5.
+        normalize: Apply the fold's leakage-safe `Normalizer` (T-115) before
+            resampling -- the real production path. `False` only for a small
+            test fixture, same convention as `evaluate_b4_cnn`/`evaluate_b5_lstm`.
+        feature_cols: Which raw C-05 columns to resample.
+
+    Returns:
+        One `Result` per `(fold, seed)`, ready for `aggregate_seeds`/
+        `pool_paired_decisions`.
+    """
+    block_id = spatial_blocks(bags.reset_index())
+    b6_cfg = cfg.model.b6_benchmark
+    arch_kwargs = _b6_arch_kwargs(b6_cfg)
+    cap = int(cfg.datasets.max_instances_per_bag)
+    cap_seed = int(cfg.seed)
+    grid_step_days = int(b6_cfg.grid_step_days)
+
+    results: list[Result] = []
+    for fold in folds:
+        fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg)) if normalize else obs
+        fitted = fit_b6(bags, fold_obs, fold, cfg, feature_cols=feature_cols)
+        test_bags = bags.loc[fold.test_bag_ids]
+        y_true = test_bags["label_binary"].astype(int)
+
+        for seed in seeds:
+            model = _train_b6(
+                bags,
+                fold_obs,
+                fold.train_bag_ids,
+                arch_kwargs,
+                cap,
+                cap_seed,
+                seed,
+                lr=fitted.best_params["lr"],
+                weight_decay=fitted.best_params["weight_decay"],
+                epochs=int(fitted.best_params["epochs"]),
+                feature_cols=feature_cols,
+                grid_step_days=grid_step_days,
+            )
+            y_pred = predict_b6(
+                model, test_bags, fold_obs, cap, cap_seed, feature_cols, grid_step_days
+            )
+            predictions = pd.DataFrame(
+                {
+                    "bag_id": test_bags.index.astype(str),
+                    "y_true": y_true.to_numpy(),
+                    "y_pred": y_pred.reindex(test_bags.index.astype(str)).to_numpy(),
+                    "block_id": block_id.loc[test_bags.index].to_numpy(),
+                }
+            )
+            results.append(
+                Result(
+                    model="b6_benchmark",
+                    regime=fold.regime,
+                    fold_id=fold.fold_id,
+                    seed=seed,
+                    metrics={
+                        "balanced_accuracy": balanced_accuracy(
+                            y_true.to_numpy(), predictions["y_pred"].to_numpy()
+                        )
+                    },
+                    predictions=predictions,
+                )
+            )
+    return results

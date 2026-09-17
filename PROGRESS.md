@@ -1,5 +1,124 @@
 # PROGRESS
 
+### T-069 — B6 training and tuning
+**Status:** BLOCKED (implementation done, full protocol run pending GPU)
+**Started:** 2026-09-18
+
+**Plan**
+- Files modified: `src/pact/models/benchmark_b6.py` (add training/tuning functions — M13/M14
+  boundary note below), `configs/model/b6_benchmark.yaml` (add `n_trials`/`search_space`),
+  `tests/unit/models/test_benchmark_b6.py`. No new files — `models/benchmark_b6.py` already
+  exists and is the declared home for B6-specific code (same precedent `models/baselines.py`
+  set for B1-B5: fit/evaluate functions live next to the model they belong to, not in a separate
+  M14 `training/` file, since M14's declared API — `masking.py`/`losses.py`/`pretrain.py`/
+  `finetune.py`/`semisup.py` — is PACT's own MAE-pretrain/finetune/semi-sup pipeline, not a
+  generic "train any model" module; B6 has no MAE pretraining stage here (T-068's
+  `ReconstructionHead` is structural only, and this task's DoD is "training and tuning" against
+  the labelled fine-tuning objective, not pretraining).
+- Public API added: `B6Model` (frozen dataclass: `module: nn.Module`, `best_params: dict`),
+  `_sample_b6_params(trial, search_space) -> dict` (epochs=int, lr/weight_decay=log-uniform,
+  mirrors `baselines._sample_b3_params`'s shape, not imported — different param names/model),
+  `_train_b6(bags, obs, bag_ids, arch_kwargs, cap, cap_seed, init_seed, lr, weight_decay, epochs,
+  feature_cols, grid_step_days) -> nn.Module` (per-bag forward passes accumulated into one
+  full-batch BCE loss/step per epoch — avoids assuming every bag has the same instance count `I`
+  after capping, which `bag_instance_series`'s per-bag arrays don't guarantee outside the real
+  corpus), `predict_b6(model, bags, obs, cap, cap_seed, feature_cols, grid_step_days) ->
+  pd.Series`, `fit_b6(bags, obs, fold, cfg, feature_cols) -> B6Model` (Optuna TPE search over
+  `{lr, weight_decay, epochs}` only — **not** architecture — scored by `balanced_accuracy` on
+  `fold.val_bag_ids`, deterministic at `cfg.seed`, budget from `cfg.model.b6_benchmark.n_trials`),
+  `evaluate_b6(bags, obs, folds, cfg, seeds, normalize, feature_cols) -> list[Result]` (per fold:
+  per-fold `Normalizer` via T-115's `fit_normalizer`/`apply_normalizer`, one search, then a fresh
+  per-seed refit at the winning hyperparams with `torch.manual_seed(seed)` — B3's exact pattern,
+  real seed-to-seed variance from init/training stochasticity).
+- Why architecture is *not* in the search space: `d_model=192/depth=8/heads=6/ffn_mult=4/
+  dropout=0.1` are PACT's own frozen hyperparameters (ADR-0015) that T-068 already verified land
+  B6 within ±15% of PACT's param count (ADR-0019's fairness requirement). Retuning architecture
+  for B6 alone would both break that verified match and violate the module docstring's "these are
+  not bugs, do not improve them." The tunable space (`lr`, `weight_decay`, `epochs`) is a pure
+  optimization/schedule choice — the kind of hyperparameter a "training and tuning" task
+  legitimately owns — and ADR-0019 item 4's "identical search-space dimensionality" becomes a
+  forward commitment PACT's own tuning must match later, not something this task can satisfy by
+  copying an existing space.
+- Two distinct "seed" roles, kept separate per ADR-0009/`datasets/bagset.py`'s own precedent:
+  `cap_seed = int(cfg.seed)` (fixed, controls which parcels `cap_bag_instances` keeps — identical
+  across every evaluation seed, train and eval alike, so PACT sees the same capped instance set
+  B6 does); `init_seed` (the evaluation loop's `seeds` sequence, Q14 default 5) controls
+  `torch.manual_seed` for model init/training stochasticity only. Conflating them would make the
+  capped parcel set itself vary per evaluation seed — a fairness violation, not a simplification.
+- Contracts touched: C-02 (`Bag`), C-05 (`ParcelObservation`), C-11/`evaluation.aggregate.Result`
+  (read/produced, no schema change to any of them).
+- Reused, not rebuilt: `bag_instance_series`/`cap_bag_instances` (T-068), `spatial_blocks`,
+  `fit_normalizer`/`apply_normalizer` (T-115), `balanced_accuracy`, `DEFAULT_SEEDS` — all imported
+  from their existing homes, same as B4/B5's evaluation loop.
+- Tests to add: `_sample_b6_params` categorizes `epochs` as int and `lr`/`weight_decay` as
+  log-uniform (known bounds respected). `fit_b6` raises `degenerate_train_labels` /
+  `empty_val_split` (B3's exact two guard tests, adapted). `_train_b6` determinism: identical
+  `init_seed` + identical data + identical hyperparams -> byte-identical predictions (WORKFLOW's
+  "anything stochastic takes an explicit seed" requirement, verified not just asserted).
+  `evaluate_b6` end-to-end on a tiny fixture: emits one `Result` per seed, `C-12`-shaped
+  predictions columns, real seed variance is at least *possible* (different seeds are not
+  required to differ on a trivial fixture, but the harness must not crash or silently reuse one
+  model across seeds — checked by asserting each seed's model is a distinct object / retrained).
+- Risks / what could break: full-batch training of a ~6.8M-param transformer x up to 30 trials x
+  every real fold (16 across R1-R4, R5 has 0 — a pre-existing, already-documented corpus fact,
+  not new to this task) is a real wall-clock cost; kept out of the unit-test path entirely (tiny
+  architecture + `n_trials=2-3` in test config, same as B3's test file) and exercised for real
+  only in a scratch verification script, matching the standard this session already held B3/B4/B5
+  to. Per-bag forward-pass loop (not a single stacked batched tensor) is slower than batching but
+  is what correctness under raggedness requires; the real corpus has uniform `I=64` post-cap
+  (T-068's own real-data verification) so this is a robustness choice for the general case, not
+  something the real run is expected to exercise differently.
+- Defaults assumed: Q13 (30 trials, Optuna TPE, `08-OPEN-QUESTIONS.md`), Q14 (5 seeds).
+
+**Actual**
+- What was built: `B6Model`, `_sample_b6_params`, `_train_b6`, `predict_b6`, `fit_b6`,
+  `evaluate_b6` in `src/pact/models/benchmark_b6.py`, exactly per plan. `configs/model/
+  b6_benchmark.yaml` gained `n_trials: 30` + `search_space: {lr, weight_decay, epochs}`.
+  `tests/unit/models/test_benchmark_b6.py` gained 7 tests (18 total in the file, up from 11):
+  `_sample_b6_params` int/log-uniform categorization; `_train_b6` degenerate-labels guard;
+  `_train_b6` determinism (same `init_seed` -> byte-identical `state_dict`, falsifiability-
+  verified by removing the `torch.manual_seed` call and confirming the test then fails on real
+  weight mismatches, not just on downstream predictions — a first version of this test compared
+  post-training predictions instead of raw weights and passed even with seeding removed, because
+  the tiny separable fixture converges to the same answer from any init in 2 epochs; caught before
+  trusting it and rewritten to compare `state_dict` tensors directly); `predict_b6` output shape/
+  range; `fit_b6` degenerate-labels/empty-val guards; `evaluate_b6` end-to-end 5-seed-row emission
+  with C-12-shaped predictions.
+- Deviations from plan: none in code shape. One test-authoring correction (the determinism test
+  rewrite above), caught and fixed before trusting the result, not after.
+- Decisions taken: as planned — architecture excluded from the search space (see plan), the two
+  seed roles kept separate, per-bag forward-pass accumulation instead of batched stacking (handles
+  ragged post-cap instance counts `I`, which the real corpus doesn't exercise but a general
+  `bag_ids` input could).
+- New ADRs proposed: none — ADR-0019/0009 already cover every design axis touched.
+- Follow-ups filed: none beyond the compute-budget finding below (not a code defect).
+- Verification: universal checklist — full suite **853/853 passing** (up from 846; net +7 after
+  2 B6 tests were superseded by stronger versions), `ruff check`/`ruff format --check` clean,
+  `mypy` clean on `benchmark_b6.py`. Determinism explicitly falsifiability-verified (see above).
+  Leakage checklist: search is scored on `fold.val_bag_ids` only, never `test_bag_ids`; the
+  instance-cap seed (`cfg.seed`) is fixed across evaluation seeds per ADR-0009, so the fairness
+  property is structural, not just claimed. Scientific-integrity checklist: not fully applicable
+  yet — no real metric exists to check against `06-EXPERIMENT-PROTOCOL.md` because the real
+  protocol run (below) has not executed.
+- **Real-data structural verification:** ran `evaluate_b6` end-to-end against the real
+  `slice1_karnataka` corpus (`r1_random/fold_0`: train=7/val=4/test=5 bags), with a deliberately
+  gutted budget (`n_trials=2`, `epochs=[1,2]`) purely to prove the real pipeline runs without
+  crashing or producing NaN — not a real result (`balanced_accuracy=0.5` both seeds, as expected
+  from ~1-2 epochs of training, not a finding). **Completed in 839s for that single reduced run.**
+- **Blocked — real compute budget (2026-09-18):** extrapolating from the 839s reduced-budget
+  timing, the real Q13 budget (30 trials x up to 100 epochs, plus a final refit and 5 seed
+  refits, per fold) is on the order of **60+ hours for one fold** on this machine's CPU (no
+  batching across bags — `_train_b6` processes one bag at a time per epoch, and each bag pushes
+  64 capped instances x 31 timesteps through an 8-block/3-branch-attention transformer). With up
+  to 16 real folds across R1-R4, the full protocol run is **on the order of weeks**, not hours.
+  Presented to the operator with three options (reduce budget now with a recorded deviation;
+  run the literal budget anyway in the background over days; check for GPU access first).
+  **Operator decision:** stop here, record progress, resume when a GPU is available — do not
+  reduce the budget and do not launch the literal-budget background run on CPU. T-069 stays
+  `BLOCKED`, not `DONE` — its DoD ("full budget executed and recorded... results across R1-R5")
+  is not met by an implementation alone (R5, `CLAUDE.md`). Nothing about the code needs to change
+  before resuming; the blocker is hardware, not a design or implementation gap.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17

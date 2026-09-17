@@ -9,16 +9,75 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+from omegaconf import OmegaConf
 
-from pact.core.exceptions import MissingDataError
+from pact.core.exceptions import MissingDataError, PactError
 from pact.models.benchmark_b6 import (
     BenchmarkB6,
+    _sample_b6_params,
+    _train_b6,
     bag_instance_series,
     cap_bag_instances,
+    evaluate_b6,
+    fit_b6,
     parcel_calendar_series,
+    predict_b6,
 )
+from pact.splits.regimes import Fold
 
 _TINY_FEATURE_COLS = ("ndvi", "gamma0_vv_db")
+
+_CFG = OmegaConf.create(
+    {
+        "seed": 42,
+        "datasets": {"max_instances_per_bag": 64},
+        "model": {
+            "b6_benchmark": {
+                "d_model": 8,
+                "depth": 1,
+                "heads": 2,
+                "ffn_mult": 2,
+                "dropout": 0.0,
+                "window_radii_days": [1, 3, 7],
+                "grid_step_days": 1,
+                "n_trials": 2,
+                "search_space": {
+                    "lr": [0.01, 0.05],
+                    "weight_decay": [0.00001, 0.0001],
+                    "epochs": [1, 2],
+                },
+            }
+        },
+    }
+)
+_TINY_ARCH_KWARGS = {
+    "d_model": 8,
+    "depth": 1,
+    "heads": 2,
+    "ffn_mult": 2,
+    "dropout": 0.0,
+    "window_radii": (1, 3, 7),
+}
+
+
+def _fold(train_ids: list[str], test_ids: list[str], val_ids: list[str] | None = None) -> Fold:
+    return Fold(
+        regime="r2_spatial",
+        fold_id=0,
+        seed=42,
+        train_bag_ids=train_ids,
+        val_bag_ids=val_ids if val_ids is not None else [],
+        test_bag_ids=test_ids,
+        train_districts=["D"],
+        test_districts=["D"],
+        train_seasons=[2020],
+        test_seasons=[2020],
+        train_parcel_ids=[],
+        group_assignment={},
+        created_at="2026-01-01T00:00:00Z",
+        config_hash="x",
+        data_hash="x",
+    )
 
 
 def _obs_row(parcel_id: str, day: str, ndvi: float, gamma: float) -> dict:
@@ -144,3 +203,145 @@ class TestBenchmarkB6:
         mask = _window_mask(seq_len=10, radius=2, device=torch.device("cpu"))
         assert mask[0, 3].item() is True  # distance 3 > radius 2 -- blocked
         assert mask[0, 2].item() is False  # distance 2 == radius 2 -- allowed
+
+
+def _b6_bags(labels: list[bool]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "bag_id": f"b{i}",
+                "parcel_ids": [f"p{i}"],
+                "date_start": date(2020, 1, 1),
+                "date_end": date(2020, 1, 6),
+                "district": "D",
+                "season": 2020,
+                "state": "S",
+                "label_binary": label,
+            }
+            for i, label in enumerate(labels)
+        ]
+    ).set_index("bag_id")
+
+
+# Perfectly separable: label True bags have low ndvi, label False bags high.
+_B6_LABELS = [True, False, True, False, True, False, True, False]
+_B6_BAGS = _b6_bags(_B6_LABELS)
+_B6_OBS = pd.DataFrame(
+    [
+        _obs_row(f"p{i}", d, ndvi, -10.0)
+        for i, (label, ndvi) in enumerate(zip(_B6_LABELS, [0.1, 0.9] * 4, strict=True))
+        for d in ("2020-01-01", "2020-01-06")
+    ]
+)
+
+
+class TestSampleB6Params:
+    def test_epochs_is_int_lr_and_weight_decay_are_log_uniform(self) -> None:
+        import optuna
+
+        search_space = {"lr": (1e-4, 1e-2), "weight_decay": (1e-6, 1e-2), "epochs": (2, 5)}
+        study = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=0))
+        trial = study.ask()
+        params = _sample_b6_params(trial, search_space)
+        assert isinstance(params["epochs"], int)
+        assert 2 <= params["epochs"] <= 5
+        assert 1e-4 <= params["lr"] <= 1e-2
+        assert 1e-6 <= params["weight_decay"] <= 1e-2
+
+
+class TestTrainB6:
+    def test_raises_on_degenerate_train_labels(self) -> None:
+        with pytest.raises(PactError, match="degenerate_train_labels"):
+            _train_b6(
+                _B6_BAGS,
+                _B6_OBS,
+                ["b1", "b3"],
+                _TINY_ARCH_KWARGS,
+                cap=64,
+                cap_seed=1,
+                init_seed=1,
+                lr=0.01,
+                weight_decay=0.0,
+                epochs=1,
+                feature_cols=_TINY_FEATURE_COLS,
+            )
+
+    def test_same_seed_same_data_is_deterministic(self) -> None:
+        """WORKFLOW's determinism requirement: identical `init_seed` -> byte-identical
+        trained weights. Compares raw parameters (not downstream predictions/logits,
+        which a tiny separable fixture can converge to the same answer from any init
+        and would not actually discriminate whether seeding did anything)."""
+        kwargs = dict(
+            bags=_B6_BAGS,
+            obs=_B6_OBS,
+            bag_ids=["b0", "b1", "b2", "b3"],
+            arch_kwargs=_TINY_ARCH_KWARGS,
+            cap=64,
+            cap_seed=1,
+            init_seed=7,
+            lr=0.02,
+            weight_decay=0.0,
+            epochs=2,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        m1 = _train_b6(**kwargs)
+        m2 = _train_b6(**kwargs)
+        for (n1, p1), (n2, p2) in zip(
+            m1.state_dict().items(), m2.state_dict().items(), strict=True
+        ):
+            assert n1 == n2
+            torch.testing.assert_close(p1, p2, rtol=0, atol=0)
+
+
+class TestPredictB6:
+    def test_returns_int_0_1_indexed_by_bag_id(self) -> None:
+        model = _train_b6(
+            _B6_BAGS,
+            _B6_OBS,
+            ["b0", "b1", "b2", "b3"],
+            _TINY_ARCH_KWARGS,
+            cap=64,
+            cap_seed=1,
+            init_seed=7,
+            lr=0.02,
+            weight_decay=0.0,
+            epochs=2,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        pred = predict_b6(model, _B6_BAGS.loc[["b4", "b5"]], _B6_OBS, 64, 1, _TINY_FEATURE_COLS)
+        assert set(pred.index) == {"b4", "b5"}
+        assert set(pred.unique()).issubset({0, 1})
+
+
+class TestFitB6:
+    def test_raises_on_degenerate_train_labels(self) -> None:
+        fold = _fold(train_ids=["b1", "b3"], test_ids=["b0"], val_ids=["b2"])  # both False
+        with pytest.raises(PactError, match="degenerate_train_labels"):
+            fit_b6(_B6_BAGS, _B6_OBS, fold, _CFG, feature_cols=_TINY_FEATURE_COLS)
+
+    def test_raises_on_empty_val_split(self) -> None:
+        fold = _fold(train_ids=["b0", "b1", "b2", "b3"], test_ids=["b4"], val_ids=[])
+        with pytest.raises(PactError, match="empty_val_split"):
+            fit_b6(_B6_BAGS, _B6_OBS, fold, _CFG, feature_cols=_TINY_FEATURE_COLS)
+
+
+class TestEvaluateB6:
+    def test_end_to_end_emits_five_seed_rows_per_fold(self) -> None:
+        fold = _fold(
+            train_ids=["b0", "b1", "b2", "b3"], test_ids=["b6", "b7"], val_ids=["b4", "b5"]
+        )
+        results = evaluate_b6(
+            _B6_BAGS,
+            _B6_OBS,
+            [fold],
+            _CFG,
+            seeds=(1, 2, 3, 4, 5),
+            normalize=False,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        assert len(results) == 5
+        assert {r.seed for r in results} == {1, 2, 3, 4, 5}
+        for r in results:
+            assert r.model == "b6_benchmark"
+            assert set(r.predictions.columns) == {"bag_id", "y_true", "y_pred", "block_id"}
+            assert set(r.predictions["bag_id"]) == {"b6", "b7"}
