@@ -480,6 +480,7 @@ def _train_b6(
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
     grid_step_days: int = 1,
     device: str = "cpu",
+    series: dict[str, np.ndarray] | None = None,
 ) -> nn.Module:
     """Full-batch Adam/BCE training of one `BenchmarkB6` on `bag_ids`.
 
@@ -514,6 +515,14 @@ def _train_b6(
         device: `"cpu"` (default) or `"cuda"` -- model and per-bag tensors are
             moved once at construction; the capping/resampling stays on CPU
             (numpy), since only the network itself benefits from the GPU.
+        series: Precomputed `bag_instance_series` output covering (at least)
+            `bag_ids`, reused across every search trial/seed refit within one
+            fold instead of recomputing the same resample on every call
+            (T-069: `bag_instance_series` measured at 81.7s for 16 bags, and
+            was being rebuilt from scratch 5+ times per fold). `None`
+            (default) computes it fresh, unchanged from the original
+            behaviour -- callers outside `fit_b6`/`evaluate_b6` (tests, direct
+            use) need pass nothing.
 
     Returns:
         The trained model, in `eval()` mode, left on `device`.
@@ -530,14 +539,15 @@ def _train_b6(
             stage=_STAGE,
             reason_code="degenerate_train_labels",
         )
-    series = bag_instance_series(
-        train_bags,
-        obs,
-        cap=cap,
-        seed=cap_seed,
-        feature_cols=feature_cols,
-        grid_step_days=grid_step_days,
-    )
+    if series is None:
+        series = bag_instance_series(
+            train_bags,
+            obs,
+            cap=cap,
+            seed=cap_seed,
+            feature_cols=feature_cols,
+            grid_step_days=grid_step_days,
+        )
 
     torch.manual_seed(init_seed)
     model = BenchmarkB6(in_channels=len(feature_cols), **arch_kwargs).to(device)
@@ -569,14 +579,23 @@ def predict_b6(
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
     grid_step_days: int = 1,
     device: str = "cpu",
+    series: dict[str, np.ndarray] | None = None,
 ) -> pd.Series:
     """Apply a fitted B6 model to `bags`. Returns int 0/1, indexed by `bag_id` (str).
 
     `model` must already live on `device` (as `_train_b6` leaves it). All bags
-    are batched into one forward pass (`stack_b6_batch`), same as `_train_b6`."""
-    series = bag_instance_series(
-        bags, obs, cap=cap, seed=cap_seed, feature_cols=feature_cols, grid_step_days=grid_step_days
-    )
+    are batched into one forward pass (`stack_b6_batch`), same as `_train_b6`.
+    `series`: precomputed `bag_instance_series` output covering `bags` -- see
+    `_train_b6`'s docstring; `None` (default) computes it fresh."""
+    if series is None:
+        series = bag_instance_series(
+            bags,
+            obs,
+            cap=cap,
+            seed=cap_seed,
+            feature_cols=feature_cols,
+            grid_step_days=grid_step_days,
+        )
     bag_order = [str(bag_id) for bag_id in bags.index]
     x_np, mask_np = stack_b6_batch(bag_order, series)
     x_t = torch.tensor(x_np, dtype=torch.float32, device=device)
@@ -606,6 +625,7 @@ def fit_b6(
     cfg: DictConfig,
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
     device: str = "cpu",
+    series: dict[str, np.ndarray] | None = None,
 ) -> B6Model:
     """Search `{lr, weight_decay, epochs}` + fit B6 on `fold.train_bag_ids` (T-069).
 
@@ -624,6 +644,17 @@ def fit_b6(
             max_instances_per_bag`, `cfg.model.b6_benchmark`.
         feature_cols: Which raw C-05 columns to resample (default:
             `DEFAULT_B3_FEATURE_COLS`).
+        series: Precomputed `bag_instance_series` output covering (at least)
+            `fold.train_bag_ids` + `fold.val_bag_ids`, reused for every
+            search trial and the final refit instead of recomputing the
+            same resample repeatedly (T-069). `None` (default) computes it
+            once here, at the top of this call, from `fold`'s own `obs` --
+            still a single computation per `fit_b6` call either way, never
+            once per trial. Callers with a bigger precomputed set spanning
+            multiple `fit_b6`/`evaluate_b6` calls (see `evaluate_b6`) pass
+            their own dict; the cache key is implicit in Python scoping, not
+            an explicit lookup key, so it cannot go stale across fold/obs
+            boundaries -- a fresh dict is always used per fold.
 
     Returns:
         The fitted `B6Model`.
@@ -659,6 +690,17 @@ def fit_b6(
     val_bags = bags.loc[fold.val_bag_ids]
     y_val = val_bags["label_binary"].astype(int).to_numpy()
 
+    if series is None:
+        fit_bag_ids = list(dict.fromkeys([*fold.train_bag_ids, *fold.val_bag_ids]))
+        series = bag_instance_series(
+            bags.loc[fit_bag_ids],
+            obs,
+            cap=cap,
+            seed=seed,
+            feature_cols=feature_cols,
+            grid_step_days=grid_step_days,
+        )
+
     def objective(trial: optuna.Trial) -> float:
         params = _sample_b6_params(trial, search_space)
         model = _train_b6(
@@ -675,9 +717,18 @@ def fit_b6(
             feature_cols=feature_cols,
             grid_step_days=grid_step_days,
             device=device,
+            series=series,
         )
         y_pred = predict_b6(
-            model, val_bags, obs, cap, seed, feature_cols, grid_step_days, device=device
+            model,
+            val_bags,
+            obs,
+            cap,
+            seed,
+            feature_cols,
+            grid_step_days,
+            device=device,
+            series=series,
         )
         return balanced_accuracy(y_val, y_pred.to_numpy())
 
@@ -699,6 +750,7 @@ def fit_b6(
         feature_cols=feature_cols,
         grid_step_days=grid_step_days,
         device=device,
+        series=series,
     )
     return B6Model(module=final_model, best_params=dict(study.best_params))
 
@@ -748,7 +800,26 @@ def evaluate_b6(
     results: list[Result] = []
     for fold in folds:
         fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg)) if normalize else obs
-        fitted = fit_b6(bags, fold_obs, fold, cfg, feature_cols=feature_cols, device=device)
+        # Computed once per fold, from this fold's own `fold_obs` -- reused for
+        # every search trial, the final refit (inside fit_b6), and every seed's
+        # train+predict below. No explicit cache key: a fresh local dict per
+        # fold iteration can never be served across a fold/obs boundary where
+        # cap/seed/feature_cols/grid_step_days or the normalized values differ,
+        # because there is no persistent cache for a wrong key to reach into.
+        fold_bag_ids = list(
+            dict.fromkeys([*fold.train_bag_ids, *fold.val_bag_ids, *fold.test_bag_ids])
+        )
+        fold_series = bag_instance_series(
+            bags.loc[fold_bag_ids],
+            fold_obs,
+            cap=cap,
+            seed=cap_seed,
+            feature_cols=feature_cols,
+            grid_step_days=grid_step_days,
+        )
+        fitted = fit_b6(
+            bags, fold_obs, fold, cfg, feature_cols=feature_cols, device=device, series=fold_series
+        )
         test_bags = bags.loc[fold.test_bag_ids]
         y_true = test_bags["label_binary"].astype(int)
 
@@ -767,6 +838,7 @@ def evaluate_b6(
                 feature_cols=feature_cols,
                 grid_step_days=grid_step_days,
                 device=device,
+                series=fold_series,
             )
             y_pred = predict_b6(
                 model,
@@ -777,6 +849,7 @@ def evaluate_b6(
                 feature_cols,
                 grid_step_days,
                 device=device,
+                series=fold_series,
             )
             predictions = pd.DataFrame(
                 {

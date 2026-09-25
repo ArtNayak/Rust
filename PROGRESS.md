@@ -362,6 +362,53 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
   batching already landed) before extrapolating a final number. Awaiting operator direction.
   T-069 stays `BLOCKED`.
 
+- **Per-fold caching built (2026-09-25), operator-directed.** `_train_b6`/`predict_b6`/`fit_b6`
+  gained an optional `series: dict[str, np.ndarray] | None` parameter (default `None` preserves
+  the original recompute-every-call behaviour exactly). `evaluate_b6` now computes
+  `bag_instance_series` **once per fold**, covering the union of that fold's train+val+test bag
+  ids from that fold's own `fold_obs`, and threads the same dict into every search trial, the
+  final refit (via `fit_b6`), and every seed's train+predict. **Deliberately no explicit-key
+  cache object** (dict keyed by `(fold_id, cap, seed, feature_cols, ...)`): the operator asked to
+  "confirm the cache key includes everything that affects the output," and the safer answer is
+  that there is no key to get wrong — `fold_series` is a plain local variable created fresh at
+  the top of each `for fold in folds:` iteration, so it structurally cannot be served across a
+  fold/obs boundary where `fold_obs`, `cap`, `cap_seed`, `feature_cols`, or `grid_step_days`
+  differ. A keyed dict would need its key-completeness verified by inspection; scoping needs no
+  such proof.
+- **Equivalence proven at two call levels.** `_train_b6`/`fit_b6` with a precomputed `series`
+  (including one covering a strict superset of the bags actually used) train bit-identical
+  models to the `series=None` fresh-computation path (0.0 weight diff). Falsifiability-verified
+  live: corrupted the passed-in `series` (zeroed it) inside `_train_b6`, confirmed
+  `test_precomputed_series_matches_fresh_computation` fails (0.039 max diff), restored, reconfirmed
+  pass.
+- **Cross-fold isolation proven, after catching a real gap in the first attempt.** First test
+  design used two folds that (without realizing it) shared an identical bag pool end-to-end —
+  injecting a real leakage bug (reusing fold A's `fold_series` for fold B via a module-level
+  `_leaked_series` variable) still passed, because nothing available to fold B actually differed
+  when served fold A's cache. Caught before trusting the test, not after: redesigned the fixture
+  so fold B needs bags (`b6`, `b7`) entirely absent from fold A's bag pool, re-injected the same
+  leak, and this time it failed with `KeyError: 'b6'` as it should. Restored, reconfirmed pass.
+  Landed as `TestEvaluateB6::test_per_fold_series_does_not_leak_across_folds`. **28/28 B6 tests,
+  864/864 full suite, ruff/mypy clean.**
+- **Real GPU timing, measured twice at different epoch counts to derive the cost model
+  empirically rather than assume it (2026-09-25):** same shape as before
+  (`r1_random/fold_0`, train=16/val=3/test=5, RTX 4050) but with two different epoch ranges:
+  **epochs∈[1,2] → 168.2s** (down from 590.2s batching-only, 619.4s original — ~3.5x from
+  caching alone, ~3.7x total); **epochs∈[15,20] → 478.6s**. Linear fit across these two real
+  points: fixed per-fold cost (the one-time resample, now paid once instead of 5+ times) ≈
+  **139s** — consistent with the earlier standalone 81.7s/16-bag measurement scaled to this
+  fold's full 24-bag train+val+test union — and marginal cost ≈ **3.88s per training epoch**
+  across the 5 train calls a `fit_b6` search makes. **Updated full-budget extrapolation:** the
+  real Q13 budget (30 trials + 1 final refit + 5 seed refits = 36 train calls, epochs sampled
+  from `[10,100]`, mean ~55 as a central estimate — the real Optuna trajectory is unknown until
+  it actually runs) costs `36 x 55 x 3.88s ≈ 7,680s ≈ 2.1 hours` of epoch-scaling time plus the
+  ~139s fixed resample, **≈ 2.2 hours/fold x 18 real folds ≈ 40 hours ≈ 1.6-2 days total** on
+  the RTX 4050 — down from the batching-only estimate of ~30 days. **This changes the earlier
+  GPU-rental question: a rental is very likely no longer necessary** given ~2 days is a
+  reasonable local run. T-069 stays `BLOCKED` pending an explicit operator go-ahead to launch
+  the real run (this session has only ever run smoke-test-shaped budgets, never the literal
+  Q13 budget).
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17

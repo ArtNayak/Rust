@@ -61,10 +61,15 @@ _TINY_ARCH_KWARGS = {
 }
 
 
-def _fold(train_ids: list[str], test_ids: list[str], val_ids: list[str] | None = None) -> Fold:
+def _fold(
+    train_ids: list[str],
+    test_ids: list[str],
+    val_ids: list[str] | None = None,
+    fold_id: int = 0,
+) -> Fold:
     return Fold(
         regime="r2_spatial",
-        fold_id=0,
+        fold_id=fold_id,
         seed=42,
         train_bag_ids=train_ids,
         val_bag_ids=val_ids if val_ids is not None else [],
@@ -393,6 +398,36 @@ class TestTrainB6:
             assert n1 == n2
             torch.testing.assert_close(p1, p2, rtol=0, atol=0)
 
+    def test_precomputed_series_matches_fresh_computation(self) -> None:
+        """T-069 caching correctness: passing a precomputed `series` (even one
+        covering a superset of bags, as `evaluate_b6` does -- train+val+test
+        together) must train a bit-identical model to letting `_train_b6`
+        compute it fresh internally. Proves the cache is a pure pass-through,
+        not a source of divergence."""
+        kwargs = dict(
+            bags=_B6_BAGS,
+            obs=_B6_OBS,
+            bag_ids=["b0", "b1", "b2", "b3"],
+            arch_kwargs=_TINY_ARCH_KWARGS,
+            cap=64,
+            cap_seed=1,
+            init_seed=7,
+            lr=0.02,
+            weight_decay=0.0,
+            epochs=2,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        m_fresh = _train_b6(**kwargs)
+        superset_series = bag_instance_series(
+            _B6_BAGS, _B6_OBS, cap=64, seed=1, feature_cols=_TINY_FEATURE_COLS
+        )
+        m_cached = _train_b6(**kwargs, series=superset_series)
+        for (n1, p1), (n2, p2) in zip(
+            m_fresh.state_dict().items(), m_cached.state_dict().items(), strict=True
+        ):
+            assert n1 == n2
+            torch.testing.assert_close(p1, p2, rtol=0, atol=0)
+
 
 class TestPredictB6:
     def test_returns_int_0_1_indexed_by_bag_id(self) -> None:
@@ -425,6 +460,29 @@ class TestFitB6:
         with pytest.raises(PactError, match="empty_val_split"):
             fit_b6(_B6_BAGS, _B6_OBS, fold, _CFG, feature_cols=_TINY_FEATURE_COLS)
 
+    def test_precomputed_series_matches_fresh_computation(self) -> None:
+        """Same equivalence proof as `TestTrainB6`, one level up: `fit_b6`'s search
+        + final refit must reach the identical winning params and model whether it
+        computes `bag_instance_series` itself or is handed a precomputed one."""
+        fold = _fold(
+            train_ids=["b0", "b1", "b2", "b3"], test_ids=["b6", "b7"], val_ids=["b4", "b5"]
+        )
+        fitted_fresh = fit_b6(_B6_BAGS, _B6_OBS, fold, _CFG, feature_cols=_TINY_FEATURE_COLS)
+        superset_series = bag_instance_series(
+            _B6_BAGS, _B6_OBS, cap=64, seed=42, feature_cols=_TINY_FEATURE_COLS
+        )
+        fitted_cached = fit_b6(
+            _B6_BAGS, _B6_OBS, fold, _CFG, feature_cols=_TINY_FEATURE_COLS, series=superset_series
+        )
+        assert fitted_fresh.best_params == fitted_cached.best_params
+        for (n1, p1), (n2, p2) in zip(
+            fitted_fresh.module.state_dict().items(),
+            fitted_cached.module.state_dict().items(),
+            strict=True,
+        ):
+            assert n1 == n2
+            torch.testing.assert_close(p1, p2, rtol=0, atol=0)
+
 
 class TestEvaluateB6:
     def test_end_to_end_emits_five_seed_rows_per_fold(self) -> None:
@@ -446,3 +504,54 @@ class TestEvaluateB6:
             assert r.model == "b6_benchmark"
             assert set(r.predictions.columns) == {"bag_id", "y_true", "y_pred", "block_id"}
             assert set(r.predictions["bag_id"]) == {"b6", "b7"}
+
+    def test_per_fold_series_does_not_leak_across_folds(self) -> None:
+        """T-069 caching safety (the operator's explicit requirement): each fold
+        computes its own `bag_instance_series` from its own `fold_obs` (per-fold
+        `Normalizer`, T-115), scoped as a fresh local variable per fold iteration --
+        there is no persistent, explicitly-keyed cache for a wrong/incomplete key to
+        reach into. Proven directly: running two folds together in one `evaluate_b6`
+        call must give bit-identical per-fold results to running each fold alone,
+        fold A's own bag pool never includes -- if fold A's cached series were
+        reused for fold B (a real leakage bug, deliberately introduced and
+        confirmed to make this test fail), the missing bags would either
+        KeyError or (if present with stale values) diverge from the
+        single-fold baseline."""
+        fold_a = _fold(train_ids=["b0", "b1"], test_ids=["b4", "b5"], val_ids=["b2", "b3"])
+        fold_b = _fold(
+            train_ids=["b2", "b3"],
+            test_ids=["b6", "b7"],  # not in fold_a's bag pool at all
+            val_ids=["b4", "b5"],
+            fold_id=1,
+        )
+        combined = evaluate_b6(
+            _B6_BAGS,
+            _B6_OBS,
+            [fold_a, fold_b],
+            _CFG,
+            seeds=(1,),
+            normalize=False,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        alone_a = evaluate_b6(
+            _B6_BAGS,
+            _B6_OBS,
+            [fold_a],
+            _CFG,
+            seeds=(1,),
+            normalize=False,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        alone_b = evaluate_b6(
+            _B6_BAGS,
+            _B6_OBS,
+            [fold_b],
+            _CFG,
+            seeds=(1,),
+            normalize=False,
+            feature_cols=_TINY_FEATURE_COLS,
+        )
+        combined_a = next(r for r in combined if r.fold_id == 0)
+        combined_b = next(r for r in combined if r.fold_id == 1)
+        pd.testing.assert_frame_equal(combined_a.predictions, alone_a[0].predictions)
+        pd.testing.assert_frame_equal(combined_b.predictions, alone_b[0].predictions)
