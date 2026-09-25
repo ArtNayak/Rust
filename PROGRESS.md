@@ -264,6 +264,39 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
   is not met by an implementation alone (R5, `CLAUDE.md`). Nothing about the code needs to change
   before resuming; the blocker is hardware, not a design or implementation gap.
 
+- **GPU device plumbing added (2026-09-25).** Operator has a local NVIDIA RTX 4050 Laptop GPU
+  (6GB) but the project venv's torch was a CPU-only build (`2.13.0+cpu`). Installed a CUDA build
+  matching the driver (`torch==2.13.0+cu126` via `uv pip install --index-url
+  https://download.pytorch.org/whl/cu126` — `cu126` chosen because `cu124` has no `2.13.0` wheel
+  and the driver's CUDA 13.0 is backward-compatible with a cu126-bundled runtime). Not recorded
+  in `pyproject.toml`/`uv.lock` — this is a local, machine-specific override for real-data GPU
+  runs, not a project-wide dependency change; `uv sync` would revert it back to the CPU wheel
+  pinned there, which is deliberate (CI/other machines don't need CUDA). `torch.cuda.is_available()`
+  confirmed `True`, device name `NVIDIA GeForce RTX 4050 Laptop GPU`.
+  `src/pact/models/benchmark_b6.py`: `_train_b6`, `predict_b6`, `fit_b6`, `evaluate_b6` each gained
+  a `device: str = "cpu"` parameter (default preserves existing behaviour exactly — model and
+  per-bag tensors are `.to(device)`d once; capping/resampling stays on CPU/numpy, only the network
+  itself moves). 853/853 full suite + 18/18 B6 tests still pass unmodified (device defaults to
+  `"cpu"`, no test needed updating). Ruff/mypy clean.
+- **Real GPU timing, measured not guessed (2026-09-25):** re-ran the same gutted-budget smoke
+  test (`n_trials=2`, `epochs∈[1,2]`) on `r1_random/fold_0` of the **current 24-bag corpus**
+  (Belgaum merged in since the original 16-bag timing — see T-121; train=16 bags now vs. 7
+  before) with `device="cuda"`. **619.4s on the RTX 4050**, vs. 839s on CPU for the smaller
+  7-bag fold. Normalizing for the different workload sizes (train-bag-epoch-steps): **CPU ≈
+  13.6s/unit, GPU ≈ 4.84s/unit — a measured ~2.8x speedup**, far below the 10-20x a generic
+  "small transformer on GPU" rule of thumb would suggest. Root cause: `_train_b6` processes one
+  bag at a time (no cross-bag batching), so a 6GB laptop GPU's kernel-launch overhead and
+  under-utilization eat most of the theoretical gain on tensors this small (64 instances x 31
+  timesteps at a time). **Updated full-budget extrapolation** on the current 18-fold corpus
+  (avg ~15 train bags/fold, up from ~9): **CPU ≈ 84 days total; RTX 4050 GPU ≈ 30 days total**
+  — both worse than the original 2026-09-18 estimate because the corpus itself grew, not because
+  anything regressed. **Real levers identified, ranked by expected impact:** (1) batch across
+  bags into one `[N,I,T,d]` GPU call instead of one-bag-at-a-time — the actual bottleneck, not
+  the hardware, and the real corpus already has uniform `I=64` post-cap so this is feasible; (2)
+  rent a full datacenter GPU (L4/A100) for more parallelism than a 6GB mobile chip; (3) reduce
+  the search/epoch budget as a recorded deviation. **Still BLOCKED** — no decision yet on which
+  lever to pursue; operator has not yet chosen. T-069 status unchanged.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17

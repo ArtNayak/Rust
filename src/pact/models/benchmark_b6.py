@@ -411,6 +411,7 @@ def _train_b6(
     epochs: int,
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
     grid_step_days: int = 1,
+    device: str = "cpu",
 ) -> nn.Module:
     """Full-batch Adam/BCE training of one `BenchmarkB6` on `bag_ids`.
 
@@ -435,9 +436,12 @@ def _train_b6(
         epochs: Fixed epoch count for this fit (the third tuned axis).
         feature_cols: See `parcel_calendar_series`.
         grid_step_days: See `parcel_calendar_series`.
+        device: `"cpu"` (default) or `"cuda"` -- model and per-bag tensors are
+            moved once at construction; the capping/resampling stays on CPU
+            (numpy), since only the network itself benefits from the GPU.
 
     Returns:
-        The trained model, in `eval()` mode.
+        The trained model, in `eval()` mode, left on `device`.
 
     Raises:
         PactError: `bag_ids` has only one `label_binary` class present
@@ -461,23 +465,20 @@ def _train_b6(
     )
 
     torch.manual_seed(init_seed)
-    model = BenchmarkB6(in_channels=len(feature_cols), **arch_kwargs)
+    model = BenchmarkB6(in_channels=len(feature_cols), **arch_kwargs).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
     loss_fn = nn.BCEWithLogitsLoss()
     bag_order = list(train_bags.index)
-    y_t = torch.tensor(labels.astype(int).to_numpy(), dtype=torch.float32)
+    y_t = torch.tensor(labels.astype(int).to_numpy(), dtype=torch.float32, device=device)
+    bag_tensors = [
+        torch.tensor(series[str(bid)], dtype=torch.float32, device=device).unsqueeze(0)
+        for bid in bag_order
+    ]
 
     model.train()
     for _ in range(epochs):
         optimizer.zero_grad()
-        logits = torch.stack(
-            [
-                model(
-                    torch.tensor(series[str(bid)], dtype=torch.float32).unsqueeze(0)
-                ).bag_logit.squeeze(0)
-                for bid in bag_order
-            ]
-        )
+        logits = torch.stack([model(x).bag_logit.squeeze(0) for x in bag_tensors])
         loss = loss_fn(logits, y_t)
         loss.backward()
         optimizer.step()
@@ -493,8 +494,11 @@ def predict_b6(
     cap_seed: int,
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
     grid_step_days: int = 1,
+    device: str = "cpu",
 ) -> pd.Series:
-    """Apply a fitted B6 model to `bags`. Returns int 0/1, indexed by `bag_id` (str)."""
+    """Apply a fitted B6 model to `bags`. Returns int 0/1, indexed by `bag_id` (str).
+
+    `model` must already live on `device` (as `_train_b6` leaves it)."""
     series = bag_instance_series(
         bags, obs, cap=cap, seed=cap_seed, feature_cols=feature_cols, grid_step_days=grid_step_days
     )
@@ -502,7 +506,7 @@ def predict_b6(
     model.eval()
     with torch.no_grad():
         for bag_id in bags.index:
-            x = torch.tensor(series[str(bag_id)], dtype=torch.float32).unsqueeze(0)
+            x = torch.tensor(series[str(bag_id)], dtype=torch.float32, device=device).unsqueeze(0)
             logit = model(x).bag_logit.squeeze(0)
             preds[str(bag_id)] = int(torch.sigmoid(logit) >= 0.5)
     return pd.Series(preds, name="y_pred")
@@ -525,6 +529,7 @@ def fit_b6(
     fold: Fold,
     cfg: DictConfig,
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+    device: str = "cpu",
 ) -> B6Model:
     """Search `{lr, weight_decay, epochs}` + fit B6 on `fold.train_bag_ids` (T-069).
 
@@ -593,8 +598,11 @@ def fit_b6(
             epochs=int(params["epochs"]),
             feature_cols=feature_cols,
             grid_step_days=grid_step_days,
+            device=device,
         )
-        y_pred = predict_b6(model, val_bags, obs, cap, seed, feature_cols, grid_step_days)
+        y_pred = predict_b6(
+            model, val_bags, obs, cap, seed, feature_cols, grid_step_days, device=device
+        )
         return balanced_accuracy(y_val, y_pred.to_numpy())
 
     study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed))
@@ -614,6 +622,7 @@ def fit_b6(
         epochs=int(study.best_params["epochs"]),
         feature_cols=feature_cols,
         grid_step_days=grid_step_days,
+        device=device,
     )
     return B6Model(module=final_model, best_params=dict(study.best_params))
 
@@ -626,6 +635,7 @@ def evaluate_b6(
     seeds: Sequence[int] = DEFAULT_SEEDS,
     normalize: bool = True,
     feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+    device: str = "cpu",
 ) -> list[Result]:
     """Search once per fold, then fit-on-train / predict-on-test per seed (T-069).
 
@@ -662,7 +672,7 @@ def evaluate_b6(
     results: list[Result] = []
     for fold in folds:
         fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg)) if normalize else obs
-        fitted = fit_b6(bags, fold_obs, fold, cfg, feature_cols=feature_cols)
+        fitted = fit_b6(bags, fold_obs, fold, cfg, feature_cols=feature_cols, device=device)
         test_bags = bags.loc[fold.test_bag_ids]
         y_true = test_bags["label_binary"].astype(int)
 
@@ -680,9 +690,17 @@ def evaluate_b6(
                 epochs=int(fitted.best_params["epochs"]),
                 feature_cols=feature_cols,
                 grid_step_days=grid_step_days,
+                device=device,
             )
             y_pred = predict_b6(
-                model, test_bags, fold_obs, cap, cap_seed, feature_cols, grid_step_days
+                model,
+                test_bags,
+                fold_obs,
+                cap,
+                cap_seed,
+                feature_cols,
+                grid_step_days,
+                device=device,
             )
             predictions = pd.DataFrame(
                 {
