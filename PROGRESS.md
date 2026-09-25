@@ -103,7 +103,7 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
 ---
 
 ### T-122 — Scope (not build) Maharashtra wheat-belt expansion
-**Status:** IN_PROGRESS
+**Status:** DEFERRED (operator decision 2026-09-25)
 **Started:** 2026-09-20
 
 **Plan**
@@ -129,6 +129,19 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
 - New ADRs proposed: draft text above, not landed.
 - Follow-ups filed: WorldCealer-2021 Maharashtra coverage check (next concrete T-122 step, cheap); district-name canonicalization utility (new, small, only if Maharashtra proceeds).
 - Verification: n/a — no code, no tests.
+
+**WorldCereal-2021 coverage check completed 2026-09-25** (the flagged next step, above). Real result via `assemble_worldcereal_labels` against the 5 target districts' real boundary polygons (`load_boundaries`):
+| District | Points | 
+|---|---|
+| Nashik | 1,327 |
+| Pune | 228 |
+| Satara | 115 |
+| Sangli | 114 |
+| Kolhapur | 71 |
+
+**1,855 total points, 1,202 Winter Cereals-proxy (positive) / 653 Maize (negative)** — genuine, strong coverage, better than Belgaum's own 2021 haul (409 points). But this is **season 2021 only** — WorldCereal is a single fixed vintage (`assemble_worldcereal_labels` hard-raises `unsupported_season` for any other year, by the source's own nature, not a district-specific gap). The other 6 seasons (2018–2020, 2022–2024) have no WorldCereal coverage at all and would need the same `claude_visual_review` real-image pass done for Belgaum, ×5 districts — no "fast path" shortcut exists here the way it did for one already-covered Belgaum season.
+
+**Operator decision 2026-09-25: defer Maharashtra.** Revisit only if B6/PACT training surfaces a real need for more bags after training on the current 24-bag corpus. No further T-122 work (ADR amendment, composite build, labeling) until then. This entry stays DEFERRED, not DONE — the scoping DoD was met (WorldCereal check done, recommendation given), but the expansion itself is explicitly not proceeding.
 
 ---
 
