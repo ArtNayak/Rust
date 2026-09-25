@@ -22,6 +22,7 @@ from pact.models.benchmark_b6 import (
     fit_b6,
     parcel_calendar_series,
     predict_b6,
+    stack_b6_batch,
 )
 from pact.splits.regimes import Fold
 
@@ -204,6 +205,59 @@ class TestBenchmarkB6:
         assert mask[0, 3].item() is True  # distance 3 > radius 2 -- blocked
         assert mask[0, 2].item() is False  # distance 2 == radius 2 -- allowed
 
+    def test_no_mask_matches_original_unmasked_behaviour(self) -> None:
+        """`instance_mask=None` (the default) must reproduce the pre-T-069-batching
+        forward exactly -- a plain mean over every instance, no masking applied."""
+        model = BenchmarkB6(in_channels=2, d_model=8, depth=1, heads=2, ffn_mult=2, max_len=16)
+        model.eval()
+        x = torch.randn(2, 5, 6, 2)
+        with torch.no_grad():
+            out_no_mask = model(x)
+            out_all_true = model(x, instance_mask=torch.ones(2, 5, dtype=torch.bool))
+        torch.testing.assert_close(out_no_mask.bag_logit, out_all_true.bag_logit)
+
+    def test_masked_instance_mean_equals_unpadded_solo_forward(self) -> None:
+        """T-069 batching correctness (analogue of T-060's
+        `test_masked_reductions_equal_unpadded`): a bag's own `bag_logit`, computed
+        inside a padded multi-bag batch via `instance_mask`, must exactly equal the
+        `bag_logit` from running that bag alone with its real (smaller) instance
+        count and no padding at all. If padding leaked into the instance-mean
+        reduction, these would differ -- proven by the paired falsifiability check
+        below, not just asserted."""
+        model = BenchmarkB6(in_channels=2, d_model=8, depth=1, heads=2, ffn_mult=2, max_len=16)
+        model.eval()
+        torch.manual_seed(0)
+        x_a = torch.randn(3, 6, 2)  # bag A: 3 real instances
+        x_b = torch.randn(5, 6, 2)  # bag B: 5 real instances (ragged vs A)
+        i_max = 5
+        x_a_padded = torch.zeros(i_max, 6, 2)
+        x_a_padded[:3] = x_a
+        batch = torch.stack([x_a_padded, x_b])  # [2, 5, 6, 2]
+        mask = torch.tensor([[True, True, True, False, False], [True] * 5])
+        with torch.no_grad():
+            out_batched = model(batch, instance_mask=mask)
+            out_a_alone = model(x_a.unsqueeze(0))
+            out_b_alone = model(x_b.unsqueeze(0))
+        torch.testing.assert_close(out_batched.bag_logit[0], out_a_alone.bag_logit[0])
+        torch.testing.assert_close(out_batched.bag_logit[1], out_b_alone.bag_logit[0])
+
+    def test_padding_contamination_falsifiability(self) -> None:
+        """Falsifiability pair for the test above: an UNMASKED mean over the same
+        padded batch (i.e. what you'd get if the mask were silently ignored) must
+        NOT equal the correct unpadded value -- proving the previous test would
+        actually catch a masking regression, not just pass vacuously."""
+        model = BenchmarkB6(in_channels=2, d_model=8, depth=1, heads=2, ffn_mult=2, max_len=16)
+        model.eval()
+        torch.manual_seed(0)
+        x_a = torch.randn(3, 6, 2)
+        i_max = 5
+        x_a_padded = torch.zeros(i_max, 6, 2)
+        x_a_padded[:3] = x_a
+        with torch.no_grad():
+            out_padded_unmasked = model(x_a_padded.unsqueeze(0))  # no mask -- the bug this guards
+            out_a_alone = model(x_a.unsqueeze(0))
+        assert not torch.allclose(out_padded_unmasked.bag_logit, out_a_alone.bag_logit)
+
 
 def _b6_bags(labels: list[bool]) -> pd.DataFrame:
     return pd.DataFrame(
@@ -235,6 +289,29 @@ _B6_OBS = pd.DataFrame(
 )
 
 
+class TestStackB6Batch:
+    def test_uniform_i_no_padding(self) -> None:
+        series = {"a": np.zeros((4, 3, 2)), "b": np.ones((4, 3, 2))}
+        x, mask = stack_b6_batch(["a", "b"], series)
+        assert x.shape == (2, 4, 3, 2)
+        assert mask.shape == (2, 4)
+        assert mask.all()  # nothing padded -- both bags already at I_max
+
+    def test_ragged_i_pads_and_masks_correctly(self) -> None:
+        series = {"a": np.full((2, 3, 2), 7.0), "b": np.full((5, 3, 2), 9.0)}
+        x, mask = stack_b6_batch(["a", "b"], series)
+        assert x.shape == (2, 5, 3, 2)  # padded to I_max=5
+        np.testing.assert_array_equal(mask, [[True, True, False, False, False], [True] * 5])
+        np.testing.assert_array_equal(x[0, :2], 7.0)
+        np.testing.assert_array_equal(x[0, 2:], 0.0)  # zero-padded, not fabricated
+        np.testing.assert_array_equal(x[1], 9.0)
+
+    def test_raises_on_ragged_t(self) -> None:
+        series = {"a": np.zeros((3, 3, 2)), "b": np.zeros((3, 4, 2))}  # T=3 vs T=4
+        with pytest.raises(PactError, match="ragged_bag_windows"):
+            stack_b6_batch(["a", "b"], series)
+
+
 class TestSampleB6Params:
     def test_epochs_is_int_lr_and_weight_decay_are_log_uniform(self) -> None:
         import optuna
@@ -256,6 +333,30 @@ class TestTrainB6:
                 _B6_BAGS,
                 _B6_OBS,
                 ["b1", "b3"],
+                _TINY_ARCH_KWARGS,
+                cap=64,
+                cap_seed=1,
+                init_seed=1,
+                lr=0.01,
+                weight_decay=0.0,
+                epochs=1,
+                feature_cols=_TINY_FEATURE_COLS,
+            )
+
+    def test_raises_on_ragged_bag_windows(self) -> None:
+        """T-069 batching regression guard: before batching, bags with differing
+        calendar-window lengths (different `date_end - date_start`) trained fine
+        (each got its own independent forward call); after batching them into one
+        `[N, I, T, d]` tensor, differing `T` cannot be stacked and must raise loudly
+        (`stack_b6_batch`'s `ragged_bag_windows`), never silently truncated/padded
+        along the time axis."""
+        short_window_bags = _b6_bags([True, False])
+        short_window_bags.loc["b1", "date_end"] = date(2020, 1, 4)  # 3 fewer days than b0
+        with pytest.raises(PactError, match="ragged_bag_windows"):
+            _train_b6(
+                short_window_bags,
+                _B6_OBS,
+                ["b0", "b1"],
                 _TINY_ARCH_KWARGS,
                 cap=64,
                 cap_seed=1,

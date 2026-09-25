@@ -297,6 +297,71 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
   the search/epoch budget as a recorded deviation. **Still BLOCKED** — no decision yet on which
   lever to pursue; operator has not yet chosen. T-069 status unchanged.
 
+- **Batching across bags built (2026-09-25), operator-directed (lever 1).** Confirmed first,
+  freshly, on the current 24-bag corpus (not assumed from T-068's older finding): every bag's
+  `cap_bag_instances` output is exactly `I=64` (real parcel counts range 6,895-51,231, all far
+  above the cap), and every bag's calendar window is exactly 30 days (`T=31`) — uniform across
+  all 24 bags, 4 districts, 6 seasons. `src/pact/models/benchmark_b6.py`: `stack_b6_batch(bag_ids,
+  series) -> (x, mask)` stacks per-bag `[I_i, T, d]` arrays into one `[N, I_max, T, d]` batch,
+  zero-padding any bag with fewer real instances than `I_max` and returning a `[N, I_max]`
+  instance mask; raises `PactError(reason_code="ragged_bag_windows")` if `T`/`d` differ across
+  bags (never silently padded along time, same B4/B5 precedent). `BenchmarkB6.forward` gained an
+  `instance_mask: torch.Tensor | None = None` parameter — `None` (default) reproduces the
+  original unmasked mean exactly; when given, the bag-level reduction becomes a masked mean
+  (`(instance_logits * mask).sum(1) / mask.sum(1)`), since padded instances flow harmlessly
+  through the per-instance attention (never cross-instance) but must not dilute the real
+  instance-mean. `_train_b6`/`predict_b6` now build the stacked tensors once and run a single
+  forward pass per epoch/call instead of a Python loop over bags.
+- **Numerical equivalence proven, not assumed (operator's explicit requirement).** First attempt
+  compared final trained weights after 5 epochs between the pre-batching snapshot
+  (`scratch/benchmark_b6_PRE_BATCHING.py`, not committed) and the new batched code — weights
+  diverged by 0.022, which looked alarming. Root-caused before accepting anything: comparing
+  after 1/2/3 epochs showed the gap growing (5e-5 -> 0.0087 -> 0.014), the signature of
+  floating-point reduction-order noise (batched vs. per-sample matmul choose different BLAS
+  paths) compounding through nonlinear gradient descent, not a logic bug. Re-verified at the
+  correct granularity — the first forward+backward step, before any compounding: **logits and
+  loss bit-identical (0.0 diff)**, **gradients matching to 1.49e-07** (float32 machine epsilon;
+  the 2 params with `grad=None` in both models are `recon_head`'s weight/bias, legitimately
+  unused by this loss). Multi-epoch weight divergence after that is expected chaotic
+  amplification of that noise, not evidence of a defect — comparing final weights after many
+  steps was the wrong equivalence test, not the code.
+- **Masking correctness proven directly, plus the T-060-style analogue requested.** A ragged
+  2-bag batch (bag A: 3 real instances zero-padded to 5; bag B: 5 real instances) run through
+  `forward(batch, instance_mask=mask)` gives bag A's `bag_logit` bit-identical (0.0 diff) to
+  running bag A alone, unpadded — proving padding never contaminates a bag's own score.
+  Landed as `tests/unit/models/test_benchmark_b6.py::TestBenchmarkB6::
+  test_masked_instance_mean_equals_unpadded_solo_forward`, paired with
+  `test_padding_contamination_falsifiability` (the same padded input *without* a mask does
+  **not** match the unpadded value — proving the first test would actually catch a masking
+  regression, not pass vacuously) and `test_no_mask_matches_original_unmasked_behaviour`
+  (`instance_mask=None` reproduces the pre-batching forward exactly). Falsifiability
+  double-checked live: neutered `forward`'s masked-mean branch (reverted to an unconditional
+  plain mean), confirmed `test_masked_instance_mean_equals_unpadded_solo_forward` fails
+  (0.0097 diff, well above tolerance), restored, reconfirmed the full suite green.
+  `TestStackB6Batch` (3 tests: uniform-I no-op, ragged-I pad+mask correctness, raises on ragged
+  `T`) and `TestTrainB6::test_raises_on_ragged_bag_windows` (a genuinely new failure mode
+  batching introduces — pre-batching, bags with differing window lengths trained fine via
+  independent per-bag calls; post-batching they must raise, not silently mismatch) round out
+  the new coverage. **25/25 B6 tests, 861/861 full suite, ruff/mypy clean.**
+- **Real GPU timing re-measured post-batching, not reused from the earlier 2.8x figure
+  (2026-09-25):** same-shape smoke test (`n_trials=2`, `epochs∈[1,2]`, `r1_random/fold_0`,
+  train=16/val=3/test=5) on the RTX 4050: **590.2s, vs. 619.4s pre-batching — only ~4.7%
+  faster.** This under-delivered badly against the expectation that fixing the "one-bag-at-a-
+  time" bottleneck would meaningfully help, so it was root-caused rather than reported as-is:
+  timed `bag_instance_series` standalone on the same 16 train bags — **81.7s per call.**
+  `_train_b6`/`predict_b6` call it fresh on every invocation with no caching, and `cap_seed` is
+  fixed for an entire fold, so the identical 16-bag resample is rebuilt from scratch **5 times**
+  in this smoke test alone (2 search trials + 1 final refit + 2 seed refits) — **~408s of the
+  ~590s total is redundant CPU pandas work the GPU batching change never touched.** The model's
+  forward/backward pass was never the dominant cost; the batching change is correct and proven
+  (above) but was not the real bottleneck. **Updated full-budget extrapolation using the
+  measured 590.2s is therefore not meaningful** until the caching gap is addressed — presenting
+  a number now would imply the GPU-side fix was the whole story, which the measurement disproves.
+  **Not yet decided:** whether to build per-fold caching of `bag_instance_series` (the
+  operator's likely next lever, estimated 5-9x on top of the current state, stacking with the
+  batching already landed) before extrapolating a final number. Awaiting operator direction.
+  T-069 stays `BLOCKED`.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17

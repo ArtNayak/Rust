@@ -236,6 +236,56 @@ def bag_instance_series(
     return result
 
 
+def stack_b6_batch(
+    bag_ids: Sequence[str], series: dict[str, np.ndarray]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Stack per-bag `[I_i, T, d]` arrays into one `[N, I_max, T, d]` batch + instance mask.
+
+    `T` and `d` must match across every bag (same `feature_cols`/`grid_step_days`
+    call produced `series`, and the real corpus has uniform 30-day bag windows --
+    T-068's own verification, reconfirmed for T-069 on the current 24-bag/4-district
+    corpus). `I_i` (real instance count per bag, after capping) is allowed to
+    differ -- smaller bags are zero-padded up to `I_max`, with `mask[n, :I_i] =
+    True` and the rest `False`, for `BenchmarkB6.forward`'s masked instance-mean
+    reduction. On the real corpus every bag already has `I_i == cap == 64` after
+    `cap_bag_instances`, so padding never actually triggers there -- this is a
+    correctness guarantee for the general case, not something the real run
+    exercises differently.
+
+    Args:
+        bag_ids: Bag order for the batch (row order of the returned arrays).
+        series: `{bag_id: array[I_i, T, d]}`, e.g. from `bag_instance_series`.
+
+    Returns:
+        `(x, mask)`: `x` is `float64 [N, I_max, T, d]` (zero-padded), `mask` is
+        `bool [N, I_max]`.
+
+    Raises:
+        PactError: bags in `bag_ids` have differing `T` or `d`
+            (`reason_code="ragged_bag_windows"`) -- same failure mode as
+            `baselines._stack_bag_series` for B4/B5; never silently padded
+            or truncated along the time axis.
+    """
+    arrays = [series[bid] for bid in bag_ids]
+    td_shapes = {a.shape[1:] for a in arrays}
+    if len(td_shapes) > 1:
+        raise PactError(
+            f"stack_b6_batch: bags have differing (T, d) shapes {sorted(td_shapes)} -- "
+            "cannot stack into one batch.",
+            stage=_STAGE,
+            reason_code="ragged_bag_windows",
+        )
+    t, d = next(iter(td_shapes))
+    i_max = max(a.shape[0] for a in arrays)
+    n = len(arrays)
+    x = np.zeros((n, i_max, t, d), dtype=np.float64)
+    mask = np.zeros((n, i_max), dtype=bool)
+    for row, a in enumerate(arrays):
+        x[row, : a.shape[0]] = a
+        mask[row, : a.shape[0]] = True
+    return x, mask
+
+
 class _SinusoidalCalendarPositionalEncoding(nn.Module):
     """Vaswani-style sinusoidal PE, indexed by day-of-window (not day-of-year)."""
 
@@ -352,8 +402,22 @@ class BenchmarkB6(nn.Module):
         self.instance_head = nn.Linear(d_model, 1)
         self.recon_head = nn.Linear(d_model, in_channels)
 
-    def forward(self, x: torch.Tensor) -> B6Output:
-        """Args: `x`: `[B, I, T, in_channels]` (batch, instances, timesteps, features)."""
+    def forward(self, x: torch.Tensor, instance_mask: torch.Tensor | None = None) -> B6Output:
+        """Args:
+        x: `[B, I, T, in_channels]` (batch, instances, timesteps, features).
+        instance_mask: optional `[B, I]` bool, `True` = real instance,
+            `False` = padding (a batch of bags with differing real
+            instance counts, stacked to a common `I` -- T-069's
+            cross-bag batching). `None` (default) means every instance
+            is real, matching the original per-bag-call behaviour
+            exactly. Padded instances still flow through the transformer
+            blocks (harmless -- attention is per-instance along `T`
+            only, never across instances, so a padded instance cannot
+            contaminate a real one's representation) but MUST be
+            excluded from the instance-mean bag-level reduction below,
+            or a bag's score would be diluted by however many padding
+            slots it received relative to other bags in the batch.
+        """
         b, i, t, _ = x.shape
         h = self.input_proj(x).reshape(b * i, t, -1)
         h = self.pos_enc(h)
@@ -366,7 +430,11 @@ class BenchmarkB6(nn.Module):
         # prediction is the plain mean of instance logits, not a learned,
         # attention-weighted pool (PACT's GatedAttentionMIL contrast).
         instance_logits = self.instance_head(h.mean(dim=2)).squeeze(-1)  # [B, I]
-        bag_logit = instance_logits.mean(dim=1)  # [B]
+        if instance_mask is None:
+            bag_logit = instance_logits.mean(dim=1)  # [B]
+        else:
+            mask = instance_mask.to(instance_logits.dtype)
+            bag_logit = (instance_logits * mask).sum(dim=1) / mask.sum(dim=1)
         recon = self.recon_head(h)  # [B, I, T, in_channels]
         return B6Output(
             bag_logit=bag_logit, instance_logits=instance_logits, recon=recon, embeddings=h
@@ -415,11 +483,18 @@ def _train_b6(
 ) -> nn.Module:
     """Full-batch Adam/BCE training of one `BenchmarkB6` on `bag_ids`.
 
-    Per-bag forward passes are accumulated into one loss per epoch rather than
-    stacked into a single `[N, I, T, d]` tensor, since capped instance counts
-    `I` are only guaranteed uniform on the real corpus (T-068's own real-data
-    verification), not in general -- this handles ragged `I` correctly at the
-    cost of batching efficiency.
+    All bags are stacked into one `[N, I_max, T, d]` tensor (`stack_b6_batch`,
+    zero-padded + instance-masked for bags with fewer real instances than
+    `I_max`) and run through a single forward pass per epoch -- not a
+    per-bag Python loop. This is a real throughput requirement, not an
+    optimization nicety: a one-bag-at-a-time loop measured at ~2.8x GPU
+    speedup over CPU on this project's real corpus (T-069, 2026-09-25),
+    because the GPU never saw enough parallel work per call to amortize
+    kernel-launch overhead. Batching does not change the loss/gradients for
+    any bag (verified: identical loss/logits to the old per-bag loop on a
+    uniform-I fixture, and the masked instance-mean for a padded bag matches
+    that same bag run alone, unpadded -- see
+    `tests/unit/models/test_benchmark_b6.py::TestTrainB6Batched`).
 
     Args:
         bags: C-02 `Bag` frame indexed by `bag_id`.
@@ -470,15 +545,14 @@ def _train_b6(
     loss_fn = nn.BCEWithLogitsLoss()
     bag_order = list(train_bags.index)
     y_t = torch.tensor(labels.astype(int).to_numpy(), dtype=torch.float32, device=device)
-    bag_tensors = [
-        torch.tensor(series[str(bid)], dtype=torch.float32, device=device).unsqueeze(0)
-        for bid in bag_order
-    ]
+    x_np, mask_np = stack_b6_batch([str(bid) for bid in bag_order], series)
+    x_t = torch.tensor(x_np, dtype=torch.float32, device=device)
+    mask_t = torch.tensor(mask_np, dtype=torch.bool, device=device)
 
     model.train()
     for _ in range(epochs):
         optimizer.zero_grad()
-        logits = torch.stack([model(x).bag_logit.squeeze(0) for x in bag_tensors])
+        logits = model(x_t, instance_mask=mask_t).bag_logit
         loss = loss_fn(logits, y_t)
         loss.backward()
         optimizer.step()
@@ -498,18 +572,20 @@ def predict_b6(
 ) -> pd.Series:
     """Apply a fitted B6 model to `bags`. Returns int 0/1, indexed by `bag_id` (str).
 
-    `model` must already live on `device` (as `_train_b6` leaves it)."""
+    `model` must already live on `device` (as `_train_b6` leaves it). All bags
+    are batched into one forward pass (`stack_b6_batch`), same as `_train_b6`."""
     series = bag_instance_series(
         bags, obs, cap=cap, seed=cap_seed, feature_cols=feature_cols, grid_step_days=grid_step_days
     )
-    preds: dict[str, int] = {}
+    bag_order = [str(bag_id) for bag_id in bags.index]
+    x_np, mask_np = stack_b6_batch(bag_order, series)
+    x_t = torch.tensor(x_np, dtype=torch.float32, device=device)
+    mask_t = torch.tensor(mask_np, dtype=torch.bool, device=device)
     model.eval()
     with torch.no_grad():
-        for bag_id in bags.index:
-            x = torch.tensor(series[str(bag_id)], dtype=torch.float32, device=device).unsqueeze(0)
-            logit = model(x).bag_logit.squeeze(0)
-            preds[str(bag_id)] = int(torch.sigmoid(logit) >= 0.5)
-    return pd.Series(preds, name="y_pred")
+        logits = model(x_t, instance_mask=mask_t).bag_logit
+        pred = (torch.sigmoid(logits) >= 0.5).int().cpu().numpy()
+    return pd.Series(pred, index=bag_order, name="y_pred")
 
 
 def _b6_arch_kwargs(b6_cfg: DictConfig) -> dict:
