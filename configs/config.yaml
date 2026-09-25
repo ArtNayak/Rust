@@ -184,12 +184,15 @@ gee:
   # stored ~/.config/earthengine/credentials carry no project. Set per machine,
   # not committed with a real value if it is sensitive — override on the CLI or
   # in a local config. `null` -> init raises with an actionable message.
-  project: wheatrust-508121  # EE Cloud project (operator-provided, T-119 — the
-                             # T-112 project rust-507715 exhausted its monthly
-                             # noncommercial EECU quota). Uses the stored user
-                             # creds from `earthengine authenticate`. This
-                             # project has fixed quota caps — keep composite
-                             # exports economical (scale >= 20 m, one at a time).
+  project: wheat-rust  # EE Cloud project (operator-provided 2026-09-23, T-121 —
+                       # wheatrust-508121 hit the same 540,000 EECU-seconds/
+                       # month noncommercial quota wall rust-507715 hit at
+                       # T-112, confirmed live via GCP Quotas & System Limits
+                       # console at 100% usage). Uses stored user creds from
+                       # `earthengine authenticate` as architbhuta@gmail.com
+                       # (project's own account, registered for EE 2026-09-23).
+                       # Same quota-economy caution applies — fresh quota, not
+                       # unlimited.
   # Optional path to a service-account JSON key; null -> use the stored
   # user credentials from `earthengine authenticate`. T-119: SA keys can't be
   # used — service accounts have no Drive storage quota, so `Export.*.toDrive`
@@ -197,6 +200,17 @@ gee:
   # the stored user creds instead (Google account `atharvanayak946@gmail.com`,
   # Owner on wheatrust-508121). Re-auth: `earthengine authenticate` as that
   # account.
+  #
+  # 2026-09-23 (T-121): operator also provided an SA — never wired in, same
+  # SA/Drive-quota dead end as above (Export.*.toDrive fails under any
+  # service account) — `claude@wheat-rust.iam.gserviceaccount.com`,
+  # unused, record only. The project switch above instead uses user creds
+  # for architbhuta@gmail.com (that project's own Google account),
+  # `earthengine authenticate`'d 2026-09-23 after registering wheat-rust
+  # for EE access in its own IAM/registration console — verified live
+  # (`ee.Initialize(project='wheat-rust')` + a test `getInfo()` call, both
+  # succeeded). wheatrust-508121's stored creds kept in
+  # ~/.config/earthengine/backup/ (not deleted) in case of rollback.
   service_account_key: null
   # S2 SCL classes treated as valid (Sen2Cor scene classification):
   # 4 vegetation, 5 bare soil, 6 water, 7 unclassified, 11 snow/ice.

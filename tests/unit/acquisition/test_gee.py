@@ -50,6 +50,60 @@ def test_init_ee_raises_without_project() -> None:
     assert exc.value.reason_code == "missing_gee_project"
 
 
+def test_drive_service_refreshes_with_the_credential_files_own_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    """T-121 regression: a refresh_token must be refreshed as the OAuth
+    client that issued it (e.g. a per-project "notebook" authenticator
+    client), never the library's shared default — Google rejects a
+    mismatched client with `unauthorized_client` regardless of scope or
+    account validity. Found live: the `wheat-rust` project's notebook
+    client (`client_id` a project-number-prefixed string) failed every
+    Drive download until `_drive_service` stopped hardcoding
+    `oauth.CLIENT_ID`/`CLIENT_SECRET` and read the file's own values.
+    """
+    import json
+
+    creds_path = tmp_path / "credentials"
+    creds_path.write_text(
+        json.dumps(
+            {
+                "refresh_token": "rt-under-test",
+                "client_id": "966174100757-project-specific-client",
+                "client_secret": "project-specific-secret",
+                "scopes": ["https://www.googleapis.com/auth/drive"],
+            }
+        )
+    )
+    monkeypatch.setattr(gee.Path, "home", lambda: tmp_path.parent)
+    (tmp_path.parent / ".config" / "earthengine").mkdir(parents=True, exist_ok=True)
+    (tmp_path.parent / ".config" / "earthengine" / "credentials").write_text(creds_path.read_text())
+
+    captured: dict[str, object] = {}
+
+    class _FakeCredentials:
+        def __init__(self, *a: object, **kw: object) -> None:
+            captured.update(kw)
+
+        def refresh(self, *_a: object) -> None:
+            pass
+
+    # `_drive_service` imports these locally, so patch the real modules it
+    # resolves them from, not nonexistent attributes on `gee`.
+    import google.auth.transport.requests as real_gtr
+    import google.oauth2.credentials as real_goc
+    import googleapiclient.discovery as real_discovery
+
+    monkeypatch.setattr(real_goc, "Credentials", _FakeCredentials)
+    monkeypatch.setattr(real_gtr, "Request", lambda: None)
+    monkeypatch.setattr(real_discovery, "build", lambda *a, **k: _Stub())
+
+    gee._drive_service(DictConfig({"gee": {"service_account_key": None}}))
+
+    assert captured["client_id"] == "966174100757-project-specific-client"
+    assert captured["client_secret"] == "project-specific-secret"
+
+
 class _Stub:
     def __getattr__(self, _name: str) -> _Stub:
         return self

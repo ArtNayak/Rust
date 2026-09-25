@@ -161,12 +161,19 @@ def _drive_service(cfg: DictConfig) -> Any:
         )
     else:
         d = json.loads((Path.home() / ".config" / "earthengine" / "credentials").read_text())
+        # Use the client_id/secret the refresh_token was actually issued under
+        # (e.g. a per-project "notebook" authenticator client, T-121), not the
+        # library's shared default (`oauth.CLIENT_ID`) — a token refresh must
+        # be requested as the same OAuth client that issued it, or Google
+        # rejects it with "unauthorized_client" regardless of scope/account
+        # validity. Older credential files without these fields (issued under
+        # the default shared client) fall back to it.
         creds = goc.Credentials(
             None,
             refresh_token=d["refresh_token"],
             token_uri="https://oauth2.googleapis.com/token",
-            client_id=oauth.CLIENT_ID,
-            client_secret=oauth.CLIENT_SECRET,
+            client_id=d.get("client_id", oauth.CLIENT_ID),
+            client_secret=d.get("client_secret", oauth.CLIENT_SECRET),
             scopes=d["scopes"],
         )
         creds.refresh(gtr.Request())

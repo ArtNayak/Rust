@@ -13,14 +13,30 @@
 # pilot: every artifact is superseded by the CDSE/SNAP production build
 # (Gate G5 criterion) and by the per-fold reruns in 06_build_splits.py.
 #
-# PREREQUISITES: GEE project auth (done — rust-507715, verified 2026-09-08).
-# Belgaum is out of this slice (its wheat-mask labels only exist for 2021).
+# PREREQUISITES: GEE project auth (done — wheat-rust, verified 2026-09-24;
+# supersedes rust-507715/wheatrust-508121, both quota-exhausted — see
+# configs/config.yaml gee.project comment).
+#
+# Belgaum added 2026-09-24 (T-121): its claude_visual_review pass is done
+# for 2018/2019/2020/2022/2023/2024 (season 2021 uses its pre-existing real
+# WorldCereal-2021 labels, untouched). Merging it HERE (not a separate
+# slice1b region) is deliberate — `04_build_parcels.py`'s LODO rotation
+# (T-120) trains each district's mask classifier on every OTHER district
+# *in this same region's district list*; a single-district `slice1b_belgaum`
+# region would give Belgaum zero LODO partners. This changes the LODO
+# rotation from 3-way to 4-way, which changes the fold composition the
+# already-reported Gate G4 re-evaluation numbers were computed on — pre-
+# change `slice1_karnataka_{parcels,bags}*` and `data/processed/splits/`
+# snapshotted to `scratch/t121_pre_belgaum_snapshot/` before this edit, per
+# WORKFLOW.md's rule on touching an artifact a reported result depends on.
+# A new dated G4 re-evaluation entry follows this rebuild in PROGRESS.md —
+# the old PASS-WITH-CAVEAT text is not edited in place.
 name: slice1_karnataka
 provisional: true
 state: Karnataka  # single-state slice — 05_build_featurestore._state_of
 region_group: brown_rust_belt  # single-region slice (ADR-0025 2nd amendment,
                                # T-120) — bounds the per-fold modal-sowing
-                               # cross-district fallback. All 3 districts are
+                               # cross-district fallback. All 4 districts are
                                # peninsular brown-rust belt → the bound is a
                                # no-op here, load-bearing once the footprint widens.
 
@@ -28,8 +44,7 @@ districts:
   - Dharwad     # 27 pos / 23 mod+
   - Bagalkot    # 11 / 10
   - Gadag       #  4 /  2
-  # Belgaum (22 pos) deferred to slice 1b — its wheat-mask labels only exist
-  # for 2021 (WorldCereal); needs the claude_visual_review pass first.
+  - Belgaum     # 22 pos — added T-121, 2026-09-24
 
 # T-119 (ADR-0003 2nd amendment): the wheat-mask composite now comes from GEE
 # (--stage composite_gee), which serves every season equally — no N0500 tape-

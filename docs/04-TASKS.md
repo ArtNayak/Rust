@@ -158,6 +158,26 @@ Filed 2026-09-11. The 2026-09-11 G4 re-evaluation (`phase-4-gate-reeval`) is PAS
 **ADR:** ADR-0006 third amendment + ADR-0025 second amendment (both landed 2026-09-11, before implementation, per operator direction).
 **Note:** full per-fold *re-segmentation* (per-fold parcel geometry + per-fold GEE re-fetch, 16×) stays deferred to the CDSE/SNAP production build — slice-1's LODO-by-district mask is per-fold-exact for R2's held-out district (the test set) and R4; the R2-train / R1 / R3 residual is a third-order geometry effect (C-15 labels never reach the model) and is recorded, not closed here.
 
+### T-121 · Slice 1b: Belgaum wheat-mask visual review + feature-store/bags build · M07/M12 · deps: T-117, T-119, T-120
+Filed 2026-09-20, operator-directed. Belgaum carries 22 district-precision positives (2nd-highest after Dharwad's 27, per `rank_districts` Q2 ranking on the real T-116 corpus) but was excluded from slice 1 (`configs/region/slice1_karnataka.yaml`) because it only has WorldCereal-2021 wheat-mask coverage, not the per-season `T-038` labels Dharwad/Bagalkot/Gadag have — the same blocker T-117 already recorded ("Blocked on (operator): ... Belgaum wheat-mask training labels"). This task closes that blocker for Belgaum specifically and reuses the existing slice-1 pipeline unchanged otherwise.
+**DoD:**
+- New `configs/region/slice1b_belgaum.yaml`, same shape as `slice1_karnataka.yaml` (single district: Belgaum; same season span the corpus + composite pipeline supports).
+- `claude_visual_review` labeling pass for Belgaum, same 3-tier confidence method as the Dharwad/Bagalkot/Gadag precedent (T-108/T-109): confident non-wheat / flagged-low-confidence wheat / skip genuinely indistinguishable. Recorded in `season_manifest.csv` with `label_source="claude_visual_review"` provenance, same as existing entries.
+- `03_preprocess.py --stage composite_gee` run for Belgaum (reuses T-119's `gee_seasonal_composite`, no code change expected).
+- `04_build_parcels.py` (mask refit including Belgaum in the LODO rotation per T-120's per-fold scheme, segment, bags) → `05_build_featurestore.py` → `06_build_splits.py`, all `--region slice1b_belgaum` or a merged slice-1+1b region config (decide at implementation time whichever avoids duplicating the LODO fold logic; if the 4-district merge changes T-120's LODO folds, record it explicitly — do not silently fold Belgaum into R2/R4 sets already reported).
+- Real bag count + per-district positive/moderate+ counts recorded in `PROGRESS.md`, same format as T-117/T-119.
+**ADR:** ADR-0003 second amendment needs a **wording extension** (not a new amendment) — its named scope is currently "Dharwad/Bagalkot/Gadag"; add Belgaum to the named district list before the GEE composite stage runs on it, since the exception is scoped by name, not by state.
+
+### T-122 · Scope (not build) Maharashtra wheat-belt expansion · M02/M07 · deps: T-116
+Filed 2026-09-20, operator-directed, planning-only. `rank_districts` on the real T-116 corpus shows a second dense cluster outside Karnataka: Satara (10), Pune incl. Baramati (8, two raw district-string variants — needs canonicalization against the boundary polygon layer, not a fresh string merge), Nashik (5), Sangli (5), Kolhapur (3) = 31 district-precision positives across 5 Maharashtra districts, comparable to Karnataka's original 42-positive slice-1 footprint. Unlike Belgaum, **none** of this is inside any existing GEE-exception ADR scope and **no** wheat-mask labels (manual or WorldCereal) exist for any of these districts yet.
+**DoD (scoping only — no pipeline run, no labeling):**
+- Canonical district list resolved against the boundary polygon layer (`groundtruth/boundaries.py`), duplicate raw strings (`Baramati, Pune` vs `Pune`) reconciled or explicitly recorded as distinct sub-district entities if the polygon layer disagrees.
+- WorldCereal 2021 raster coverage checked for these 5 districts (same source T-110 already used for Karnataka) — if it covers them, that's the fast path (fold-independent labels, no new visual-review task); if not, estimate the `claude_visual_review` labeling effort by analogy to T-108/T-109/T-121.
+- Draft ADR-0003 amendment text extending the GEE exception to a named Maharashtra footprint, for operator review — not landed.
+- A rough per-district-season compute/quota estimate using T-119's real Karnataka numbers as the basis, not a fresh guess.
+- Written up in `PROGRESS.md` under this task ID; explicitly recommends whether to proceed, and with which subset, but does not execute.
+**ADR:** none landed by this task — see DoD (draft only).
+
 **→ GATE G1 (CRITICAL)**
 
 ---

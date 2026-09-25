@@ -39,6 +39,13 @@ The narrow exception above is **extended, once, for this one purpose:**
 
 **Verification (second amendment).** `gee_seasonal_composite` writes a band-named GeoTIFF `04_build_parcels` reads unchanged; the `03_preprocess.py` `composite_gee` stage is the *only* GEE call path reachable from that script and it produces a masking artifact, not a modelling one — the composite is consumed solely by M07 (`fit_wheat_classifier` / `segment_parcels`); the feature store (`05_build_featurestore.py`) reads `05`'s per-acquisition GEE obs, never the composite, so no compositing reaches a modelling input. `tests/unit/test_import_rules.py` still confirms the modelling path (`datasets`/`models`/`training`) never imports `preprocess_optical.composites`, and nothing in that path imports `acquisition.gee`. `PROGRESS.md` T-119 records the bag count and every artifact as provisional.
 
+**Third amendment (2026-09-20, T-121 — slice 1b, Belgaum).** Belgaum carries 22 district-precision positives in the real T-116 corpus (second only to Dharwad's 27, per `rank_districts`) but was excluded from the second amendment's named scope because it lacked per-season wheat-mask labels (T-038 covered only Dharwad/Bagalkot/Gadag; Belgaum had WorldCereal-2021 only) — recorded as an open blocker in T-117. T-121 closes that blocker with a `claude_visual_review` labeling pass (same 3-tier method as the Dharwad/Bagalkot/Gadag precedent, T-108/T-109). The named scope is a wording extension, not a new mechanism:
+
+- **Scope:** the second amendment's scope, above, **plus Belgaum** — i.e. Dharwad + Bagalkot + Gadag + Belgaum × Rabi 2018-19 … 2024-25 (`configs/region/slice1b_belgaum.yaml`, run as a separate region config from `slice1_karnataka.yaml` until T-121 decides whether merging the two changes T-120's existing per-fold LODO rotation — if it does, that change is recorded explicitly in `PROGRESS.md`, not silently absorbed into an already-reported fold).
+- **Source, provisional marking, sunset:** unchanged from the second amendment — same GEE paths, same G5 supersession, same "never a modelling input beyond the masking composite" boundary.
+
+**Verification (third amendment).** Same verification surface as the second amendment (`test_import_rules.py`, the `composite_gee`-is-the-only-GEE-path property) — no new GEE call path is added, only a new named district reusing the existing one. `PROGRESS.md` T-121 records the Belgaum bag count and label provenance.
+
 ---
 
 ## ADR-0004 — SAR chain with terrain flattening and no pixel-level speckle filter
