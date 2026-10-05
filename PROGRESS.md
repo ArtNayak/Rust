@@ -431,6 +431,33 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
   same "not yet frozen" precedent as every prior §12 entry this phase). Docs-only, no code
   changed.
 
+- **Augmentation governing decision for T-084, recorded pre-implementation (2026-10-05, same
+  day, operator-supplied reasoning).** No code changed (PACT's finetune loop, T-084, doesn't
+  exist yet) — this records the decision now so T-084 doesn't have to re-derive it later.
+  `06-EXPERIMENT-PROTOCOL.md` §8 gains a governing-decision block and §9 (H8) gains a confound
+  caveat; §12 gains a second 2026-10-05 ledger row. Captured, as given:
+  - **Why it helps PACT:** the real corpus is tiny (24 bags, several single-digit-train folds)
+    — exactly the regime where a regularizer earns its keep. The primitives are physically
+    motivated, not generic noise (`speckle_perturb` matches real SAR multiplicative-noise
+    statistics, `tau_jitter` mimics genuine sowing-date estimation error, `temporal_subsample`
+    exposes the model to the sparse-revisit condition it must handle at inference). It is
+    leakage-safe by construction (`augment_sequence` is split-gated and seed-reproducible,
+    T-059 — already built and tested, nothing new here).
+  - **Where it can hurt or mislead, each now recorded as a binding constraint:** (1) it adds no
+    independent samples — a bag is still one label — so it must never be claimed to shrink the
+    MDE (§6) or relieve label scarcity; (2) it confounds PACT-vs-B6 attribution if B6 has no
+    equivalent, which is exactly why A12/H11 (above) exists; (3) `temporal_subsample`
+    specifically can confound **H8** (decimation study, §9) — if PACT is trained on sparse
+    revisit, its flatter degradation curve could be training exposure, not the continuous-time
+    architecture; H8 must run with `temporal_subsample` disabled for PACT too, or report both
+    curves; (4) over-strong settings can destroy real (subtle) rust signal, so noise levels are
+    tuned on validation folds only, never test.
+  - **Bottom line, unchanged from what's already built:** augmentation for PACT, reported as a
+    regularizer; nothing for B6 (ADR-0019 — the comparator stays faithful, and RustMAE's own
+    supervised-training augmentation practice couldn't be confirmed either way, see above); A12
+    registered before the T-070 freeze so the eventual paper can separate "our levers" from "we
+    augmented a small dataset."
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17
