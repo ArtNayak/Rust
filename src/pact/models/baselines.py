@@ -881,7 +881,7 @@ def _evaluate_sequence_baseline(
     block_id = spatial_blocks(bags.reset_index())
     results: list[Result] = []
     for fold in folds:
-        fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg)) if normalize else obs
+        fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg, bags)) if normalize else obs
         test_bags = bags.loc[fold.test_bag_ids]
         y_true = test_bags["label_binary"].astype(int)
 

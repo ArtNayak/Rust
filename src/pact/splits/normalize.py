@@ -130,15 +130,36 @@ class Normalizer:
 # --- fit / apply -----------------------------------------------------
 
 
-def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg: DictConfig) -> Normalizer:
+def fit_normalizer(
+    obs: pd.DataFrame, fold: Fold, cfg: DictConfig, bags: pd.DataFrame
+) -> Normalizer:
     """Fit the fold's feature normalizer on **train-fold parcels only**.
+
+    `met` observations carry a synthetic per-`(district, season)` parcel id
+    (C-05: `f"{district}__district_met"`) that never appears in any fold's
+    `train_parcel_ids` — a plain `parcel_id.isin(...)` filter silently
+    excludes every met row from every fold's training statistics (T-123,
+    found 2026-10-06; same root-cause class as OBS-039). Met rows are
+    therefore matched separately, by `(district, season)` membership in the
+    fold's **train-exclusive** cells: a cell counted only if it belongs to a
+    train bag and to no val/test bag. `fold.train_districts`/`train_seasons`
+    (regime-wide unions) are deliberately not used for this — R2/R4 make
+    train/test districts and seasons disjoint by construction, but R1
+    (random) and R3 (leave-one-season-out) can legitimately split the same
+    `(district, season)` cell across train and test bags; only the exact
+    per-bag cell difference is leakage-safe for all four regimes uniformly.
 
     Args:
         obs: C-05 `ParcelObservation` rows (any districts/seasons). Needs
-            `parcel_id`, `obs_id`, and the covered feature columns.
+            `parcel_id`, `obs_id`, `modality`, `district`, `season`, and the
+            covered feature columns.
         fold: The fold whose `train_parcel_ids` bound the training slice.
         cfg: Composed config. Reads `cfg.splits.normalize.method`
             (`"robust"` default | `"zscore"`).
+        bags: C-02 `Bag` frame indexed by `bag_id`, carrying `district`/
+            `season` — used only to compute the train-exclusive met cells
+            above; required so the met fix can never be silently skipped by
+            a caller forgetting to pass it (R7).
 
     Returns:
         A `Normalizer` (C-16) — `center` / `scale` keyed by every covered
@@ -164,7 +185,26 @@ def fit_normalizer(obs: pd.DataFrame, fold: Fold, cfg: DictConfig) -> Normalizer
     allow_passthrough = bool(norm_cfg.get("allow_degenerate_passthrough", False))
     passthrough: list[str] = []
 
-    train = obs[obs["parcel_id"].isin(set(fold.train_parcel_ids))]
+    own_parcel = obs["parcel_id"].isin(set(fold.train_parcel_ids))
+    own_train_met = pd.Series(False, index=obs.index)
+    if {"modality", "district", "season"}.issubset(obs.columns):
+        held_out_ids = [*fold.val_bag_ids, *fold.test_bag_ids]
+        held_out_cells = {
+            (d, s)
+            for d, s in bags.loc[held_out_ids, ["district", "season"]].itertuples(index=False)
+        }
+        train_cells = {
+            (d, s)
+            for d, s in bags.loc[list(fold.train_bag_ids), ["district", "season"]].itertuples(
+                index=False
+            )
+        }
+        train_met_cells = train_cells - held_out_cells
+        if train_met_cells:
+            cell_idx = pd.MultiIndex.from_arrays([obs["district"], obs["season"]])
+            own_train_met = (obs["modality"] == "met") & cell_idx.isin(train_met_cells)
+
+    train = obs[own_parcel | own_train_met]
     if train.empty:
         raise MissingDataError(
             f"fit_normalizer: no observations for any train parcel of "

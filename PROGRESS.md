@@ -1,6 +1,123 @@
 # PROGRESS
 
-### T-121 — Slice 1b: Belgaum wheat-mask visual review + feature-store/bags build
+### T-123 — fit_normalizer met-exclusion leakage-adjacent bug (M12, out-of-sequence)
+**Status:** DONE (fix + tests committed; remote re-verification and full-budget launch still pending)
+**Started:** 2026-10-06   **Fix completed:** 2026-10-06
+
+**Context.** Filed against a real finding from the T-069 real-budget launch attempt (A40 remote,
+2026-10-06): every one of the 18 real folds raised `zero_variance_column`/`no_train_data_for_column`
+under `evaluate_b6(..., normalize=True)` — the real production path. Root-caused, not just
+patched: `fit_normalizer`'s train-slice filter (`obs[obs["parcel_id"].isin(set(fold.
+train_parcel_ids))]`) structurally excludes every `met` row, because met's synthetic per-
+(district,season) parcel id (`f"{district}__district_met"`, C-05) never appears in any fold's
+`train_parcel_ids` — confirmed directly against the real fold data (0 matches across 342,796 real
+train parcel ids in `r1_random/fold_0`). This is the same root-cause *class* as OBS-039 (met's
+synthetic id not matching real parcel-id lists), but in a module (`splits/normalize.py`, T-115)
+that never received the `(district, season)`-matching fix `_bag_window_obs`/`bag_instance_series`
+already have. Met-only feature columns (`conducive_hours*`, `gdd_daily`, `precip_mm`, `rh_*`,
+`t_*`) have therefore never received real training statistics in any `normalize=True` run, ever.
+
+**Distinguished from a second, unrelated, already-known issue found in the same log:**
+`cloud_proximity_px` legitimately has zero variance across real train slices (confirmed:
+`zero spread (robust, n=218007)`, a real optical-column characteristic, not a bug) — this is
+already the documented, intended case for `cfg.splits.normalize.allow_degenerate_passthrough`
+(T-119 precedent, 2026-09-11, "`fit_normalizer` degenerate-column abort → provisional
+passthrough"). The met bug is separate and must not be masked by the same passthrough flag —
+after the fix, met-only columns must get **real** center/scale values, not an identity passthrough.
+
+**Inventory — every committed result that used `normalize=True` (requested check):** **none.**
+Checked directly: B1/B2 (T-065, `evaluate_index_baseline`) and B3 (T-066, `evaluate_b3_xgboost`)
+never call `fit_normalizer` at all (threshold/raw-aggregate baselines, no normalization step).
+B4/B5's real-data verification (T-067) explicitly used `normalize=False` in the real run script
+(`run_per_fold(evaluate_b4_cnn, "b4_cnn1d", False)` / same for b5) — precisely *because* the
+`normalize=True` production path was already known broken at that time for the unrelated
+`cloud_proximity_px` reason (see PROGRESS.md's T-067 real-data-verification entry: "Production
+path (`normalize=True`, all 51 columns): all 16 real folds fail..."). T-069/B6 has only ever run
+smoke tests with explicitly-disclaimed placeholder metrics (`balanced_accuracy=0.5`), never a
+real result. **Conclusion: no committed number needs a rerun or a caveat from this bug** — it has
+only ever blocked future real runs attempting the production normalization path, which is exactly
+what surfaced it now.
+
+**Plan**
+- Files modified: `src/pact/splits/normalize.py` (`fit_normalizer` gains a required `bags:
+  pd.DataFrame` parameter; train-slice filter becomes `own_parcel | own_train_met`, where
+  `own_train_met` matches `modality == "met"` rows whose `(district, season)` belongs to the
+  fold's train bags **and not** to any val/test bag's `(district, season)` — computed from `bags`,
+  never assumed safe from `fold.train_districts`/`train_seasons` alone, since those are per-regime
+  *unions* that can still overlap train/test for R1 (random) and R3 (temporal) specifically).
+  `src/pact/models/benchmark_b6.py`, `src/pact/models/baselines.py`, `src/pact/splits/build.py`
+  (the three real call sites — all already have `bags` in scope, confirmed by reading each call
+  site before planning this). `tests/unit/splits/test_normalize.py` (every existing call site
+  gains a `bags` argument; new tests below).
+- Public API changed: `fit_normalizer(obs, fold, cfg, bags)` — `bags` is **required**, not
+  defaulted, so no call site can silently keep the old buggy behavior by omission (R7: fail loud).
+- Contracts touched: none changed (C-16 `Normalizer` shape unchanged); C-05 (`modality`,
+  `district`, `season` columns, already-contractual) and C-02 (`Bag.district`/`season`) read.
+- Why not just use `fold.train_districts`/`train_seasons`: for R2 (spatial, GroupKFold by
+  district) and R4 (spatiotemporal), train/test districts and seasons are disjoint *by
+  construction*, so district/season-set membership would be safe there — but R1 (random) and R3
+  (leave-one-season-out, within a district) can legitimately have the same `(district, season)`
+  cell split across train and test bags. Using the coarser union would silently leak a test bag's
+  own met values into that fold's training normalization statistics for R1/R3. The per-bag exact
+  cell-difference computed from `bags` is correct for all four regimes uniformly — no regime
+  special-casing needed in the fix itself.
+- Tests to add:
+  - `test_fit_normalizer_includes_met_from_train_only_cells`: a train-exclusive `(D1,S1)` cell
+    with real, varied met values is included (non-passthrough, real center/scale).
+  - `test_fit_normalizer_excludes_met_from_shared_train_test_cell` (**the leakage test**): a
+    `(D2,S2)` cell appears in both a train bag and a test bag (simulating R1/R3's real risk,
+    not R2/R4's which structurally can't hit this); its met values must be excluded from the
+    computed statistics. **Falsifiability required**: verify this test fails if the shared-cell
+    exclusion is neutered (revert to `fold.train_districts`-only membership) — proving the test
+    actually discriminates the leakage case, not just exercises the code path.
+  - `test_fit_normalizer_every_modality_contributes_on_real_shaped_fold`: a fixture with sar+opt
+    (real parcel ids) and met (synthetic id, train-exclusive cell) all present; asserts the
+    computed `train` slice actually contains all three `modality` values, not just sar/opt.
+  - Update all pre-existing tests to the new required `bags` signature with a bags fixture whose
+    per-bag `(district, season)` are mutually exclusive by default, so existing (non-met-focused)
+    tests keep their original behavior unchanged.
+- Real-data verification (requested check): after the fix, re-run the all-18-folds single-seed
+  smoke check on the A40 remote and print `passthrough_cols` per fold. Acceptance: no
+  met-prefixed/met-only column (`conducive_hours*`, `gdd_daily`, `precip_mm`, `rh_*`, `t_*`)
+  appears in any fold's `passthrough_cols`; `cloud_proximity_px` may legitimately still appear
+  (expected, unrelated, already-approved passthrough case) — that is correct, not a regression.
+- Resume-logic regression (requested, separate bug): `scratchpad/run_t069_real.py`'s resume
+  check originally treated *any* recorded `(regime, fold_id)` key as "done," including recorded
+  failures — which is how the first real-budget launch attempt reported false "ALL FOLDS COMPLETE,
+  0.00 hours" after finding a stale all-failed results file. Already fixed in the script (only a
+  row with a `"metrics"` key counts as done). Since this script lives in the session scratchpad,
+  not `src`/`tests` (R2 — no declared project-script slot for an ad-hoc protocol-budget runner),
+  the regression check is a small `assert`-based self-check appended to the script itself
+  (ponytail's "lazy code without its check is unfinished" standard for non-src code), not a
+  pytest file — run once to prove the fix, not part of CI.
+- Risks: the `(district, season)` cross-reference touches every real `fit_normalizer` call for
+  every future B6/B4/B5/PACT real run — must not regress the already-passing non-met leakage test
+  (`test_fit_normalizer_uses_train_parcels_only`) or the zero-variance/passthrough behavior for
+  non-met columns, which stay governed by the pre-existing, unrelated logic.
+
+**Actual.** Fix implemented exactly as planned: `fit_normalizer(obs, fold, cfg, bags)`, train slice
+is now `own_parcel | own_train_met`. All 4 new tests pass, including both falsifiability checks —
+the shared-cell leakage test was verified against the *real* implementation (not just the fixture):
+neutered `train_met_cells = train_cells - held_out_cells` to `train_met_cells = train_cells`,
+confirmed `test_fit_normalizer_excludes_met_from_shared_train_test_cell` then failed with
+`DID NOT RAISE MissingDataError`, restored the correct line, reconfirmed green. Two test-fixture
+bugs (not implementation bugs) were caught and fixed during this process: `_obs()`'s blanket
+random-noise fill contaminated a met-only assertion, and a blanket post-concat `NaN`-overwrite in
+two new tests was erasing the planted met values it was supposed to be testing — both caught
+because the falsifiability pair failed when it shouldn't have, which is the mechanism working as
+intended, not a surprise. `tests/unit/splits/test_normalize.py`: 16/16 passing. Full project suite
+re-run after the signature change (`python -m pytest -q`, all modules, not just the touched ones):
+**868 passed, 0 failed, 259s**. `ruff`/`mypy` clean.
+
+Still pending (not yet done, tracked below, not blocking this commit per the user's own ordering —
+"fix the bug... report passthrough columns... then rerun verification... then launch budget"):
+report of per-fold `passthrough_cols` on **real** A40 data (only fixture-verified so far — requires
+syncing the fix to the remote and re-running `run_smoke_fixed.py`), and the resume-logic regression
+self-check in `scratchpad/run_t069_real.py` (session scratchpad, not a project test file — R2).
+
+---
+
+### T-121 — Belgaum slice1b merge (region config, LODO rotation)
 **Status:** DONE
 **Started:** 2026-09-20   **Completed:** 2026-09-25
 

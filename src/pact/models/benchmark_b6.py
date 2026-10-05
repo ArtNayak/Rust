@@ -799,7 +799,7 @@ def evaluate_b6(
 
     results: list[Result] = []
     for fold in folds:
-        fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg)) if normalize else obs
+        fold_obs = apply_normalizer(obs, fit_normalizer(obs, fold, cfg, bags)) if normalize else obs
         # Computed once per fold, from this fold's own `fold_obs` -- reused for
         # every search trial, the final refit (inside fit_b6), and every seed's
         # train+predict below. No explicit cache key: a fresh local dict per

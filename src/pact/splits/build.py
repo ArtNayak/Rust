@@ -334,7 +334,7 @@ def build_all_splits(
 
         reports: list[AuditReport] = []
         for fold in folds:
-            write_normalizer(fit_normalizer(obs, fold, cfg), paths)
+            write_normalizer(fit_normalizer(obs, fold, cfg, bags), paths)
             overlay, neigh = _fold_overlay(obs, parcels, fold, cfg, query_parcels)
             write_fold_overlay(overlay, str(regime), fold.fold_id, paths)
             write_neighbourhoods(neigh, str(regime), fold.fold_id, paths)
