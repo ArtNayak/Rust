@@ -30,11 +30,13 @@
 | H7 (L6) | Structured MAE beats vanilla MAE, and both beat no pretraining | A6, A7 vs full |
 | **H8** | PACT's accuracy degrades more slowly than B6's as revisit density drops | Decimation slope comparison, CIs |
 | **H9** | PACT's advantage is not attributable to shortcut features | SC1–SC4 margin test |
+| **H11** | PACT's advantage is not attributable to training-time data augmentation | A12 vs full |
 | H10 | *(original primary claim, demoted 2026-08-18)* PACT (B9) achieves a higher balanced accuracy than B6 at the **full** label budget | Paired bootstrap + McNemar, two-sided, ≥5-point threshold, ≥5 seeds |
 
-H8 and H9 are elevated: H8 is a claim about the architecture rather than the dataset; H9 is a validity precondition for everything else. H10 rides on H1's own 100%-fraction run — reported as a bonus finding if it holds, with its MDE. The Holm–Bonferroni family (§6) is `{A1–A11, SC1–SC4, H8}`.
+H8, H9, and H11 are elevated: H8 is a claim about the architecture rather than the dataset; H9 and H11 are validity preconditions for everything else — H9 that the advantage isn't a shortcut, H11 that it isn't just augmentation PACT gets and B6 doesn't (2026-10-05, ADR-0019 ambiguity-resolution log: RustMAE's supervised-training augmentation practice couldn't be confirmed from available full-text access, so B6 stays un-augmented per item 4's "resolve in B6's favour" — which makes this confound a live risk for PACT specifically, since PACT's own `datasets/augment.py` (T-059) exists and could get wired in). H10 rides on H1's own 100%-fraction run — reported as a bonus finding if it holds, with its MDE. The Holm–Bonferroni family (§6) is `{A1–A12, SC1–SC4, H8}`.
 
 *(2026-09-07, ADR-0032: reverted the ADR-0031 restructure that made H2–H9 primary and H1 exploratory. H1 is primary again, H2–H10 secondary.)*
+*(2026-10-05: added A12/H11 — PACT-with-augmentation-disabled — so a PACT-vs-B6 gain is attributable to the architectural levers (L1–L6) rather than to augmentation B6 structurally cannot have applied an equivalent of (see ADR-0019 ambiguity log). Added before the T-070 freeze; no model result of any kind has been observed yet (T-069's real budget has not launched).)*
 
 ## 3. Models
 
@@ -96,7 +98,7 @@ H8 and H9 are elevated: H8 is a claim about the architecture rather than the dat
 | McNemar (continuity-corrected) | Paired accuracy differences | On **pooled** paired decisions across folds, for power |
 | Paired bootstrap, 10,000 resamples | Any metric difference | **Resamples spatial blocks, not bags** — bag-level resampling inflates significance under spatial autocorrelation. No bag-level fallback exists in the API. |
 | DeLong | AUC differences | |
-| Holm–Bonferroni | Across the ablation family | Family fixed in advance: {A1…A11, SC1…SC4, H8}. Running 11 ablations and reporting the significant ones is p-hacking. |
+| Holm–Bonferroni | Across the ablation family | Family fixed in advance: {A1…A12, SC1…SC4, H8}. Running 12 ablations and reporting the significant ones is p-hacking. |
 
 **Power.** McNemar reaches p<0.05 when (|b−c|−1)²/(b+c) > 3.84.
 
@@ -143,6 +145,9 @@ Binding. Violating any item invalidates H1.
 | A9 | No within-parcel heterogeneity features | — |
 | A10 | No Stage-2 semi-supervised refinement | — |
 | A11 | No modality dropout | — |
+| A12 | No training-time data augmentation (`datasets/augment.py`, T-059) | — |
+
+**A12, unlike A1–A11, is not a lever ablation** — it is a confound control (H11, §2), the same class as the shortcut audit (H9): it exists to attribute PACT's gain correctly, not to measure an architectural contribution. Added 2026-10-05 because B6 structurally has no augmentation to disable (confirmed: RustMAE's own supervised-training augmentation practice could not be verified from available sources, so B6 was never given one — ADR-0019's ambiguity log) while PACT has a real, tested augmentation module (`datasets/augment.py`, T-059) sitting unused pending T-084's finetune loop. If that module were wired in without A12 existing, any PACT-vs-B6 gain would be inseparable from "PACT got augmentation and B6 structurally couldn't."
 
 **Additive sequence:** B6 → +L1 → +L2 → +L3 → +L4 → +L5 → +L6 → B9. Cumulative curve reported.
 
@@ -208,6 +213,7 @@ Any change after `benchmark-locked` is recorded here with date, reason, and whet
 | 2026-09-07 (later) | **Fallback C reverted; fallback B re-instated with lighter parameters** (ADR-0032, supersedes ADR-0031). §1 primary = H1 label efficiency again; §2 back to "Secondary hypotheses" with H2–H10 secondary. **Headline regimes R2 and R3 (not R4)**, tested separately; R4/R5 exploratory. **Label fractions {100, 50, 25}%** (was {100,75,50,25,10}). 2-pt non-inferiority margin unchanged. Negatives: relaxed pool + covariate-balance report (strict matched abandoned as structurally empty — ADR-0012's own relaxed-pool clause). | Task T-116 fixed the label pipeline at source (multi-district prose explode, district aliases, last-token geocoding, table-column severity): positives at district precision 37 → **150** (109 moderate+), across **80 districts / 117 (district,season) cells / 8 seasons** — enough for a real label-efficiency study under R2 and R3. Strict matched negatives still 0 (structural, confirmed). See ADR-0032, `PROGRESS.md` "Corpus review" + "T-116". | **No** — Phase 5 has not started; no model result of any kind has been observed. |
 | 2026-09-15 | §11 Stratified reporting gains a new mandatory stratum: per-fold-exact-mask vs. mask-precision-open parcels (OBS-034). Not a change to the primary metric, split definition, threshold, or seed count — an added reporting requirement so every P5/P5+ result surfaces a known, documented data-quality gap rather than pooling over it silently, same doctrine as the existing fallback-anchored-parcels stratum. | Operator entered P5 (2026-09-15) with OBS-034 accepted as an open, forward-visible limitation rather than fixed first (the general per-`(regime,fold)` mask refit needs CDSE/SNAP composites across the full 19-district × 8-season production footprint — at the real, just-measured throughput this is weeks of compute, not something to fix before P5 entry). See `PROGRESS.md` OBS-034 and `03-PHASES.md` P5 entry. | **No** — Phase 5 is entered by this amendment; no model result has yet been produced under it. |
 | 2026-09-17 | §11 gains a new mandatory stratum: B1/B2's real `slice1_karnataka` numbers carry a permanent "verified, not closed" disclosure — no byte-level pre/post diff was possible across the OBS-039 featurestore rebuild (pre-fix partitions overwritten before a snapshot existed). Not a change to primary metric, split definition, threshold, or seed count — a disclosure requirement, same doctrine as OBS-034's stratum. | OBS-039's fix required rebuilding the real featurestore; the operator asked, after the fact, whether the "byte-identical" claim was an actual diff or an inference — it was a real rerun plus a manual visual comparison against a transcript-only prior output, not a scripted diff, because the pre-fix files no longer existed to diff against. `WORKFLOW.md` gained a matching anti-pattern entry the same day so a future rebuild snapshots first. See `PROGRESS.md` OBS-039. | **Yes** — B1/B2's real numbers were already observed (T-065, then reconfirmed post-fix) before this amendment; the amendment adds a disclosure requirement about their verification strength, not a change to how they are computed, selected, or reported (R10 unaffected — no threshold, seed, or fold was touched to produce or flatter this result). |
+| 2026-10-05 | §2 gains **H11** (PACT's advantage is not attributable to training-time data augmentation) and §8 gains **A12** (PACT with augmentation disabled), added to the Holm–Bonferroni family: `{A1–A11, SC1–SC4, H8}` → `{A1–A12, SC1–SC4, H8}`. Not a change to the primary metric, split definition, success threshold, or seed count — a new confound-control ablation, same class as H9's shortcut audit. | Operator asked (before the T-069 real-budget launch) whether B6 should get an equivalent to any augmentation RustMAE's paper describes. Checked the published paper (ADR-0019 ambiguity-resolution log, same date): full-text access blocked on all 3 available sources, so RustMAE's supervised-training augmentation practice could not be confirmed either way — B6 stays un-augmented per ADR-0019 item 4 ("resolve in B6's favour"). That leaves a real asymmetry risk: PACT has a tested, unused augmentation module (`datasets/augment.py`, T-059) that B6 structurally cannot have an equivalent of. A12/H11 exists so a future PACT-vs-B6 gain is attributable to the architectural levers, not to this asymmetry. See `PROGRESS.md` T-069, ADR-0019 (`docs/adr/04-experiment.md`). | **No** — Phase 5 has not started; T-069's real budget has not launched (only smoke-test-shaped budgets with placeholder metrics so far). |
 
 ---
 
@@ -220,7 +226,7 @@ Any change after `benchmark-locked` is recorded here with date, reason, and whet
 - [ ] Primary hypothesis and success threshold declared: label efficiency — non-inferior to B6's 100%-label balanced accuracy within 2 pts at the smallest tested fraction, fractions {100,50,25}%, one-sided paired bootstrap, separately under R2 and R3 (fallback B re-instated lighter 2026-09-07, §1, ADR-0032). Lever ablations H2–H9 and head-to-head H10 secondary.
 - [ ] Hyperparameter search budget declared and identical for B6 and B9
 - [ ] Number of seeds declared: ≥5
-- [ ] Multiple-comparison correction declared: Holm–Bonferroni over {A1–A11, SC1–SC4, H8}
+- [ ] Multiple-comparison correction declared: Holm–Bonferroni over {A1–A12, SC1–SC4, H8}
 - [ ] Minimum detectable effect computed for the actual label budget
 - [ ] Fallback ladder for Gate G1 declared and, if triggered, invoked and recorded
 - [ ] Leakage-control checklist reviewed and signed off

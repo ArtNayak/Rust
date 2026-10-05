@@ -409,6 +409,28 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
   the real run (this session has only ever run smoke-test-shaped budgets, never the literal
   Q13 budget).
 
+- **Augmentation fairness check, pre-launch (2026-10-05), operator-directed.** Before launching
+  the real budget: (1) checked whether B6 should have an equivalent of any augmentation the
+  published RustMAE paper describes — confirmed the real paper (*iScience*, PMC13191279/
+  S2589-0042(26)01041-2), but full-text access was blocked on all 3 available sources (PMC
+  reCAPTCHA, Cell/iScience and ScienceDirect both HTTP 403), so its supervised-training
+  augmentation practice could not be confirmed either way. The only augmentation-adjacent detail
+  surfaced was the MAE **pretraining** masking ratio (75% random + NDVI-guided semantic masking)
+  — a different, already-tracked ambiguity (B6's pretraining is unbuilt, structural-only per
+  T-068), not supervised-training augmentation. **Resolution recorded as a new dated entry in
+  ADR-0019's ambiguity log** (`docs/adr/04-experiment.md`): unconfirmed means resolve in B6's
+  favour, so B6 stays un-augmented — unchanged from T-069's existing implementation, no code
+  touched. (2) Added **A12 / H11** to `06-EXPERIMENT-PROTOCOL.md` (§2, §6, §8, §12 dated
+  amendment, checklist) — "PACT with training-time augmentation disabled," a confound-control
+  ablation (same class as H9's shortcut audit, not a lever ablation) so that if PACT's own
+  `datasets/augment.py` (T-059, built but unused pending T-084) ever gets wired into PACT's
+  finetune loop, any PACT-vs-B6 gain stays attributable to the architectural levers rather than
+  to an augmentation asymmetry B6 cannot structurally match. Holm–Bonferroni family extended
+  `{A1–A11, SC1–SC4, H8}` → `{A1–A12, SC1–SC4, H8}`. Added before the T-070 freeze; no model
+  result of any kind has been observed yet (R8 unaffected — protocol edited in place per the
+  same "not yet frozen" precedent as every prior §12 entry this phase). Docs-only, no code
+  changed.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17
