@@ -1,5 +1,71 @@
 # PROGRESS
 
+### T-125 — DRAFT protocol amendment: slice1+slice2 merge for primary analysis
+**Status:** DRAFT, pending operator review — NOT landed in `06-EXPERIMENT-PROTOCOL.md`'s live
+tables, nothing below is executed yet (splits not merged, SC2 not run, B6 not rerun). Operator
+instruction: "Don't rerun B6 until the corpus composition is settled."
+
+**1. Season coverage report (requested before building merged splits) — real, confirmed, not
+assumed.** `configs/region/slice2_maharashtra.yaml` declares `seasons: [2021]` only — by
+construction, **every Maharashtra bag is season 2021**, no exceptions possible. Independently
+cross-checked against the real ground-truth records earlier this session: Satara/Pune/Sangli/
+Kolhapur each show exactly 2 positive (`rust_type="brown"`) + 0-1 negative (`rust_type="none"`)
+real records at season 2021 specifically (Nashik excluded from this build — see below).
+
+**2. Consequence for R3 (leave-one-season-out), per operator instruction.** Since Maharashtra
+exists in exactly one season, it cannot participate symmetrically in a season-holdout regime — it
+would only ever appear on whichever side of the split holds 2021 in or out, unlike every Karnataka
+district which has real multi-season coverage. **Proposed resolution:**
+| Regime | Primary (pre-registered) | Sensitivity (pre-registered, not post hoc) |
+|---|---|---|
+| R2 (spatial, district-blocked) | **Merged** (Karnataka + Maharashtra) | Karnataka-only |
+| R3 (leave-one-season-out) | **Karnataka-only** (unchanged from today) | Merged (flagged — the single extra 2021 season's worth of Maharashtra data) |
+
+R2 has no season-symmetry problem (district-blocking doesn't care how many seasons a district has),
+so the merged corpus can be primary there. R3 keeps Karnataka-only as primary specifically because
+of the season-coverage finding above — the merged R3 number is reported, but labeled a sensitivity
+check, never the headline.
+
+**3. New exploratory hypothesis: Karnataka→Maharashtra transfer.** Train on Karnataka bags, test on
+Maharashtra bags (cross-region generalization) — reported as **exploratory only**, no pre-registered
+success threshold, explicitly expected to carry a wide CI (Maharashtra's real season-2021 yield is
+small — on the order of 10-15 bags across the 4 kept districts, pending the actual `build_bags` run).
+
+**4. Region-group assignment — proposed, for explicit confirmation.** Maharashtra districts (Satara,
+Pune, Sangli, Kolhapur — Nashik cut, see T-122) get their own `region_group: maharashtra_wheat_belt`,
+distinct from Karnataka's `brown_rust_belt` — **already set this way** in
+`configs/region/slice2_maharashtra.yaml` when it was created earlier tonight. Checked the real
+mechanical consequence before proposing this rather than treating it as cosmetic (`src/pact/
+phenology/fallback.py`'s `district_modal_sowing`): `region_group` only governs the district-modal-
+sowing fallback's cross-district borrowing (step 3 of the ADR-0025 ladder) — a held-out cell with no
+eligible train parcel falls back to the modal sowing date among same-season parcels in the **same
+region_group** only. Separating the two states means a sparse Maharashtra cell never borrows a
+sowing date from Karnataka's real calendar (or vice versa) — a conservative default, not an
+assumption, given the two states' Rabi sowing windows aren't confirmed identical. **Asking for
+explicit confirmation since this was my call, not yet reviewed.**
+
+**5. Bag schema — `state`/`region`/`label_source` on every bag.** Checked the real existing schema
+(`slice1_karnataka_bags.parquet`): `state` **already exists**. `region` (the region_group label) and
+`label_source` **do not exist yet** — a real, small, scoped addition to `build_bags`'s output needed
+before any merge, not yet made (waiting on this draft's approval first, per "settle corpus
+composition before" anything further).
+
+**6. SC2 (geography-only) shortcut audit on the merged corpus — real gap, flagged honestly.**
+Checked the codebase directly: **SC1-SC4 are not implemented anywhere in `src/pact`** — they exist
+only as a specification in `06-EXPERIMENT-PROTOCOL.md` §5/§10 (pre-registered Phase-8 work). SC2 is
+exactly the right check for a multi-state merge (gates whether a model could trivially discriminate
+on "which state/district" rather than real rust signal) — but it genuinely cannot be run tonight; it
+needs to be built first. **Recommended as the next concrete task once this draft is approved and
+before the merged corpus produces any headline number** — consistent with CLAUDE.md's non-negotiable
+#6 ("shortcut audit before headline results"), not something to skip or fabricate a result for.
+
+**7. Not yet done, deliberately, pending operator review of all of the above:** merged splits are
+not built; `build_bags`'s `region`/`label_source` columns are not added; SC2 is not implemented or
+run; B6 is not rerun on any corpus. T-122's Maharashtra data pipeline (segment → bags → featurestore
+→ splits, Maharashtra-only, unaffected by this draft) continues independently in the background —
+this draft only concerns how that output eventually gets combined with Karnataka's for the primary
+analysis.
+
 ### T-124 — B6 radiometric-jitter augmentation equivalence (ADR-0019 amendment, out-of-sequence)
 **Status:** IN_PROGRESS
 **Started:** 2026-10-07 (operator instruction, during the T-122 Maharashtra build window)
