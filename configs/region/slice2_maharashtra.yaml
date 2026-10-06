@@ -1,0 +1,60 @@
+# Slice 2 of the fallback-B feature-store build (ADR-0032) — Maharashtra
+# wheat-belt districts. Filed 2026-10-06 (T-122, fast-path reopen).
+#
+# Fast path: season 2021 only, reusing pre-existing real WorldCereal-2021
+# crop-type labels for the wheat mask (same precedent as the original 3
+# Karnataka districts and Belgaum's own 2021 season — no new
+# claude_visual_review labeling pass needed). The full 2018-2024 span
+# (needing a Belgaum-style visual-review pass per district) was priced out
+# separately and not chosen — see PROGRESS.md T-069's GEE expansion report.
+#
+# Districts chosen via Q2's data-driven ranking (rank_districts, T-105),
+# already run against the real geocoded corpus (PROGRESS.md T-122 DEFERRED
+# entry): Satara (10 rust obs), Pune (8, "Baramati, Pune" folded in — no
+# separate Baramati district polygon exists, confirmed directly against
+# data/raw/groundtruth/boundaries/district.geojson), Nashik (5), Sangli (5),
+# Kolhapur (3).
+#
+# PREREQUISITES: GEE project auth — reuses the existing wheat-rust project
+# and stored user credentials (architbhuta@gmail.com), unchanged from
+# slice1_karnataka.yaml. No new auth setup.
+#
+# Kept as a separate region (not merged into slice1_karnataka) for this
+# fast-path build: Maharashtra and Karnataka are different states, so
+# merging their LODO wheat-mask rotations is a real decision requiring its
+# own justification (unlike Belgaum, which was already in Karnataka's own
+# brown-rust-belt region_group) — deferred until real bags exist and that
+# question can be reasoned through with actual data, not assumed up front.
+name: slice2_maharashtra
+provisional: true
+state: Maharashtra  # single-state slice — 05_build_featurestore._state_of
+region_group: maharashtra_wheat_belt  # separate from Karnataka's
+                                       # brown_rust_belt (ADR-0025 2nd
+                                       # amendment) until a cross-state LODO
+                                       # merge is deliberately decided.
+
+districts:
+  - Satara    # 10 rust obs (Q2 ranking)
+  - Pune      #  8 (includes "Baramati, Pune" rows — no separate polygon)
+  - Nashik    #  5
+  - Sangli    #  5
+  - Kolhapur  #  3
+
+# Fast path: 2021 only (real pre-existing WorldCereal wheat-mask labels,
+# no new claude_visual_review pass). Full Q3 span deliberately not opened.
+seasons: [2021]
+
+season_window:
+  start_month_day: "11-01"
+  end_month_day: "04-30"
+
+# Decimation — same rationale as slice1_karnataka.yaml.
+max_optical_per_tile: 1
+max_sar_per_season: 4
+sar_process_limit: 4
+
+# GEE reduceRegions inline-polygon cap — same value and reasoning as
+# slice1_karnataka.yaml (T-120): keeps every capped bag parcel + a peer
+# pool at ~4x less GEE cost/quota.
+parcel_sample_n: 800
+parcel_sample_seed: 42

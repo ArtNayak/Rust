@@ -185,3 +185,80 @@ def test_fetch_optical_obs_empty_collection_returns_empty(monkeypatch: pytest.Mo
     _patch_gee(monkeypatch, pd.DataFrame())
     out = gee.fetch_optical_obs(_parcels(1), date(2024, 1, 1), date(2024, 2, 1), _CFG)
     assert out.empty
+
+
+def test_download_drive_tif_writes_bigtiff_atomically(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    """OBS-026/027 regression (T-122, real hit: Pune/2021's merged composite
+    landed exactly at the classic-TIFF ~4GB offset limit and corrupted
+    mid-write). `_download_drive_tif` must force BigTIFF (not just rely on
+    GDAL's unreliable auto-heuristic, per OBS-026) and write via a temp file
+    + atomic rename (per OBS-027), the same two fixes `chain.py`/
+    `composites.py` already got — this path (added later, T-119) never did.
+
+    Asserts the written file's own magic bytes are BigTIFF's (version 43),
+    not classic TIFF's (version 42) -- a structural check that would fail
+    if the `bigtiff="YES"` fix were reverted, not just a mocked-parameter
+    check. Also asserts no `.tmp.tif` is left behind on success.
+    """
+    import rasterio
+
+    src_path = tmp_path / "src.tif"
+    with rasterio.open(
+        src_path,
+        "w",
+        driver="GTiff",
+        height=4,
+        width=4,
+        count=2,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=rasterio.transform.from_bounds(0, 0, 1, 1, 4, 4),
+    ) as f:
+        f.write(np.ones((2, 4, 4), dtype="float32"))
+
+    class _FakeFilesList:
+        def execute(self) -> dict:
+            return {"files": [{"id": "fake-id", "name": "pact_comp_test.tif"}]}
+
+    class _FakeFilesDelete:
+        def execute(self) -> None:
+            return None
+
+    class _FakeFiles:
+        def list(self, **_kw: object) -> _FakeFilesList:
+            return _FakeFilesList()
+
+        def get_media(self, **_kw: object) -> object:
+            return object()
+
+        def delete(self, **_kw: object) -> _FakeFilesDelete:
+            return _FakeFilesDelete()
+
+    class _FakeDrive:
+        def files(self) -> _FakeFiles:
+            return _FakeFiles()
+
+    class _FakeMediaIoBaseDownload:
+        def __init__(self, fh: object, _request: object) -> None:
+            fh.write(src_path.read_bytes())  # pyrefly: ignore[missing-attribute]
+
+        def next_chunk(self) -> tuple[None, bool]:
+            return None, True
+
+    monkeypatch.setattr(gee, "_drive_service", lambda _cfg: _FakeDrive())
+    import googleapiclient.http as real_http
+
+    monkeypatch.setattr(real_http, "MediaIoBaseDownload", _FakeMediaIoBaseDownload)
+
+    dest = tmp_path / "out" / "composite.tif"
+    gee._download_drive_tif(_CFG, "pact_comp_test", dest, ["b1", "b2"])
+
+    assert dest.exists()
+    assert not dest.with_suffix(".tmp.tif").exists()
+    magic = dest.read_bytes()[:4]
+    assert magic in (b"II+\x00", b"MM\x00+"), f"expected BigTIFF magic, got {magic!r}"
+    with rasterio.open(dest) as f:
+        assert f.count == 2
+        assert f.descriptions == ("b1", "b2")

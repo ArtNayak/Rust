@@ -255,9 +255,118 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
 
 ---
 
-### T-122 — Scope (not build) Maharashtra wheat-belt expansion
-**Status:** DEFERRED (operator decision 2026-09-25)
-**Started:** 2026-09-20
+### T-122 — Maharashtra wheat-belt expansion, fast path (reopened)
+**Status:** IN_PROGRESS
+**Reopened:** 2026-10-06 (operator decision, after reviewing T-069's degenerate-fold finding and
+the GEE expansion cost/MDE report — see T-069 entry)
+
+**Plan (fast-path scope only — season 2021, WorldCereal labels, no new visual review)**
+- **Districts:** Satara, Pune, Nashik, Sangli, Kolhapur (5) — the already-scoped Q2-ranked
+  Maharashtra cluster from the DEFERRED analysis below. "Baramati, Pune" canonicalization resolved
+  directly (not assumed): `data/raw/groundtruth/boundaries/district.geojson` has no separate
+  Baramati polygon — only Pune — so Baramati's rust-observation count folds into Pune's AOI; no new
+  canonicalization utility needed (YAGNI — the GEE composite step needs Pune's real polygon either
+  way, Baramati was never a separate buildable AOI).
+- **Season scope:** **2021 only** — the fast-path rationale (T-122's own prior WorldCereal-2021
+  coverage check, 1,855 points / 1,202 Winter-Cereals-proxy / 653 Maize, already real and already
+  run) is what makes this cheap: no new `claude_visual_review` labeling pass, reusing the same
+  "pre-existing real WorldCereal labels" precedent Belgaum's 2021 season and the original 3
+  Karnataka districts already use. **Not** the full Q3 7-8-season span — that is the "full path"
+  the cost report already priced out separately and the operator did not choose.
+- **GEE project:** `wheat-rust` (966174100757) — the already-configured, already-authenticated
+  project. (`rust-507715` was proposed by the operator first but is recorded quota-exhausted since
+  T-112; switching to it, and separately to a new service-account key, were each explored and
+  abandoned — see "GEE auth incident" note below. Settled on reusing the existing working
+  `wheat-rust` setup, unchanged.)
+- Files created: `configs/region/slice2_maharashtra.yaml` (same shape as `slice1_karnataka.yaml`:
+  5 districts, `seasons: [2021]` only, same `season_window`/decimation/`parcel_sample_n` defaults
+  — no reason to diverge, same corpus characteristics expected).
+- Files modified: none expected in `src/pact` — reuses `03_preprocess.py --stage {inventory,dem,
+  composite_gee}`, `04_build_parcels.py`, `05_build_featurestore.py`, `06_build_splits.py`
+  unchanged, same as T-121's precedent (region-config-driven, no new code).
+- Public API: none. Contracts touched: C-05/C-06/C-12/bags via existing paths only.
+- Tests to add: none expected (no new functions); add one only if the single-season/no-visual-
+  review path exercises a config branch not already covered (e.g. a region with zero districts
+  needing `claude_visual_review` — check once `04_build_parcels.py` runs for real).
+- Risks: (a) `wheat-rust`'s "fresh quota, not unlimited" note (2026-09-23) — 5 composites is a
+  small fraction of the ~18/project-month real ceiling already observed (T-119), expected to fit
+  comfortably, but not assumed — monitored live during the build, same as T-121; (b) GEE export
+  queue wait is real and variable (14-16h to 5-7h per composite, T-121 precedent), not
+  compute-bound — no tight timeline promised; (c) this corpus addition will shift R2/R4 fold
+  composition (districts) and R1/R3 composition (bags) once merged — if bags end up merged into
+  `slice1_karnataka`'s rotation (T-121's own precedent) rather than a standalone region, a new
+  dated G4-style re-evaluation is needed, same discipline as T-121's Belgaum merge; decide which
+  once real bags exist (do they share any LODO-relevant structure with Karnataka, or are they a
+  wholly separate region/fold-independent addition — Maharashtra and Karnataka are different states,
+  so merging LODO rotations across states needs its own justification, not assumed from the
+  single-state Belgaum precedent).
+- Defaults assumed: none new — Q2's ranking (already used), T-122's own prior WorldCereal-2021
+  check (already used), both reused as-is.
+- **GEE auth incident (2026-10-06), recorded for transparency (R7).** The operator initially asked
+  to use `rust-507715` with a newly-provided service-account key. Before wiring it in, checked the
+  actual export code path (`src/pact/acquisition/gee.py`): exports go via `Export.*.toDrive`, and
+  when a `service_account_key` is set, the Drive-download step also authenticates with that same
+  service account — which has no personal Drive storage, the exact wall T-119 already hit and
+  documented ("Service accounts do not have storage quota"). Flagged this before proceeding rather
+  than wiring in a config known to fail at export time. Operator then asked to authenticate
+  `arnayak025@gmail.com` for `rust-507715` instead; mid-setup, an `ee.Authenticate(force=True)` call
+  (made to print the auth URL without completing the flow) **overwrote the stored
+  `~/.config/earthengine/credentials` file** before failing — `force=True` invalidates/clears the
+  existing token as its first step regardless of whether the new flow completes, which was not
+  anticipated. This took out the working credential for the **already-in-use** `wheat-rust` project,
+  not just the new attempt — a real mistake, recorded plainly rather than glossed over. Operator
+  then said to use `architbhuta@gmail.com` and the project already attached to it (`wheat-rust`)
+  instead of pursuing `rust-507715` further. **Recovered fully**: only one local backup existed
+  (`~/.config/earthengine/backup/credentials.atharvanayak946.20260923021605`, a different, older,
+  already-abandoned `wheatrust-508121`-era credential — not usable for this). Re-ran the OAuth flow
+  cleanly (`ee.oauth.Flow('notebook')` for the URL, `ee.oauth._obtain_and_write_token(auth_code=...,
+  code_verifier=...)` for the exchange — bypassing the interactive `input()` call that caused the
+  original `EOFError`, no `force=True` this time) with the operator completing the browser step as
+  `architbhuta@gmail.com`. **Verified restored, not assumed**: new credential's `project`/`client_id`
+  match the original pre-incident values exactly, and a live `ee.Initialize(project="wheat-rust")` +
+  real API call (`ee.Number(1).add(1).getInfo() == 2`) both succeeded. Also killed one stray leftover
+  `python.exe` process from the failed attempts (a second had already exited on its own). Net
+  effect: zero lasting damage, `rust-507715`/the new service account are **not used** for this task.
+- **OBS-040 — `_download_drive_tif` BigTIFF/atomicity gap, found and fixed (2026-10-06).**
+  `composite_gee` for 4/5 districts (Nashik, Kolhapur, Satara, Sangli) completed clean; Pune's
+  merged 13-band composite landed at 4,294,965,423 bytes — right at classic TIFF's ~2^32 offset
+  limit — and crashed mid-write (`TIFFAppendToStrip: Maximum TIFF file size exceeded`), leaving a
+  corrupt `Pune_2021.tif` on disk. Root cause: `acquisition/gee.py`'s `_download_drive_tif` (added
+  T-119, **after** OBS-026/027 were fixed elsewhere) never got either fix — no `bigtiff="YES"`, no
+  atomic temp-file-then-`Path.replace()` write. Fixed by applying the exact same two already-proven
+  fixes from `chain.py`/`composites.py`, not new engineering. New test
+  (`tests/unit/acquisition/test_gee.py::test_download_drive_tif_writes_bigtiff_atomically`, Drive
+  API monkeypatched, no network per ADR-0024) checks the **output file's own magic bytes** are
+  BigTIFF's, not a mocked-parameter check — falsifiability-verified live (reverting `bigtiff="YES"`
+  makes it fail on classic-TIFF magic bytes, confirmed, then restored). **No GEE quota spent on the
+  fix or the recovery**: Pune's two already-downloaded `.part0/1.tif` tiles (the Drive originals
+  were already deleted by this function's own cleanup step before the crash) were re-merged locally
+  with the fix applied — no re-export needed. 869/869 full suite, ruff/mypy clean. All 5 Maharashtra
+  composites now on disk (`data/interim/composites/{Nashik,Kolhapur,Satara,Sangli,Pune}_2021.tif`).
+- **OBS-041 — missing holdout split on the new districts' labels, found and fixed (2026-10-06).**
+  `04_build_parcels.py --stage mask` crashed on Pune with `numpy.exceptions.AxisError: axis 1 is
+  out of bounds for array of dimension 1` inside `mask_accuracy_report`. Root cause (my own mistake,
+  recorded plainly): `assemble_worldcereal_labels` always sets `split=None` on its output (confirmed
+  in `labels.py`) — the real pipeline applies the "30% stratified holdout per district" step
+  (`parcels.labels.split_holdout`) **separately**, once, when a season's labels are first prepared.
+  I merged the 4 new districts' WorldCereal rows into the canonical `labels.parquet` without running
+  that step, so every one of their rows had `split=None`; Pune's `mask_accuracy_report` then
+  filtered to `split == "holdout"`, got 0 rows, and `_sample_composite`'s `np.array(list(...))`
+  silently returned a 1-D empty array instead of raising — the `.all(axis=1)` two lines later is
+  what actually crashed, several steps removed from the real cause. Satara (already labelled by an
+  earlier, different process) wasn't affected, which is why it completed before Pune hit this.
+  **Fixed in two parts:** (1) data — applied `split_holdout(holdout_frac=0.3, seed=0)` (the
+  established convention, confirmed from `tests/unit/parcels/test_labels.py`) per new district to
+  the already-merged rows: Kolhapur 49/22, Nashik 929/398, Pune 159/69, Sangli 80/34 (train/holdout);
+  `season_manifest.csv`'s 2021 row gained a correction note. (2) code — `mask_accuracy_report` now
+  raises a clear `MissingDataError(reason_code="no_holdout_rows")` when 0 rows have
+  `split=="holdout"`, instead of letting a bare numpy `AxisError` surface several function calls
+  removed from the real cause (R7: fail loud with the actual reason). New test
+  `test_mask_accuracy_report_raises_clearly_when_no_holdout_rows`, falsifiability-verified live
+  (neutering the guard reproduces the exact original `AxisError`, confirmed, then restored). 870/870
+  full suite, ruff/mypy clean.
+
+**Original DEFERRED scoping analysis below, unchanged (kept for the real ranking/WorldCereal data it contains):**
 
 **Plan**
 - Files created: none (this task's DoD is a written recommendation in `PROGRESS.md`, not code or config).
@@ -643,6 +752,115 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
   pre-registered primary comparison (balanced accuracy under R2/R3, PACT vs. B6, paired bootstrap)
   is T-087/T-070+'s job once PACT exists and the pre-registration freeze (T-070) has happened —
   not reported or implied here.
+
+- **Finding — degenerate single-class test folds (2026-10-06), operator-flagged.** Operator asked
+  "aren't these numbers too low?" of the per-fold balanced-accuracy table above. Checked directly
+  rather than reassured: **5 of the 18 real folds (28%) have a single-class or `n=1` test set** —
+  `r2_spatial/fold_3` (1 bag, class 0), `r3_temporal/fold_3` (4 bags, all class 0),
+  `r3_temporal/fold_4` (3 bags, all class 1), `r4_spatiotemporal/fold_0` (1 bag, class 0),
+  `r4_spatiotemporal/fold_2` (1 bag, class 1). `balanced_accuracy_score` scores only the class(es)
+  present in `y_true` (confirmed in `metrics.py`'s own docstring), so a single-class fold's number
+  is either a coin-flip "got the one bag right" (explains the suspiciously clean `1.000` values,
+  e.g. `r2_spatial/fold_3`, `r4_spatiotemporal/fold_2`) or a mathematically degenerate low number
+  that is not "worse than chance" in any meaningful sense (`r3_temporal/fold_3`'s 0.150 mean:
+  pulled raw predictions and confirmed the model predicted the majority class most of the time on
+  an all-class-0 test set — the sklearn warning seen live in the training log, "A single label was
+  found in y_true and y_pred," was this exact condition, not noticed as significant until now).
+  Neither the high nor the low outlier values are real evidence about B6's generalization on those
+  specific folds — this is a tiny-corpus (24-bag) sample-size artifact, not a bug in `fit_b6`,
+  `evaluate_b6`, or the split-construction code (`make_splits`'s per-regime logic is unchanged and
+  correct; it is simply unable to guarantee both classes in every fold's test set at this corpus
+  size, which is expected and was never a stated guarantee). **No code change** — this is a metric-
+  interpretation finding, not a defect; see the aggregation-rule amendment immediately below for
+  the fix to how the headline number is computed as a result.
+
+- **Pooled-prediction aggregation rule adopted in response, logged as a protocol amendment with
+  results already observed (2026-10-06), operator-directed.** Per the operator's explicit
+  instruction: propose a fix justified on principle (not picked to flatter B6), apply it
+  identically to the future PACT evaluation, log it as a dated `06-EXPERIMENT-PROTOCOL.md` §12
+  amendment disclosing that B6's results were already observed when the decision was made (R8's
+  disclosure spirit, applied even though the formal pre-registration freeze/tag has not happened
+  yet — more conservative than the letter of the rule requires, not less), and **do not tune B6**.
+  All of this is now done — see `06-EXPERIMENT-PROTOCOL.md` §5/§12 (2026-10-06 row) for the
+  landed rule and full justification. Summary: `balanced_accuracy` is now computed once on
+  predictions **pooled across a regime's folds** per (model, regime, seed) — reusing
+  `pact.evaluation.aggregate.pool_paired_decisions` exactly as-is (T-064/ADR-0021, already built
+  for "pool across folds for power" on McNemar; not a new function, no code touched) — rather than
+  averaged from per-fold `balanced_accuracy` values. Pooling resolves the single-class-fold
+  degeneracy by construction whenever the regime as a whole has both classes represented, which
+  holds here (confirmed — every regime's pooled set has both classes). **No B6 retraining, no
+  hyperparameter change, no rerun** — recomputed from the exact same 90 result rows T-069 already
+  produced.
+  **Recomputed pooled numbers (replaces the naive fold-average numbers as T-069's reported result;
+  the fold-average table above stays in this entry, struck through in spirit but not literally
+  deleted, as the honest record of what was tried first and why it was superseded — R7, no quiet
+  edits):**
+  | regime | n pooled test bags | pooled balanced_accuracy (mean±sd, 5 seeds) | (for comparison) naive fold-average |
+  |---|---|---|---|
+  | r1_random | 24 | 0.667 ± 0.042 | 0.670 ± 0.171 |
+  | **r2_spatial** | 24 | **0.583 ± 0.042** | 0.725 ± 0.206 |
+  | **r3_temporal** | 24 | **0.558 ± 0.023** | 0.586 ± 0.261 |
+  | r4_spatiotemporal | 6 | 0.525 ± 0.137 | 0.700 ± 0.265 |
+  Pooling sharply reduced the across-seed sd for every regime (as expected — it is the same "more
+  power from pooling" effect §6 already relies on for McNemar) and the R2 number dropped
+  materially (0.725 → 0.583), the opposite of what a result-flattering change would do — direct
+  evidence this wasn't selected to make B6 look better. Saved to
+  `scratch/t069_real_results/aggregated_pooled.csv` (gitignored, not committed, same as the raw
+  results). These pooled numbers are what T-070/T-087 should treat as B6's real result going
+  forward, not the per-fold table higher in this entry.
+
+### T-122-continued — Paused 2026-10-06 14:37, operator instruction ("need to give a test")
+Killed the running pipeline process (PID 11236, `04_build_parcels.py --region slice2_maharashtra`,
+mid-`segment` stage) on explicit operator instruction to free the machine for an unrelated test —
+**not** a crash, not a decision to abandon T-122. Real state, so a later session resumes from here
+instead of re-deriving it:
+
+**Safely on disk, nothing to redo:**
+- `configs/region/slice2_maharashtra.yaml` (committed).
+- `inventory`/`dem` stages: complete, both files written (993 scenes/77 kept; 0 void DEM pixels, 5
+  districts).
+- `composite_gee`: **complete, all 5 districts** — `data/interim/composites/
+  {Nashik,Kolhapur,Satara,Sangli,Pune}_2021.tif` (the OBS-040 BigTIFF fix is landed and committed,
+  so a future resume of this stage won't hit the same crash).
+- Wheat-mask labels: merged + holdout-split for all 4 new districts in the canonical
+  `data/processed/parcels/wheat_mask_labels/season=2021/labels.parquet` (OBS-041 fix also landed and
+  committed — `split` is correctly populated, a future `mask_accuracy_report` call won't hit the
+  same crash). `season_manifest.csv`'s 2021 row updated with both correction notes.
+- `04_build_parcels.py --stage mask`: **complete, all 5 districts** —
+  `data/processed/parcels/slice2_maharashtra_mask_accuracy.json` written. LODO bal_acc 0.42–0.63,
+  within-district 0.48–0.74 (consistent with this project's already-documented thin-LODO caveat on
+  small corpora, not a new concern).
+
+**NOT safely on disk — must be redone on resume:**
+- `04_build_parcels.py --stage segment`: **`data/processed/parcels/slice2_maharashtra_segment_ckpt/`
+  is empty** — confirmed directly before killing, not assumed. The script's own per-district-season
+  checkpoint (`scripts/04_build_parcels.py` line 141, `ckpt.exists()`) only writes *after* a
+  district's full `segment_parcels` → `erode_edges` → `filter_geometry` chain completes (line 181)
+  — the log line `"segmented 127831 parcels ... from Satara_2021.tif"` (13:10:29) is emitted
+  *inside* `segment_parcels` itself, **before** that chain finishes, so Satara's real segmentation
+  work (the expensive part, confirmed ~12 real minutes of wall time from the mask-stage/segment-
+  stage log timestamps) was **not yet checkpointed** when the process was killed at 14:37 — over an
+  hour into what is very likely Pune's own (larger-composite) segmentation, which never logged its
+  own completion line either. **On resume: rerun `python scripts/04_build_parcels.py --region
+  slice2_maharashtra --stage segment` exactly as before — it will redo Satara (and Pune, if it got
+  that far) from scratch, nothing can be salvaged from the killed run's partial in-memory state.**
+  Real cost of this redo, from the log: Satara's `segment_parcels` call alone took from
+  `12:58:27` (stage start) to `13:10:29` (its own completion log) ≈ **12 minutes**; Pune (larger
+  composite, 4.35GB vs Satara's presumably smaller one) is unmeasured but was still running after
+  **76+ more minutes** when killed — expect segment to be the long pole of this task, budget
+  accordingly when resuming.
+- `04_build_parcels.py --stage bags`, `05_build_featurestore.py`, `06_build_splits.py`: not started
+  at all yet — unaffected either way, simply next in sequence once `segment`+`bags` complete.
+
+**To resume:** `python scripts/04_build_parcels.py --region slice2_maharashtra` (no `--stage` flag
+runs mask→segment→bags in sequence; mask will re-skip instantly since nothing changed, segment
+restarts clean since its checkpoint dir is empty, same command used throughout this task). No code
+or config changes needed to resume — everything blocking this run has already been fixed and
+committed (OBS-040, OBS-041).
+
+**Machine state confirmed clean before the operator's test:** the only process this session had
+running (`04_build_parcels.py`, PID 11236, ~3.6GB RAM) was killed and confirmed gone from
+`tasklist`. No other long-running or resource-heavy process from this session remains.
 
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
@@ -4032,7 +4250,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-066 B3 XGBoost | TODO | |
 | T-067 B4/B5 deep baselines | TODO | |
 | T-068 B6 re-implementation | TODO | **Do not "improve" its design choices** |
-| T-069 B6 training and tuning | DONE | Full Q13 budget on A40 GPU, 3.10h wall time, 18 real folds x 5 seeds, 90 rows aggregated via `aggregate_seeds`. R2 0.725±0.206, R3 0.586±0.261 (balanced accuracy, exploratory — not yet the pre-registered PACT comparison). Completed 2026-10-06 — see Task log. |
+| T-069 B6 training and tuning | DONE | Full Q13 budget on A40 GPU, 3.10h wall time, 18 real folds x 5 seeds, 90 rows. **Pooled-prediction balanced accuracy** (2026-10-06 protocol amendment, §12 — supersedes a naive per-fold average that single-class test folds distorted): R2 0.583±0.042, R3 0.558±0.023 (exploratory — not yet the pre-registered PACT comparison). Completed 2026-10-06 — see Task log. |
 | T-070 Pre-registration freeze | TODO | Tag `benchmark-locked` |
 
 ### P6 — Pretraining

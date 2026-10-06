@@ -508,6 +508,11 @@ def _download_drive_tif(
         width=data.shape[2],
         count=data.shape[0],
         transform=transform,
+        bigtiff="YES",  # OBS-026: classic TIFF's 32-bit offsets cap ~4GB; a
+        # large district's merged composite can exceed that (real hit,
+        # Pune/2021, T-122) and GDAL's auto-BigTIFF heuristic isn't reliable
+        # once compression/merging is involved -- force it unconditionally,
+        # same fix already applied to chain.py/composites.py's writers.
     )
     if data.shape[0] != len(band_names):
         raise PactError(
@@ -515,10 +520,15 @@ def _download_drive_tif(
             stage="acquisition",
             reason_code="gee_export_failed",
         )
-    with rasterio.open(dest, "w", **profile) as dst:
+    # OBS-027: write to a sibling .tmp path and atomically replace, so a
+    # crash mid-write (e.g. the BigTIFF overflow this same fix addresses)
+    # never leaves a corrupt file at `dest` for a resume check to trust.
+    tmp_dest = dest.with_suffix(".tmp.tif")
+    with rasterio.open(tmp_dest, "w", **profile) as dst:
         dst.write(data)
         for idx, bn in enumerate(band_names, 1):
             dst.set_band_description(idx, bn)
+    tmp_dest.replace(dest)
     for p in parts:
         p.unlink(missing_ok=True)
 
