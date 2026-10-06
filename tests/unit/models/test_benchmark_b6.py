@@ -501,6 +501,32 @@ class TestB6RadiometricJitter:
         assert not torch.equal(out[..., 0], x[..., 0])
         assert not torch.equal(out[..., 1], x[..., 1])
 
+    def test_sar_opt_metadata_columns_untouched_by_jitter(self) -> None:
+        """Real bug, caught while scoping T-092's SC4: an earlier version of
+        `_jitter_column_indices` matched the *whole* SAR_FEATURES/OPT_FEATURES
+        lists, which includes non-radiometric metadata/geometry columns
+        (orbit id, pass-direction flag, incidence angle, quality fraction).
+        Jittering e.g. `relative_orbit` with Gaussian "calibration noise" is
+        physically meaningless. Only the genuinely radiometric columns
+        (gamma0, reflectance/index values) should ever change.
+        """
+        feature_cols = (
+            "gamma0_vv_db",  # SAR radiometric -- should jitter
+            "relative_orbit",  # SAR metadata -- must not jitter
+            "pass_direction_code",  # SAR metadata -- must not jitter
+            "ndvi",  # OPT radiometric -- should jitter
+            "valid_pixel_frac",  # OPT metadata -- must not jitter
+        )
+        x = torch.zeros(1, 1, 1, len(feature_cols))
+        rng = np.random.default_rng(0)
+        out = _apply_b6_jitter(x, feature_cols, sigma_db=5.0, sigma_refl=5.0, rng=rng)
+        for name in ("relative_orbit", "pass_direction_code", "valid_pixel_frac"):
+            idx = feature_cols.index(name)
+            torch.testing.assert_close(out[..., idx], x[..., idx], rtol=0, atol=0, msg=name)
+        for name in ("gamma0_vv_db", "ndvi"):
+            idx = feature_cols.index(name)
+            assert not torch.equal(out[..., idx], x[..., idx]), name
+
     @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
     def test_jitter_works_on_cuda(self) -> None:
         """Real bug, caught live (T-124): `radiometric_jitter`'s noise tensor

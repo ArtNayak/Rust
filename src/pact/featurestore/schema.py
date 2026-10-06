@@ -101,6 +101,31 @@ MET_FEATURES: list[str] = [
     "conducive_hours_cum",
 ]
 
+# Metadata/geometry columns within SAR_FEATURES/OPT_FEATURES -- orbit id, pass
+# direction flag, incidence angle, quality fractions -- as opposed to real
+# continuous radiometric intensity/index values (backscatter dB, reflectance,
+# vegetation indices). T-124/T-092 real-bug finding: B6's radiometric-jitter
+# equivalent (ADR-0019) was matching column membership against the *whole*
+# SAR_FEATURES/OPT_FEATURES lists, which added Gaussian "calibration noise"
+# to things like `relative_orbit` (an integer orbit id) and
+# `pass_direction_code` (a binary flag, and empirically constant across this
+# corpus -- see PROGRESS.md T-092's contingency report) -- physically
+# meaningless for a non-radiometric column. SC4 (metadata-only shortcut
+# audit) uses exactly these columns as its feature set, the complement of
+# what jitter should ever touch.
+SAR_METADATA_FEATURES: list[str] = [
+    "local_incidence_angle_deg",
+    "pass_direction_code",
+    "relative_orbit",
+    "layover_shadow_frac",
+]
+SAR_RADIOMETRIC_FEATURES: list[str] = [c for c in SAR_FEATURES if c not in SAR_METADATA_FEATURES]
+OPT_METADATA_FEATURES: list[str] = [
+    "valid_pixel_frac",
+    "cloud_proximity_px",
+]
+OPT_RADIOMETRIC_FEATURES: list[str] = [c for c in OPT_FEATURES if c not in OPT_METADATA_FEATURES]
+
 _KEY_METADATA_FIELDS: list[pa.Field] = [
     pa.field("obs_id", pa.string(), nullable=False),
     pa.field("parcel_id", pa.string(), nullable=False),

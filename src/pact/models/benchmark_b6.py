@@ -79,7 +79,7 @@ from pact.core.exceptions import MissingDataError, PactError
 from pact.datasets.augment import radiometric_jitter
 from pact.evaluation.aggregate import Result
 from pact.evaluation.metrics import balanced_accuracy
-from pact.featurestore.schema import OPT_FEATURES, SAR_FEATURES
+from pact.featurestore.schema import OPT_RADIOMETRIC_FEATURES, SAR_RADIOMETRIC_FEATURES
 from pact.models.baselines import DEFAULT_B3_FEATURE_COLS, DEFAULT_SEEDS, NAN_PERMITTED_COLS
 from pact.splits.blocks import spatial_blocks
 from pact.splits.normalize import apply_normalizer, fit_normalizer
@@ -97,17 +97,23 @@ _B6_LOG_PARAMS = {"lr", "weight_decay"}
 
 
 def _jitter_column_indices(feature_cols: tuple[str, ...]) -> tuple[list[int], list[int]]:
-    """Positions of `SAR_FEATURES`/`OPT_FEATURES` columns within `feature_cols`.
+    """Positions of SAR/optical *radiometric* columns within `feature_cols`.
 
     T-124: B6's radiometric-jitter equivalent (ADR-0019's real Table 10
     finding) applies only to raw sensor radiometric channels -- SAR gamma0
-    (dB) and optical reflectance (0-1) -- never `MET_FEATURES` (a derived
-    reanalysis product, not a sensor channel). Looked up by name, not a
-    fixed slice, so a caller passing a non-default `feature_cols` subset or
-    reordering still jitters the right columns.
+    (dB) and optical reflectance/index values (0-1) -- never `MET_FEATURES`
+    (a derived reanalysis product, not a sensor channel) and never the
+    metadata/geometry columns that also live in `SAR_FEATURES`/`OPT_FEATURES`
+    (orbit id, pass-direction flag, incidence angle, quality fractions --
+    real bug, caught while scoping T-092's SC4: an earlier version of this
+    function matched the *whole* SAR_FEATURES/OPT_FEATURES lists, which would
+    have added Gaussian "calibration noise" to things like `relative_orbit`,
+    physically meaningless for a non-radiometric column). Looked up by name,
+    not a fixed slice, so a caller passing a non-default `feature_cols`
+    subset or reordering still jitters the right columns.
     """
-    sar = set(SAR_FEATURES)
-    opt = set(OPT_FEATURES)
+    sar = set(SAR_RADIOMETRIC_FEATURES)
+    opt = set(OPT_RADIOMETRIC_FEATURES)
     sar_idx = [i for i, c in enumerate(feature_cols) if c in sar]
     opt_idx = [i for i, c in enumerate(feature_cols) if c in opt]
     return sar_idx, opt_idx

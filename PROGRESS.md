@@ -1,5 +1,60 @@
 # PROGRESS
 
+### T-092 — Shortcut baselines (M16), pulled forward as a dated reordering
+**Status:** IN_PROGRESS
+**Pulled forward:** 2026-10-07, operator-directed, filed against T-125's real finding (SC1-4
+unimplemented, discovered while drafting the slice1+slice2 merge amendment). **Dated reordering,
+not a silent skip of T-092's declared `deps: T-088`** (R4) — T-088 is the generic `run_experiment`/
+`run_matrix` runner; this pull-forward builds only the SC1-4 evaluation functions themselves,
+reusing B6/B3's already-built per-fold infrastructure directly (folds, seeds, `Normalizer`, pooled
+aggregation) rather than waiting for the generic matrix runner to exist. The full T-092 (DoD:
+"evaluated across R1-R5 x >=5 seeds" + `audit_verdict` implemented) stays tracked at its original
+position; this is real, scoped, real-data progress toward it, not a claim that T-092 is DONE.
+
+**Plan**
+- **Part A (no model, do first): contingency tables.** `label_binary` x {district, region
+  (region_group), season, orbit, valid-observation count} for slice1 (Karnataka, real bags already
+  exist) and slice2 (Maharashtra, pending T-122's `bags` stage). Flag any single-class cell
+  directly — this is the same real failure mode T-069 already found the hard way (5/18 folds
+  degenerate) seen one level up, at the raw-bag level, before any fold/split logic touches it.
+  `orbit`/valid-observation-count aren't bag-level columns today (`slice1_karnataka_bags.parquet`'s
+  real schema: `bag_id, record_id, state, district, season, tau_start, tau_end, date_start,
+  date_end, label_severity, label_binary, is_positive, negative_pool, n_instances, parcel_ids,
+  group_id, prevalence_stratum, has_fallback_anchor` — no orbit, no region) — derived per bag from
+  the real C-05 observations (modal `pass_direction_code`/`relative_orbit` among the bag's own
+  parcels' real rows) and from the region config's `districts`->`region_group` mapping, not
+  invented.
+- **Part B: SC1-4, same folds/seeds/normalizer/pooled-aggregation as B6.** Reuses `evaluate_b6`'s
+  exact per-fold pipeline (`fit_normalizer`, `bag_instance_series`, `aggregate_seeds`/
+  `pool_paired_decisions`) with a restricted `feature_cols` per SC, not a new model class, where the
+  restriction is a natural `feature_cols` subset (SC1 weather-only: `MET_FEATURES`; SC4
+  metadata-only: the real non-radiometric columns already in `SAR_FEATURES`/`OPT_FEATURES` —
+  `local_incidence_angle_deg`, `pass_direction_code`, `relative_orbit`, `valid_pixel_frac`,
+  `cloud_proximity_px`). SC2 (geography-only: district + season) and SC3 (date-only: tau + calendar)
+  are not naturally a `feature_cols` subset of the per-timestep series (district/season/tau are
+  bag-level, not per-observation) — real design decision needed per SC, not assumed identical to
+  SC1/SC4's mechanism; recorded explicitly once built, not glossed over.
+- **District ID only in SC2** (already the protocol's own stated rule, §7: excluded from every
+  headline configuration, appears only here).
+- **SC2 interpretability caveat, operator-stated, recorded as a real finding not just a note:**
+  SC2 is only informative under regimes where the district is seen in train (R1 random, R3
+  leave-one-season-out) — under R2 (spatial, district-blocked) and R4 (spatiotemporal), the test
+  district is never in train, so a geography-only model structurally cannot do better than the base
+  rate; a low SC2 score under R2/R4 proves nothing about shortcut absence, it is the regime's own
+  construction. Report SC2 under R1/R3 as the real check; R2/R4 SC2 numbers reported for
+  completeness but explicitly labeled uninformative by construction, not a passing shortcut audit.
+- **CIs on every SC result** — reuses `evaluation.statistics`'s existing `paired_bootstrap_blocks`/
+  `mcnemar` (ADR-0021, already built), not a new statistics primitive.
+- **Hold, per explicit operator instruction:** the slice1+slice2 merge (T-125) and any B6 rerun wait
+  for the operator's review of these SC numbers. **Slice 2 does not auto-merge** — no code path in
+  this task writes a combined bags/featurestore/splits file; T-122's Maharashtra build stays a
+  wholly separate region's artifacts until a human explicitly acts on T-125's draft.
+- Files: a new scratch analysis script for Part A (session-scratchpad, not `src`/`tests` — R2, this
+  is a one-off real-data report, not a reusable pipeline stage); SC1-4 implementation lands in
+  `src/pact/models/` (declared structure already has a home for baseline/shortcut models) once Part
+  A's contingency tables are in hand and reviewed for single-class cells that would make a fold
+  degenerate before any SC model is even fit.
+
 ### T-125 — DRAFT protocol amendment: slice1+slice2 merge for primary analysis
 **Status:** DRAFT, pending operator review — NOT landed in `06-EXPERIMENT-PROTOCOL.md`'s live
 tables, nothing below is executed yet (splits not merged, SC2 not run, B6 not rerun). Operator
