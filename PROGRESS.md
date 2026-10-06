@@ -115,6 +115,42 @@ report of per-fold `passthrough_cols` on **real** A40 data (only fixture-verifie
 syncing the fix to the remote and re-running `run_smoke_fixed.py`), and the resume-logic regression
 self-check in `scratchpad/run_t069_real.py` (session scratchpad, not a project test file — R2).
 
+**Finding — `conducive_hours`/`conducive_hours_cum` zero-spread passthrough is corpus-wide and
+real, not a residual bug (2026-10-06).** After syncing the fix and launching the real 18-fold
+verification on the A40, these two met-only columns still hit `allow_degenerate_passthrough` via
+zero spread in early real folds (met rows now present, n~1800-2200, confirming the T-123 fix is
+working — this is zero-*variance*, not zero-*rows*, a different failure mode entirely). Checked
+directly against the real corpus rather than assumed: across all 5,104 Karnataka district-days
+(`data/processed/meteo_daily/*.nc`, all districts/seasons, Ambala/Sirsa excluded), stripe rust's
+conducive window (Q18: 8-15°C AND RH≥90% simultaneously, `meteo.conducive.conducive_hours`) needs
+both conditions at once. Temperature is the binding constraint here: daily `[t_min_c, t_max_c]`
+overlaps `[8,15]`°C on only 160/5104 days (3.1%) — Karnataka's Rabi-season `t_min_c` sits mostly
+17-22°C (mean 19.7, min 12.5), a warm-climate corpus. RH≥90% is far more common and has real spread
+(1204/5104 days, 23.6%; `rh_max_pct` max 99.6%, median 81.1%) — ruling out a degenerate
+`dewpoint_to_rh` derivation as the cause. Net: `conducive_hours>0` on only 30/5104 days (0.6%)
+corpus-wide, so any train slice skewed toward the common zero case legitimately has zero robust
+spread — the same category as the already-accepted `cloud_proximity_px` case (T-119), not a bug.
+No code change made. Caveat for future PACT/ablation work: this feature is near-constant-zero on
+this corpus by real climate, not by a pipeline defect — its practical signal value for this slice
+may be low regardless of normalization; worth revisiting if a warmer/different-latitude region is
+added later.
+
+**Real A40 18-fold single-seed verification — PASS (2026-10-06).** Synced the 4 fixed files to the
+A40 remote (164.52.208.239:/root/pact/src/pact/...); confirmed `evaluate_b6` already had `bags` in
+scope so `run_smoke_fixed.py` needed no change. Ran all 18 real folds, single seed, tiny smoke
+budget (verification shape, not a real result). **All 18 `OK`, 0 tracebacks/errors, 0
+`no_train_data_for_column`** (confirmed fixed — the acceptance bar that matters). Passthrough
+breakdown (`grep` over the full log): `cloud_proximity_px` 18/18, `dpsvi` 18/18, `conducive_hours`
+18/18, `conducive_hours_cum` 15/18 — all via the legitimate zero-spread/all-NaN path, never via
+missing training data. No met column passthrough is driven by the bug. New, previously-undocumented
+observation: `dpsvi` (SAR dual-pol index) has no non-NaN value in every fold's train slice — unlike
+`cloud_proximity_px` this wasn't in T-119's original named list; same pre-existing passthrough
+mechanism handles it correctly, not a T-123 concern, but worth a dedicated look before SAR-heavy
+ablations (H-numbered, not filed here — out of this task's scope). GPU confirmed idle
+(`nvidia-smi --query-compute-apps` empty) immediately after the process exited, verified via a
+fresh SSH connection per the operator's standing instruction not to trust a single disconnected
+channel's exit code.
+
 ---
 
 ### T-121 — Belgaum slice1b merge (region config, LODO rotation)
@@ -263,8 +299,8 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
 ---
 
 ### T-069 — B6 training and tuning
-**Status:** BLOCKED (implementation done, full protocol run pending GPU)
-**Started:** 2026-09-18
+**Status:** DONE
+**Started:** 2026-09-18   **Completed:** 2026-10-06
 
 **Plan**
 - Files modified: `src/pact/models/benchmark_b6.py` (add training/tuning functions — M13/M14
@@ -574,6 +610,39 @@ Per-fold `fit_normalizer` correctly used `allow_degenerate_passthrough` (identit
     supervised-training augmentation practice couldn't be confirmed either way, see above); A12
     registered before the T-070 freeze so the eventual paper can separate "our levers" from "we
     augmented a small dataset."
+
+- **Full real Q13 budget executed on an A40 remote GPU (2026-10-06), DoD met — T-069 DONE.**
+  Launched after the T-123 `fit_normalizer` met-exclusion fix (see that entry) was committed and
+  the fixed 18-fold single-seed verification passed clean (0 `no_train_data_for_column`, 0
+  errors). `scratchpad/run_t069_real.py`, detached via `setsid`+`nohup`+`disown` on
+  164.52.208.239 so it survived SSH disconnects — confirmed via `nvidia-smi --query-compute-apps`
+  mid-run (exactly one process, the real PID, on the A40) and via a fresh SSH connection after
+  exit (not trusting a single disconnected channel's exit code, this session's standing lesson).
+  **Completed in 3.10 hours wall time** — all 18 real folds (R1×5, R2×4, R3×6, R4×3), 30-trial
+  Optuna search + final refit + 5 seed refits each, 90 result rows total (18 folds x 5 seeds).
+  R5 contributes 0 folds — a pre-existing, already-documented structural fact for this corpus
+  (`r5_test_regions` undefined, same basis T-065/T-066/T-053 already recorded this under), not a
+  new gap and not something this task's implementation could address.
+  Results backed up off the remote immediately (`scratch/t069_real_results/results_t069_real.jsonl`
+  + `t069_real_full.log`, 90/90 lines verified matching) before the A40 instance was shut down
+  (on-demand hourly billing; OS-level `shutdown -h now` issued, confirmed by connection closing
+  cleanly rather than a bare disconnect — operator still needs to confirm the node is released,
+  not just powered off, from the E2E console, since this session has no billing-API access).
+  **Aggregation reused `pact.evaluation.aggregate.aggregate_seeds` as-is** (T-064, ADR-0021) rather
+  than writing new aggregation logic — the JSONL rows already match `Result`'s exact field shape
+  (`model`/`regime`/`fold_id`/`seed`/`metrics`/`predictions`). All 18 `(model, regime, fold_id)`
+  groups had the full 5 distinct seeds (no `too_few_seeds` raise). Per-fold `balanced_accuracy`
+  mean±sd saved to `scratch/t069_real_results/aggregated_seeds.csv`. Per-regime mean of per-fold
+  means (exploratory summary only — not yet the pre-registered R2/R3 headline comparison, which is
+  T-070+'s job once B6 is one side of a real comparison): R1 0.670±0.171 (n=5 folds), **R2 0.725
+  ±0.206 (n=4)**, **R3 0.586±0.261 (n=6)**, R4 0.700±0.265 (n=3). Wide fold-to-fold spread is
+  expected and not itself a defect — this is a benchmark run on a genuinely small (24-bag) corpus,
+  not a finding to interpret yet; no headline claim is made here (R10 — T-069 only trains/tunes
+  and records, it does not compare against PACT or declare a result).
+  Scope note on what remains out of T-069: these are B6's own numbers in isolation. The
+  pre-registered primary comparison (balanced accuracy under R2/R3, PACT vs. B6, paired bootstrap)
+  is T-087/T-070+'s job once PACT exists and the pre-registration freeze (T-070) has happened —
+  not reported or implied here.
 
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
@@ -3963,7 +4032,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-066 B3 XGBoost | TODO | |
 | T-067 B4/B5 deep baselines | TODO | |
 | T-068 B6 re-implementation | TODO | **Do not "improve" its design choices** |
-| T-069 B6 training and tuning | TODO | Budget = PACT's |
+| T-069 B6 training and tuning | DONE | Full Q13 budget on A40 GPU, 3.10h wall time, 18 real folds x 5 seeds, 90 rows aggregated via `aggregate_seeds`. R2 0.725±0.206, R3 0.586±0.261 (balanced accuracy, exploratory — not yet the pre-registered PACT comparison). Completed 2026-10-06 — see Task log. |
 | T-070 Pre-registration freeze | TODO | Tag `benchmark-locked` |
 
 ### P6 — Pretraining
