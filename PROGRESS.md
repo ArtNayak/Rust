@@ -85,6 +85,27 @@ and T-069 is re-run under it** (operator's explicit instruction).
   not assumed) so the already-reported T-069 numbers stay an honest historical record of exactly
   what they say they are (pre-jitter B6), not silently altered after the fact.
 
+**Course correction (2026-10-07, operator-directed) — premature T-069 rerun stopped, real bug
+caught in the process.** Launched a local-GPU (RTX 4050) jitter-equipped T-069 rerun immediately
+after landing the code — operator correctly flagged this as premature: it ran against the existing
+`slice1_karnataka_bags.parquet` only, not waiting for T-122's new Maharashtra bags to exist, and the
+operator's actual plan is to rent an A40/A100 and run the real training **themselves**, tomorrow
+after 8am — not something to launch autonomously tonight on local hardware. Stopped immediately.
+**Real, useful side effect of that aborted attempt:** it crashed with a genuine bug —
+`radiometric_jitter` adds its numpy-built noise directly to its input tensor, so the input must
+already be CPU; B6 trains on CUDA, and `_apply_b6_jitter`'s first `.to(x.device)` attempt was too
+late (the crash happens *inside* the shared function, before that call ever runs). **Fixed at the
+call site** (move the slice to CPU, jitter, move the result back — `radiometric_jitter` itself
+untouched, since changing a function PACT's own pipeline also calls wasn't necessary to fix this).
+New CUDA-gated test (`test_jitter_works_on_cuda`, skipped where no GPU exists, ran for real on this
+machine's RTX 4050). Without this fix, the operator's own A40/A100 run tomorrow would have hit the
+identical crash on its very first training step — caught now instead, at no real cost (the local
+run was never going to finish in the available time regardless). 878/878 full suite, ruff/mypy
+clean. **Revised plan for the rest of this window:** finish T-122's Maharashtra data pipeline only
+(segment → bags → featurestore → splits) — no training, local or cloud, launched by this session.
+Everything that must be true *before* training starts should be done by the operator's 8am start;
+the actual training run is explicitly the operator's own action on their own rented GPU.
+
 ### T-123 — fit_normalizer met-exclusion leakage-adjacent bug (M12, out-of-sequence)
 **Status:** DONE (fix + tests committed; remote re-verification and full-budget launch still pending)
 **Started:** 2026-10-06   **Fix completed:** 2026-10-06
