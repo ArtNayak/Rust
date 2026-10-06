@@ -87,6 +87,16 @@ def _elongation_batch(geoms: np.ndarray) -> np.ndarray:
 
 
 _MIN_CHUNK_FOR_PARALLEL_BUFFER = 5_000
+# Chunks per worker, not 1-chunk-per-worker. Real hit (T-122, Nashik/2021):
+# exactly `n_workers` equal-COUNT chunks leaves no room to rebalance when one
+# chunk happens to contain a disproportionately expensive polygon (GEOS
+# buffer cost scales with vertex complexity, not count) -- measured directly,
+# not assumed: CPU time accrued at ~1x wall-clock (not ~16x) after 15 of 16
+# equal-sized chunks had finished and sat idle while the 16th, unluckier
+# chunk ground on alone. More, smaller chunks let `ThreadPoolExecutor.map`'s
+# work queue hand idle workers a new chunk as soon as they finish one,
+# instead of being stuck with one large partition for the whole run.
+_CHUNKS_PER_WORKER = 8
 
 
 def _buffer_parallel(geoms: np.ndarray, distance: float) -> np.ndarray:
@@ -104,11 +114,16 @@ def _buffer_parallel(geoms: np.ndarray, distance: float) -> np.ndarray:
     polygon count, and this project's parcels are segmented from a raster
     mask, not simple shapes. Below `_MIN_CHUNK_FOR_PARALLEL_BUFFER`, thread
     start/join overhead isn't worth it — a single call is used instead.
+    Chunked into `_CHUNKS_PER_WORKER` pieces per worker, not one each, so a
+    single unlucky high-complexity chunk can't strand the whole run on one
+    thread while the rest sit idle (see `_CHUNKS_PER_WORKER`'s own comment —
+    a real failure mode, not a hypothetical one).
     """
     if len(geoms) < _MIN_CHUNK_FOR_PARALLEL_BUFFER:
         return np.asarray(shapely.buffer(geoms, distance))
     n_workers = os.cpu_count() or 1
-    chunks = np.array_split(geoms, n_workers)
+    n_chunks = min(len(geoms), n_workers * _CHUNKS_PER_WORKER)
+    chunks = np.array_split(geoms, n_chunks)
     with ThreadPoolExecutor(max_workers=n_workers) as ex:
         results = list(ex.map(lambda c: np.asarray(shapely.buffer(c, distance)), chunks))
     return np.concatenate(results)

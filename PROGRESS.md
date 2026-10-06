@@ -931,6 +931,26 @@ running (`04_build_parcels.py`, PID 11236, ~3.6GB RAM) was killed and confirmed 
   begun) to apply this fix before Pune hits the same wall at an even larger scale.** 873/873 full
   suite, ruff/mypy clean.
 
+- **Load-balancing gap in `_buffer_parallel`, found and fixed with real evidence (2026-10-07).**
+  Relaunched with the threaded fix: Satara reused its cached checkpoint; **Pune (293,262 parcels,
+  bigger than Satara) finished `erode_edges` in 409.2s** (down from Satara's un-fixed 7207.8s) --
+  real confirmation the fix works. **Nashik (200,510 parcels, fewer than Pune, similar ~45
+  vertices/parcel) then ran over an hour with no result.** Measured directly before concluding
+  anything (operator asked "what now" rather than accepting a guess): two `Get-Process` CPU-time
+  readings 20s apart showed exactly 20.2s of CPU time accrued -- ~1x wall-clock, not the ~16x
+  multiple active threads would show. Root cause: splitting into exactly `n_workers` (16) equal-
+  *count* chunks has no rebalancing mechanism -- if one chunk happens to contain a
+  disproportionately complex polygon (GEOS buffer cost scales with vertex complexity, not polygon
+  count), the other 15 threads finish and sit idle while that one chunk's thread grinds alone for
+  the rest of the run. **Fix:** split into `n_workers * 8` smaller chunks instead of exactly
+  `n_workers` -- `ThreadPoolExecutor.map`'s work queue then hands an idle worker a new chunk as
+  soon as it finishes one, instead of every worker being stuck with one large fixed partition for
+  the whole call. Same correctness guarantee as before (the existing
+  `test_buffer_parallel_matches_single_threaded_call` covers this unchanged, since chunk count
+  doesn't affect the equivalence claim). Killed the stuck Nashik run to apply this (Satara/Pune
+  already checkpointed, only Nashik's ~17 min raster resegmentation redone, not the whole task).
+  873/873 full suite, ruff/mypy clean.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17
