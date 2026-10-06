@@ -130,12 +130,22 @@ def _apply_b6_jitter(
     """
     if sigma_db <= 0.0 and sigma_refl <= 0.0:
         return x
+    # radiometric_jitter adds its numpy-built noise directly to its input
+    # tensor, so the input itself must already be CPU -- its existing
+    # (CPU-only) caller never needed this, but B6 trains on CUDA. Real bug,
+    # caught live (T-124): calling it on a CUDA slice raised "Expected all
+    # tensors to be on the same device" *inside* the shared function, before
+    # any device-move on our side could run. Move the slice to CPU first,
+    # jitter, then move the result back -- the shared primitive itself stays
+    # untouched (it has its own, CPU-only, caller elsewhere).
     sar_idx, opt_idx = _jitter_column_indices(feature_cols)
     out = x.clone()
     if sigma_db > 0.0 and sar_idx:
-        out[..., sar_idx] = radiometric_jitter(out[..., sar_idx], sigma_db, rng)
+        out[..., sar_idx] = radiometric_jitter(out[..., sar_idx].cpu(), sigma_db, rng).to(x.device)
     if sigma_refl > 0.0 and opt_idx:
-        out[..., opt_idx] = radiometric_jitter(out[..., opt_idx], sigma_refl, rng)
+        out[..., opt_idx] = radiometric_jitter(out[..., opt_idx].cpu(), sigma_refl, rng).to(
+            x.device
+        )
     return out
 
 

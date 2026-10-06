@@ -501,6 +501,22 @@ class TestB6RadiometricJitter:
         assert not torch.equal(out[..., 0], x[..., 0])
         assert not torch.equal(out[..., 1], x[..., 1])
 
+    @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+    def test_jitter_works_on_cuda(self) -> None:
+        """Real bug, caught live (T-124): `radiometric_jitter`'s noise tensor
+        is always CPU (built via `torch.from_numpy`); a bare assignment into
+        a CUDA tensor raised "Expected all tensors to be on the same device"
+        the first time this ran during the real jitter-equipped T-069
+        rerun. Skipped (not xfail) where no CUDA device exists, same as this
+        project's other hardware-conditional checks -- it must actually run
+        wherever a GPU is available, not just assert the code "looks right".
+        """
+        feature_cols = ("ndvi", "gamma0_vv_db", "t_mean_c")
+        x = torch.zeros(1, 1, 1, len(feature_cols), device="cuda")
+        rng = np.random.default_rng(0)
+        out = _apply_b6_jitter(x, feature_cols, sigma_db=1.0, sigma_refl=1.0, rng=rng)
+        assert out.device == x.device
+
 
 class TestPredictB6:
     def test_returns_int_0_1_indexed_by_bag_id(self) -> None:
