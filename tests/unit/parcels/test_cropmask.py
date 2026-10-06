@@ -353,6 +353,23 @@ def test_mask_accuracy_report_raises_when_all_holdout_nan(tmp_path: Path) -> Non
         mask_accuracy_report(clf, composite, _holdout_rows())
 
 
+def test_mask_accuracy_report_raises_clearly_when_no_holdout_rows(tmp_path: Path) -> None:
+    """OBS-041 regression (T-122, real hit): a label set with no `split ==
+    "holdout"` rows (e.g. `split_holdout` never run for a newly-added
+    district) must fail loud with a clear reason, not a bare numpy
+    AxisError from `_sample_composite` getting a 0-length input.
+    """
+    clf, _ = _fitted(tmp_path)
+    composite = tmp_path / "composite.tif"
+    _write_composite(composite, _grid_ndvi())
+    rows = _holdout_rows().copy()
+    rows["split"] = "train"  # no row has split == "holdout"
+
+    with pytest.raises(MissingDataError) as exc_info:
+        mask_accuracy_report(clf, composite, rows)
+    assert exc_info.value.reason_code == "no_holdout_rows"
+
+
 def test_refit_per_fold_excludes_only_that_fold(tmp_path: Path) -> None:
     composite = tmp_path / "composite.tif"
     _write_composite(composite, _grid_ndvi())

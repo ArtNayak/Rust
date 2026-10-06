@@ -334,6 +334,19 @@ def mask_accuracy_report(clf: WheatClassifier, composite: Path, holdout: gpd.Geo
             (`reason_code="no_holdout_labels"`).
     """
     rows = holdout[holdout["split"] == "holdout"]
+    if len(rows) == 0:
+        # OBS-041: with 0 rows, `_sample_composite`'s `np.array(list(...))`
+        # returns a 1-D empty array, and the `.all(axis=1)` below then raises
+        # a cryptic numpy.AxisError that hides the real cause (no holdout
+        # rows for this composite -- e.g. `split` never assigned, real hit:
+        # T-122). Fail loud with the actual reason instead (R7).
+        raise MissingDataError(
+            f"mask_accuracy_report: no rows with split=='holdout' for this composite "
+            f"({composite}) -- was split_holdout ever run for this label set?",
+            stage=_STAGE,
+            record_id=str(composite),
+            reason_code="no_holdout_rows",
+        )
     sampled, bands = _sample_composite(composite, rows)
     _check_bands(clf, bands, composite)
 
