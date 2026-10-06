@@ -7,10 +7,12 @@ import logging
 import geopandas as gpd
 import numpy as np
 import pytest
+import shapely
 from omegaconf import OmegaConf
 from shapely.geometry import Polygon, box
 
 from pact.parcels.geometry_qc import (
+    _buffer_parallel,
     _elongation,
     _elongation_batch,
     erode_edges,
@@ -156,3 +158,35 @@ def test_elongation_batch_matches_scalar_on_varied_shapes() -> None:
     actual = _elongation_batch(geoms)
 
     np.testing.assert_allclose(actual, expected, rtol=1e-9)
+
+
+def test_buffer_parallel_matches_single_threaded_call() -> None:
+    """T-122 perf finding (Satara/2021): `erode_edges`'s single `.buffer()`
+    call measured at 7207.8s (~2 hours) on 127,831 real field-boundary
+    parcels (~50 vertices each) -- GEOS buffer cost scales with real
+    per-polygon complexity, not just count. `shapely`'s vectorized buffer
+    releases the GIL during the GEOS computation (verified directly, not
+    assumed, via a real threaded-vs-single-call timing comparison before
+    landing this), so splitting the array across threads is real
+    parallelism, not GIL-bound busywork. Must give element-wise identical
+    geometry to a single un-split call, above the chunking threshold.
+    """
+    rng = np.random.default_rng(1)
+    geoms = np.array(
+        [
+            box(
+                rng.uniform(0, 1000),
+                rng.uniform(0, 1000),
+                rng.uniform(1000, 2000),
+                rng.uniform(1000, 2000),
+            )
+            for _ in range(6_000)
+        ],
+        dtype=object,
+    )
+
+    single = np.asarray(shapely.buffer(geoms, -5.0))
+    parallel = _buffer_parallel(geoms, -5.0)
+
+    assert len(parallel) == len(single)
+    assert all(a.equals_exact(b, tolerance=0) for a, b in zip(parallel, single, strict=True))

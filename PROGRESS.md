@@ -899,6 +899,38 @@ running (`04_build_parcels.py`, PID 11236, ~3.6GB RAM) was killed and confirmed 
   doesn't hot-reload already-imported module code, so only a fresh process invocation benefits from
   either change. 872/872 full suite, ruff/mypy clean.
 
+- **Root cause found and fixed: `erode_edges`'s single-threaded `buffer()` call, confirmed with
+  real numbers (2026-10-06).** Added timing/vertex-count diagnostics to `04_build_parcels.py`
+  (per-district `erode_edges=`/`filter_geometry=` wall time, total/avg vertex count) before
+  relaunching, rather than keep guessing from the outside. **Real result, Satara/2021 (127,831
+  real field-boundary parcels, 50.6 vertices/parcel average, 6,474,349 total vertices):
+  `erode_edges=7207.8s` (~2 hours), `filter_geometry=4.3s`.** `erode_edges`'s single
+  `.buffer(-10.0)` call on the whole GeoSeries was the entire bottleneck -- `filter_geometry`
+  (already vectorized earlier this session) was never the problem. This also directly answered the
+  operator's question "are these new districts different, or is something newly slow" -- checked
+  real timestamps from the already-completed, already-used-for-results Karnataka
+  `slice1_karnataka_segment_ckpt/` directory (Sept 24 build, untouched by anything this session
+  changed): **Bagalkot took 86.6/90.7/78.0 minutes on three separate seasons, Belgaum took 112.3
+  minutes once** -- the exact same real characteristic, already present and already accepted in the
+  existing corpus, not a regression or something specific to Maharashtra.
+  **Fix:** `_buffer_parallel` -- `shapely`'s vectorized `buffer` releases the GIL during the actual
+  GEOS computation (verified directly before relying on it: single-call vs. 4/8/16-thread timing on
+  40,000 realistic-complexity synthetic polygons showed real speedups -- 5.38s->1.67s->1.01s->0.66s
+  -- not the ~1x a held GIL would give), so splitting the geometry array across `ThreadPoolExecutor`
+  workers (`os.cpu_count()`, this machine: 16) gives real parallelism with none of
+  `multiprocessing`'s pickling cost for complex geometry objects. Below a 5,000-geometry threshold,
+  a single un-split call is used (thread start/join overhead isn't worth it at that size).
+  **Measured, not assumed: ~8x speedup on 20,000 Satara-complexity synthetic polygons (2.54s ->
+  0.32s)** -- extrapolated to Satara's real 7207.8s, roughly ~15 minutes instead of ~2 hours, though
+  real data's outlier distribution could vary this (a chunk containing an unusually complex
+  straggler polygon would limit the speedup below the idealized ratio). Equivalence verified via
+  `test_buffer_parallel_matches_single_threaded_call` (element-wise exact geometry match against an
+  un-split call above the chunking threshold), falsifiability-confirmed live (perturbing the buffer
+  distance inside the parallel path makes the test fail with a real geometry mismatch, confirmed,
+  then restored). **Killed the just-started Pune segmentation (negligible loss -- it had only just
+  begun) to apply this fix before Pune hits the same wall at an even larger scale.** 873/873 full
+  suite, ruff/mypy clean.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17

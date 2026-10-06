@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import time
 from pathlib import Path
 
 import geopandas as gpd
@@ -174,7 +175,32 @@ def stage_segment(cfg) -> None:
                 )
             mask = predict_wheat_mask(clf, comp)
             parcels = segment_parcels(mask, comp, cfg)
-            parcels = filter_geometry(erode_edges(parcels, px=int(cfg.parcels.erosion_px)), cfg)
+            # Diagnostic (T-122, real hit: Pune/2021's post-segmentation step
+            # ran for 25+ min on a 127k-parcel district with no log output in
+            # between -- total vertex count + per-step timing pins down
+            # whether real field-boundary complexity (not polygon *count*) is
+            # the driver, before deciding whether a further fix is warranted.
+            n_vertices = int(sum(len(g.exterior.coords) for g in parcels.geometry if g is not None))
+            _LOGGER.info(
+                "segment: %s/%s pre-filter parcels=%d total_vertices=%d (%.1f/parcel)",
+                district,
+                season,
+                len(parcels),
+                n_vertices,
+                n_vertices / len(parcels) if len(parcels) else 0.0,
+            )
+            t_erode = time.perf_counter()
+            eroded = erode_edges(parcels, px=int(cfg.parcels.erosion_px))
+            t_filter = time.perf_counter()
+            parcels = filter_geometry(eroded, cfg)
+            t_done = time.perf_counter()
+            _LOGGER.info(
+                "segment: %s/%s erode_edges=%.1fs filter_geometry=%.1fs",
+                district,
+                season,
+                t_filter - t_erode,
+                t_done - t_filter,
+            )
             parcels["district"] = district
             parcels["season"] = int(season)
             parcels["mask_fold_id"] = int(clf.fold_id)
