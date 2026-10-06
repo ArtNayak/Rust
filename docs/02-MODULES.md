@@ -886,7 +886,9 @@ class PACT(nn.Module):
 class BenchmarkB6(nn.Module):
     """RustMAE-class re-implementation. DELIBERATELY uses:
        - fixed-grid temporal resampling with linear gap-fill
-       - calendar-day positional encoding
+       - relative frame-index positional encoding (day-offset since each
+         bag's own window start, not an absolute calendar date — corrected
+         2026-10-07, T-124)
        - hard label broadcast (no MIL), mean pooling
        - binary classification head
        - vanilla random-patch MAE pretraining

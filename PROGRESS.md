@@ -1,5 +1,90 @@
 # PROGRESS
 
+### T-124 — B6 radiometric-jitter augmentation equivalence (ADR-0019 amendment, out-of-sequence)
+**Status:** IN_PROGRESS
+**Started:** 2026-10-07 (operator instruction, during the T-122 Maharashtra build window)
+
+**Context.** Operator: RustMAE (Table 10) uses augmentation, so ADR-0019's fairness protocol
+requires B6 to have its applicable equivalent, superseding the earlier 2026-10-05 ambiguity-log
+entry (B6 stays un-augmented, "unconfirmed → resolve in B6's favour") now that the operator has
+confirmed Table 10's real content. This is a genuine post-observation change: B6 real results
+already exist (T-069, 2026-10-06). Per R8/the T-069 pooled-aggregation precedent, this must be
+logged as a dated amendment disclosing that results were already observed, not edited in as if it
+were always the plan. **T-070 (pre-registration freeze) stays blocked until this is fully landed
+and T-069 is re-run under it** (operator's explicit instruction).
+
+**Plan**
+- **Flips/rotations: structurally inapplicable, documented not silently skipped.** B6 and PACT
+  both operate on per-parcel-instance *scalar feature time series* (`[N, I, T, d]`), never on 2D
+  raster patches/pixels (ADR-0004/ADR-0008's modeling-path contract) — flips/rotations are
+  spatial-domain image augmentations with no analogue over a sequence of scalar channel values.
+  Recorded as a real architectural fact in the ADR-0019 ambiguity log, not glossed over.
+- **Radiometric jitter: has a real, direct equivalent — reuses `datasets.augment.radiometric_jitter`
+  as-is (T-059, already built, already tested).** That function's implementation is plain additive
+  Gaussian noise (`x + Normal(0, sigma)`) with no dB-specific math despite its current docstring/
+  only-caller being SAR — directly reusable for optical reflectance too with a different `sigma`,
+  no new primitive needed (YAGNI/reuse). Applied to B6's two *raw sensor radiometric* channel
+  groups only: SAR γ⁰ (`SAR_FEATURES`, dB domain) and optical reflectance (`OPT_FEATURES`, 0-1
+  domain) — **not** `MET_FEATURES` (ERA5-Land reanalysis is a derived meteorological product, not
+  a raw sensor radiometric channel; "radiometric jitter" does not apply to it by definition, same
+  "document why a lever doesn't apply" standard as flips/rotations).
+- Files modified: `src/pact/models/benchmark_b6.py` (`_train_b6` gains `jitter_sigma_db: float =
+  0.0`, `jitter_sigma_refl: float = 0.0`, `jitter_seed: int | None = None` — all default to the
+  exact prior no-augmentation behaviour, so every existing caller/test is untouched unless it opts
+  in; applied fresh each epoch to a cloned copy of the stacked `[N,I,T,d]` tensor's SAR/OPT column
+  slices, never mutating the base tensor epoch-to-epoch; `fit_b6`/`evaluate_b6` read the two sigmas
+  from `cfg.model.b6_benchmark` and thread them through). `configs/model/b6_benchmark.yaml` gains
+  `jitter_sigma_db`/`jitter_sigma_refl` with real justified defaults (Sentinel-1 γ⁰ absolute
+  radiometric calibration uncertainty ≈0.5-1 dB; Sentinel-2 L2A surface reflectance absolute
+  calibration uncertainty ≈5%, i.e. ≈0.01-0.02 in 0-1 units — not arbitrary numbers). Also fixes
+  the module docstring's "Calendar-day positional encoding" phrasing — the code already does the
+  leakage-safe thing (verified by reading `_SinusoidalPositionalEncoding`: it encodes sequence
+  *position index*, i.e. relative day-offset from each bag's own window start, never an absolute
+  calendar date/day-of-year) — this was a real documentation-only inaccuracy, not a code bug; same
+  correction applied everywhere the module repeats the phrase (`configs/model/b6_benchmark.yaml`'s
+  own comment included).
+- Tests to add: jitter is a true no-op at `sigma=0.0` (bit-identical to every existing test's
+  behaviour — protects all current coverage without touching it); jitter at `sigma>0` changes the
+  trained model's weights (proves it's actually wired into the forward pass, not a dead parameter);
+  reproducible given the same `jitter_seed` (two identical calls match exactly); MET columns are
+  provably untouched by jitter (construct a case and diff).
+- **ADR-0019 amendment (`docs/adr/04-experiment.md`):** new dated entry superseding the 2026-10-05
+  "unconfirmed → B6 un-augmented" row — records the real Table 10 content as operator-confirmed,
+  the radiometric-jitter equivalence decision and its justification, and the flips/rotations
+  inapplicability finding. Also adds three new named ambiguities to the same table (operator-
+  requested): **gap-fill** (B6's linear interpolation vs. whatever RustMAE's own gap-handling
+  is — resolved in B6's favour per the table's existing convention unless Table 10/the paper text
+  specifies otherwise), **scale** (per-band/per-instance normalization scope ambiguity), **task
+  window** (the exact calendar span RustMAE trains/evaluates over vs. B6's own window definition) —
+  each needs the same "WebSearch/paper-check, resolve in B6's favour if unconfirmed, record the
+  date" treatment the augmentation entry already got.
+- **`06-EXPERIMENT-PROTOCOL.md` amendment:** §12 dated row for A12's redefinition — **A12 was "PACT
+  with training-time augmentation disabled"; becomes "PACT with only B6's radiometric-jitter
+  equivalent"** (not PACT's full augmentation suite) — the point of A12 is still isolating whether
+  a PACT-vs-B6 gain comes from architecture rather than an augmentation asymmetry, but now that B6
+  has a real (if narrow) augmentation of its own, A12 must match PACT's ablation arm to exactly
+  that narrower equivalent, not a blanket "no augmentation" arm, to keep the comparison apples-to-
+  apples. §12 disclosure: B6's real T-069 results were already observed before this decision.
+- **T-069 re-run, post-observation, dated amendment:** B6 must be retrained with the jitter now
+  wired in as its real default behaviour (not just an ablation arm) — the existing T-069 numbers
+  (pooled, 2026-10-06) predate this change and must be superseded, not silently left as the
+  reported result. **Real constraint, flagged honestly, not glossed over:** the full 18-fold/
+  5-seed/30-trial budget took 3.10 hours on a rented A40 GPU; the local RTX 4050 extrapolates to
+  ~1.6-2 days for the same budget (T-069's own earlier measurement) — neither a fresh cloud-GPU
+  rental nor a local run can plausibly finish and be verified before the operator's 7am deadline
+  alongside everything else in this window. Preparing the code/config so the rerun is launch-ready
+  is in scope for tonight; actually spending on a new GPU rental is **not** something this
+  autonomous window's "use CPU/disk, 80% hard limit" authorization covers (that authorization reads
+  as local hardware, not new cloud billing) — flagged for explicit operator go-ahead rather than
+  assumed.
+- Defaults assumed: jitter sigma values (above, real calibration-uncertainty-based, not arbitrary);
+  everything else per existing ADR-0019/08-OPEN-QUESTIONS.md conventions already in force.
+- Risks: the per-epoch tensor clone adds real memory/time cost to B6 training (bounded — same
+  tensor shape as the existing `x_t`, cloned once per epoch, not per-trial); must not change
+  anything about `_train_b6`'s behaviour when both sigmas are `0.0` (verified by a dedicated test,
+  not assumed) so the already-reported T-069 numbers stay an honest historical record of exactly
+  what they say they are (pre-jitter B6), not silently altered after the fact.
+
 ### T-123 — fit_normalizer met-exclusion leakage-adjacent bug (M12, out-of-sequence)
 **Status:** DONE (fix + tests committed; remote re-verification and full-budget launch still pending)
 **Started:** 2026-10-06   **Fix completed:** 2026-10-06

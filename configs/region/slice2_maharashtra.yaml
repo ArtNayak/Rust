@@ -36,9 +36,17 @@ region_group: maharashtra_wheat_belt  # separate from Karnataka's
 districts:
   - Satara    # 10 rust obs (Q2 ranking)
   - Pune      #  8 (includes "Baramati, Pune" rows — no separate polygon)
-  - Nashik    #  5
   - Sangli    #  5
   - Kolhapur  #  3
+  # Nashik (5) deliberately cut 2026-10-07 (T-124 window, operator-authorized
+  # "cut districts not worth it"): erode_edges ran 75+ min with no result
+  # even after both the threading and load-balancing fixes (OBS-040/041-
+  # adjacent), vs. a real season-2021 yield of only 2 positive + 1 negative
+  # ground-truth records (same as every other district here) -- not a good
+  # time trade against this window's much higher-value B6/ADR-0019 work.
+  # Composite/labels are NOT deleted (data/interim/composites/Nashik_2021.tif,
+  # the merged wheat_mask_labels rows) -- re-add to this list to resume later,
+  # no rebuild needed. See PROGRESS.md T-124/T-122.
 
 # Fast path: 2021 only (real pre-existing WorldCereal wheat-mask labels,
 # no new claude_visual_review pass). Full Q3 span deliberately not opened.

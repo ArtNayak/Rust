@@ -7,8 +7,15 @@ architecture so the comparison is meaningful:
 1. **Fixed-grid temporal resampling with linear gap-fill** — unlike every
    other module in this codebase (ADR-0008: "no interpolation ... in the
    modelling path"), B6 *is* the deliberate exception the ADR itself names.
-2. **Calendar-day positional encoding**, not PACT's continuous thermal-time
-   (GDD) encoding.
+2. **Relative frame-index positional encoding** — sinusoidal encoding over
+   each bag's own resampled sequence position (day-offset since that bag's
+   window start, never an absolute calendar date/day-of-year), not PACT's
+   continuous thermal-time (GDD) encoding. (Corrected 2026-10-07, T-124:
+   earlier revisions of this docstring said "calendar-day positional
+   encoding," which the actual code never did and could be misread as
+   absolute-date encoding — `_SinusoidalPositionalEncoding` only ever sees
+   `torch.arange(max_len)`, a relative sequence index, confirmed by reading
+   the class itself, not assumed.)
 3. **Hard label broadcast (no MIL), mean pooling** — B6 still processes a
    bag as a set of per-parcel *instances* (ADR-0009's bag/instance framing,
    shared with PACT), it just broadcasts the bag label to every instance
@@ -69,8 +76,10 @@ import pandas as pd
 from torch import nn
 
 from pact.core.exceptions import MissingDataError, PactError
+from pact.datasets.augment import radiometric_jitter
 from pact.evaluation.aggregate import Result
 from pact.evaluation.metrics import balanced_accuracy
+from pact.featurestore.schema import OPT_FEATURES, SAR_FEATURES
 from pact.models.baselines import DEFAULT_B3_FEATURE_COLS, DEFAULT_SEEDS, NAN_PERMITTED_COLS
 from pact.splits.blocks import spatial_blocks
 from pact.splits.normalize import apply_normalizer, fit_normalizer
@@ -85,6 +94,49 @@ if TYPE_CHECKING:
 _STAGE = "models.benchmark_b6"
 _B6_INT_PARAMS = {"epochs"}
 _B6_LOG_PARAMS = {"lr", "weight_decay"}
+
+
+def _jitter_column_indices(feature_cols: tuple[str, ...]) -> tuple[list[int], list[int]]:
+    """Positions of `SAR_FEATURES`/`OPT_FEATURES` columns within `feature_cols`.
+
+    T-124: B6's radiometric-jitter equivalent (ADR-0019's real Table 10
+    finding) applies only to raw sensor radiometric channels -- SAR gamma0
+    (dB) and optical reflectance (0-1) -- never `MET_FEATURES` (a derived
+    reanalysis product, not a sensor channel). Looked up by name, not a
+    fixed slice, so a caller passing a non-default `feature_cols` subset or
+    reordering still jitters the right columns.
+    """
+    sar = set(SAR_FEATURES)
+    opt = set(OPT_FEATURES)
+    sar_idx = [i for i, c in enumerate(feature_cols) if c in sar]
+    opt_idx = [i for i, c in enumerate(feature_cols) if c in opt]
+    return sar_idx, opt_idx
+
+
+def _apply_b6_jitter(
+    x: torch.Tensor,
+    feature_cols: tuple[str, ...],
+    sigma_db: float,
+    sigma_refl: float,
+    rng: np.random.Generator,
+) -> torch.Tensor:
+    """Radiometric-jitter B6's SAR/optical channels, leave MET untouched.
+
+    `x`: `[N, I, T, d]`, `d` ordered per `feature_cols`. Returns a new
+    tensor (never mutates `x`) so repeated calls across epochs don't
+    compound noise onto an already-jittered base. No-op (returns `x`
+    unchanged) when both sigmas are 0.0 -- the default, preserving every
+    existing caller's exact behaviour.
+    """
+    if sigma_db <= 0.0 and sigma_refl <= 0.0:
+        return x
+    sar_idx, opt_idx = _jitter_column_indices(feature_cols)
+    out = x.clone()
+    if sigma_db > 0.0 and sar_idx:
+        out[..., sar_idx] = radiometric_jitter(out[..., sar_idx], sigma_db, rng)
+    if sigma_refl > 0.0 and opt_idx:
+        out[..., opt_idx] = radiometric_jitter(out[..., opt_idx], sigma_refl, rng)
+    return out
 
 
 def cap_bag_instances(bag_id: str, parcel_ids: Sequence[str], cap: int, seed: int) -> list[str]:
@@ -481,6 +533,9 @@ def _train_b6(
     grid_step_days: int = 1,
     device: str = "cpu",
     series: dict[str, np.ndarray] | None = None,
+    jitter_sigma_db: float = 0.0,
+    jitter_sigma_refl: float = 0.0,
+    jitter_seed: int | None = None,
 ) -> nn.Module:
     """Full-batch Adam/BCE training of one `BenchmarkB6` on `bag_ids`.
 
@@ -523,6 +578,16 @@ def _train_b6(
             (default) computes it fresh, unchanged from the original
             behaviour -- callers outside `fit_b6`/`evaluate_b6` (tests, direct
             use) need pass nothing.
+        jitter_sigma_db, jitter_sigma_refl: B6's radiometric-jitter
+            equivalent (T-124, ADR-0019's real Table 10 finding) -- additive
+            Gaussian noise applied fresh each epoch to the SAR gamma0 (dB)
+            and optical reflectance (0-1) channels respectively, never
+            `MET_FEATURES`. Both default to `0.0`, an exact no-op that
+            reproduces the pre-T-124 behaviour bit-for-bit (verified by
+            test) -- every existing caller is unaffected unless it opts in.
+        jitter_seed: Seed for the jitter RNG. `None` (default) seeds from
+            `init_seed` so a jitter-enabled run is still fully reproducible
+            without callers needing a fourth seed to track.
 
     Returns:
         The trained model, in `eval()` mode, left on `device`.
@@ -558,11 +623,15 @@ def _train_b6(
     x_np, mask_np = stack_b6_batch([str(bid) for bid in bag_order], series)
     x_t = torch.tensor(x_np, dtype=torch.float32, device=device)
     mask_t = torch.tensor(mask_np, dtype=torch.bool, device=device)
+    jitter_rng = np.random.default_rng(jitter_seed if jitter_seed is not None else init_seed)
 
     model.train()
     for _ in range(epochs):
         optimizer.zero_grad()
-        logits = model(x_t, instance_mask=mask_t).bag_logit
+        x_epoch = _apply_b6_jitter(
+            x_t, feature_cols, jitter_sigma_db, jitter_sigma_refl, jitter_rng
+        )
+        logits = model(x_epoch, instance_mask=mask_t).bag_logit
         loss = loss_fn(logits, y_t)
         loss.backward()
         optimizer.step()
@@ -686,6 +755,11 @@ def fit_b6(
     seed = int(cfg.seed)
     grid_step_days = int(b6_cfg.grid_step_days)
     search_space = {name: (bounds[0], bounds[1]) for name, bounds in b6_cfg.search_space.items()}
+    # T-124: B6's radiometric-jitter equivalent (ADR-0019's real Table 10
+    # finding). Both default 0.0 -- an exact no-op, every config predating
+    # this change (or a test's bare DictConfig) behaves identically.
+    jitter_sigma_db = float(b6_cfg.get("jitter_sigma_db", 0.0))
+    jitter_sigma_refl = float(b6_cfg.get("jitter_sigma_refl", 0.0))
 
     val_bags = bags.loc[fold.val_bag_ids]
     y_val = val_bags["label_binary"].astype(int).to_numpy()
@@ -718,6 +792,8 @@ def fit_b6(
             grid_step_days=grid_step_days,
             device=device,
             series=series,
+            jitter_sigma_db=jitter_sigma_db,
+            jitter_sigma_refl=jitter_sigma_refl,
         )
         y_pred = predict_b6(
             model,
@@ -751,6 +827,8 @@ def fit_b6(
         grid_step_days=grid_step_days,
         device=device,
         series=series,
+        jitter_sigma_db=jitter_sigma_db,
+        jitter_sigma_refl=jitter_sigma_refl,
     )
     return B6Model(module=final_model, best_params=dict(study.best_params))
 
@@ -796,6 +874,8 @@ def evaluate_b6(
     cap = int(cfg.datasets.max_instances_per_bag)
     cap_seed = int(cfg.seed)
     grid_step_days = int(b6_cfg.grid_step_days)
+    jitter_sigma_db = float(b6_cfg.get("jitter_sigma_db", 0.0))
+    jitter_sigma_refl = float(b6_cfg.get("jitter_sigma_refl", 0.0))
 
     results: list[Result] = []
     for fold in folds:
@@ -839,6 +919,8 @@ def evaluate_b6(
                 grid_step_days=grid_step_days,
                 device=device,
                 series=fold_series,
+                jitter_sigma_db=jitter_sigma_db,
+                jitter_sigma_refl=jitter_sigma_refl,
             )
             y_pred = predict_b6(
                 model,

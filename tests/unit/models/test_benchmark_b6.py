@@ -14,6 +14,7 @@ from omegaconf import OmegaConf
 from pact.core.exceptions import MissingDataError, PactError
 from pact.models.benchmark_b6 import (
     BenchmarkB6,
+    _apply_b6_jitter,
     _sample_b6_params,
     _train_b6,
     bag_instance_series,
@@ -427,6 +428,78 @@ class TestTrainB6:
         ):
             assert n1 == n2
             torch.testing.assert_close(p1, p2, rtol=0, atol=0)
+
+
+class TestB6RadiometricJitter:
+    """T-124: B6's radiometric-jitter equivalent (ADR-0019's real Table 10 finding)."""
+
+    _KWARGS = dict(
+        bags=_B6_BAGS,
+        obs=_B6_OBS,
+        bag_ids=["b0", "b1", "b2", "b3"],
+        arch_kwargs=_TINY_ARCH_KWARGS,
+        cap=64,
+        cap_seed=1,
+        init_seed=7,
+        lr=0.02,
+        weight_decay=0.0,
+        epochs=3,
+        feature_cols=_TINY_FEATURE_COLS,
+    )
+
+    def test_zero_sigma_is_exact_no_op(self) -> None:
+        """Both sigmas defaulting to 0.0 must reproduce the pre-T-124 behaviour
+        bit-for-bit -- every caller that predates this change is unaffected."""
+        m_default = _train_b6(**self._KWARGS)
+        m_explicit_zero = _train_b6(**self._KWARGS, jitter_sigma_db=0.0, jitter_sigma_refl=0.0)
+        for (n1, p1), (n2, p2) in zip(
+            m_default.state_dict().items(), m_explicit_zero.state_dict().items(), strict=True
+        ):
+            assert n1 == n2
+            torch.testing.assert_close(p1, p2, rtol=0, atol=0)
+
+    def test_nonzero_sigma_changes_trained_weights(self) -> None:
+        """Proves jitter is actually wired into the forward pass, not a dead
+        parameter -- a non-zero sigma must produce different trained weights
+        than sigma=0.0 on the identical data/seed."""
+        m_plain = _train_b6(**self._KWARGS)
+        m_jittered = _train_b6(**self._KWARGS, jitter_sigma_db=2.0, jitter_sigma_refl=0.1)
+        diffs = [
+            not torch.equal(p1, p2)
+            for p1, p2 in zip(
+                m_plain.state_dict().values(), m_jittered.state_dict().values(), strict=True
+            )
+        ]
+        assert any(diffs), "jitter had no effect on any trained weight"
+
+    def test_reproducible_given_same_jitter_seed(self) -> None:
+        """Same `jitter_seed` -> byte-identical trained weights, same determinism
+        standard as `test_same_seed_same_data_is_deterministic`."""
+        m1 = _train_b6(**self._KWARGS, jitter_sigma_db=2.0, jitter_sigma_refl=0.1, jitter_seed=99)
+        m2 = _train_b6(**self._KWARGS, jitter_sigma_db=2.0, jitter_sigma_refl=0.1, jitter_seed=99)
+        for (n1, p1), (n2, p2) in zip(
+            m1.state_dict().items(), m2.state_dict().items(), strict=True
+        ):
+            assert n1 == n2
+            torch.testing.assert_close(p1, p2, rtol=0, atol=0)
+
+    def test_met_columns_untouched_by_jitter(self) -> None:
+        """Real hit this guards against: a column-index bug that jitters
+        MET_FEATURES (a derived reanalysis product, not a raw sensor channel
+        -- ADR-0019's own "radiometric jitter does not apply to it" finding).
+        Constructs a tiny 3-column case (ndvi=OPT, gamma0_vv_db=SAR,
+        t_mean_c=MET) and diffs `_apply_b6_jitter`'s output directly against
+        the input for the MET slice only."""
+        feature_cols = ("ndvi", "gamma0_vv_db", "t_mean_c")
+        x = torch.zeros(1, 1, 1, len(feature_cols))
+        rng = np.random.default_rng(0)
+        out = _apply_b6_jitter(x, feature_cols, sigma_db=5.0, sigma_refl=5.0, rng=rng)
+        met_idx = feature_cols.index("t_mean_c")
+        torch.testing.assert_close(out[..., met_idx], x[..., met_idx], rtol=0, atol=0)
+        # sanity: the other two columns *did* change, so this isn't vacuously
+        # passing because jitter did nothing at all.
+        assert not torch.equal(out[..., 0], x[..., 0])
+        assert not torch.equal(out[..., 1], x[..., 1])
 
 
 class TestPredictB6:

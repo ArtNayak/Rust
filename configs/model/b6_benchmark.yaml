@@ -1,7 +1,9 @@
 # B6 baseline (T-068, M13) — RustMAE-class re-implementation, the primary
 # comparator (ADR-0019). DELIBERATE design choices, not bugs: fixed-grid
-# calendar-day resampling with linear gap-fill, calendar-day positional
-# encoding, hard label broadcast + mean pooling (no MIL), binary head,
+# calendar-day resampling with linear gap-fill, relative frame-index
+# positional encoding (day-offset since each bag's own window start, not an
+# absolute calendar date -- corrected 2026-10-07, T-124), hard label
+# broadcast + mean pooling (no MIL), binary head,
 # multi-scale attention over 3/7/14 calendar-day windows. Do not "improve"
 # these — see models/benchmark_b6.py's module docstring for the ambiguity
 # resolutions ADR-0019 requires be documented and resolved in B6's favour.
@@ -37,3 +39,21 @@ search_space:
   lr: [0.0001, 0.01]           # sampled log-uniform
   weight_decay: [0.000001, 0.01]  # sampled log-uniform
   epochs: [10, 100]
+
+# B6's radiometric-jitter equivalent (T-124, ADR-0019's real Table 10
+# finding: RustMAE's "sample enhancement" = flip/rotation/color-jitter;
+# flip/rotation have no analogue over B6's scalar time-series representation
+# -- documented, not silently dropped -- "color jittering" maps onto
+# additive noise on B6's raw sensor radiometric channels). Both 0.0 is an
+# exact no-op (pre-T-124 behaviour, bit-for-bit) -- these real, non-zero
+# defaults are what T-069's post-observation re-run (dated amendment) uses.
+# sigma_db: Sentinel-1 gamma0 absolute radiometric calibration uncertainty
+# is commonly cited around 0.5-1 dB; 0.5 is the conservative (smaller-noise)
+# end of that range, applied to SAR_FEATURES only.
+jitter_sigma_db: 0.5
+# sigma_refl: Sentinel-2 L2A surface reflectance absolute calibration
+# uncertainty is commonly cited around 5%; in this project's 0-1 reflectance
+# units that is ~0.01-0.02 -- 0.01 is the conservative end, applied to
+# OPT_FEATURES only. Never applied to MET_FEATURES (ERA5-Land reanalysis is
+# a derived product, not a raw sensor radiometric channel).
+jitter_sigma_refl: 0.01
