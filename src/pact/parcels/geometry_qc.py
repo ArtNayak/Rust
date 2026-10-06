@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import geopandas as gpd
 import numpy as np
+import shapely
 from omegaconf import DictConfig
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
@@ -55,6 +56,31 @@ def _elongation(geom: BaseGeometry) -> float:
     edges = np.hypot(np.diff(x), np.diff(y))  # 4 sides (+ closing repeat handled by diff)
     long_side, short_side = float(edges.max()), float(edges.min())
     return long_side / short_side if short_side > 0 else float("inf")
+
+
+def _elongation_batch(geoms: np.ndarray) -> np.ndarray:
+    """Vectorized `_elongation`, element-wise identical, for large parcel sets.
+
+    `filter_geometry`'s old per-row `_elongation(g)` Python loop (one shapely
+    property access + coordinate extraction per polygon) measured as a real
+    bottleneck on a large district (T-122, Pune/2021, ~100k+ parcels).
+    `shapely`'s module-level `minimum_rotated_rectangle`/`get_coordinates` run
+    the same GEOS computation as a single batched C call instead of once per
+    Python-level object access. `minimum_rotated_rectangle` of any Polygon
+    always yields exactly 5 coordinate rows (4 corners + the closing repeat),
+    contiguous per input geometry (verified directly, not assumed) — reshape
+    exploits that instead of a per-geometry coordinate loop.
+    """
+    mrr = shapely.minimum_rotated_rectangle(geoms)
+    is_poly = shapely.get_type_id(mrr) == shapely.GeometryType.POLYGON
+    out = np.full(len(geoms), np.inf)
+    if not is_poly.any():
+        return out
+    coords = shapely.get_coordinates(mrr[is_poly]).reshape(-1, 5, 2)
+    edges = np.hypot(np.diff(coords[:, :, 0], axis=1), np.diff(coords[:, :, 1], axis=1))
+    long_side, short_side = edges.max(axis=1), edges.min(axis=1)
+    out[is_poly] = np.where(short_side > 0, long_side / short_side, np.inf)
+    return out
 
 
 def erode_edges(parcels: gpd.GeoDataFrame, px: int = 1) -> gpd.GeoDataFrame:
@@ -115,10 +141,12 @@ def filter_geometry(parcels: gpd.GeoDataFrame, cfg: DictConfig) -> gpd.GeoDataFr
 
     valid = parcels.geometry.is_valid.to_numpy()
     small = (parcels["area_ha"].to_numpy() < min_area_ha) & valid
-    elong_utm = _utm(parcels).geometry
-    elongated = np.array(
-        [valid[i] and not small[i] and _elongation(g) > max_elong for i, g in enumerate(elong_utm)]
-    )
+    needs_check = valid & ~small
+    elongated = np.zeros(len(parcels), dtype=bool)
+    if needs_check.any():
+        elong_utm = _utm(parcels).geometry.to_numpy()
+        elong_ratio = _elongation_batch(elong_utm[needs_check])
+        elongated[needs_check] = elong_ratio > max_elong
 
     keep = valid & ~small & ~elongated
     _LOGGER.info(

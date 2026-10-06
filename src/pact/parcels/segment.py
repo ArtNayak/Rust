@@ -151,7 +151,17 @@ def segment_parcels(mask: np.ndarray, composite: Path, cfg: DictConfig) -> gpd.G
                 record_id=str(composite),
                 reason_code="mask_composite_shape_mismatch",
             )
-        stack = src.read().astype(np.float64) if erosion_px > 0 else np.empty((0, *raster_shape))
+        # float32, not float64: _spectral_gradient_u8 upcasts each band to
+        # float64 itself, one band at a time, inside its own loop -- an
+        # outer .astype(np.float64) here would just allocate a redundant
+        # full-stack float64 copy (for a large district's 13-band composite,
+        # several extra GB) before that loop ever runs. Bit-identical output,
+        # half the peak memory for this read (T-122 perf finding, Pune/2021).
+        stack = (
+            src.read().astype(np.float32)
+            if erosion_px > 0
+            else np.empty((0, *raster_shape), dtype=np.float32)
+        )
 
     min_area_ha = float(cfg.parcels.min_area_ha)
     wheat = mask == 1

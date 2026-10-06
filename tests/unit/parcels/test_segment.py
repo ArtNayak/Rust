@@ -12,7 +12,7 @@ from omegaconf import OmegaConf
 from rasterio.transform import from_origin
 
 from pact.core.exceptions import PactError
-from pact.parcels.segment import segment_parcels
+from pact.parcels.segment import _spectral_gradient_u8, segment_parcels
 from pact.preprocess_optical import chain
 
 # UTM (EPSG:32643), 10 m pixels -> parcel area is exactly pixel_count * 100 m2,
@@ -197,3 +197,29 @@ def test_segment_parcels_reports_count(tmp_path: Path, caplog: pytest.LogCapture
         segment_parcels(mask, composite, _CFG)
 
     assert any("segmented 1 parcel" in r.message for r in caplog.records)
+
+
+def test_spectral_gradient_u8_float32_input_matches_float64() -> None:
+    """T-122 perf finding (Pune/2021): `segment_parcels` used to force its
+    whole multi-band read to float64 before calling this function, even
+    though this function already upcasts each band to float64 itself, one
+    band at a time, inside its own loop -- an outer upcast only doubled peak
+    memory for no behavioural difference. Proves that claim: float32 and
+    float64 stacks carrying the same values must give bit-identical output.
+    """
+    rng = np.random.default_rng(0)
+    wheat = np.ones((30, 30), dtype=bool)
+    wheat[0, 0] = False  # exercise the "outside wheat -> walled off" branch
+    # float32 is the ground truth (what rasterio.read() returns for this
+    # project's composites) -- upcasting float32 -> float64 is lossless (every
+    # float32 value is exactly representable in float64), so this models the
+    # real "native float32 read" vs "old eager float64 upcast" comparison
+    # correctly. Downcasting a float64 array to float32 instead would lose
+    # precision and not prove the real equivalence.
+    stack32 = rng.uniform(0.0, 1.0, size=(3, 30, 30)).astype(np.float32)
+    stack64 = stack32.astype(np.float64)
+
+    out32 = _spectral_gradient_u8(stack32, wheat)
+    out64 = _spectral_gradient_u8(stack64, wheat)
+
+    np.testing.assert_array_equal(out32, out64)

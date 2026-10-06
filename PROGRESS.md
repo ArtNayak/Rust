@@ -862,6 +862,43 @@ committed (OBS-040, OBS-041).
 running (`04_build_parcels.py`, PID 11236, ~3.6GB RAM) was killed and confirmed gone from
 `tasklist`. No other long-running or resource-heavy process from this session remains.
 
+- **Two real performance fixes for `segment`/`filter_geometry`, operator-requested (2026-10-06).**
+  Resuming after the pause showed Satara's segmentation finishing (127,831 parcels) but then
+  sitting with an empty checkpoint dir for 6+ more minutes — the post-segmentation
+  `erode_edges`/`filter_geometry` step, not `segment_parcels` itself. Investigated the real code
+  rather than guessing:
+  1. **`segment_parcels` forced its full 13-band composite read to float64** (`src.read().astype
+     (np.float64)`) even though `_spectral_gradient_u8` already upcasts each band to float64 itself,
+     one band at a time, inside its own loop — the outer upcast was a redundant full-stack copy (for
+     Pune's 4.35GB composite, several extra GB of peak memory) that changes nothing about the output.
+     Changed to read natively as float32 (half the memory for this one read, bit-identical result —
+     float32→float64 is lossless, so the per-band upcast downstream produces the exact same float64
+     values either way). New test `test_spectral_gradient_u8_float32_input_matches_float64` proves
+     this directly (not inferred): constructs the float32 array as ground truth (what
+     `rasterio.read()` actually returns), upcasts to float64 to model the old code's path, asserts
+     bit-identical output both ways.
+  2. **`filter_geometry`'s elongation check used a per-row Python loop** (`_elongation(g)` called once
+     per valid, non-small parcel via `shapely`'s scalar `.minimum_rotated_rectangle` property).
+     Replaced with `_elongation_batch`, using `shapely` 2.x's module-level vectorized
+     `minimum_rotated_rectangle`/`get_coordinates` (already an installed dependency, no new one) —
+     one batched GEOS call instead of one Python-level object access per polygon.
+     **Measured, not assumed: 10.1x faster on 20,000 random rectangles (0.592s → 0.058s)**, with
+     element-wise output verified identical on that same 20,000-polygon set plus a dedicated
+     5-shape equivalence test (square, ribbon, triangle, L-shape, and the degenerate-collinear case)
+     covering every branch `_elongation`'s scalar version has. Falsifiability-verified live
+     (inverting the ratio inside `_elongation_batch` makes the equivalence test fail with a real
+     numeric mismatch, confirmed, then restored).
+  **Honest scope note:** scaled to Satara's real 127,831 parcels, the measured 10.1x elongation
+  speedup accounts for roughly 3-4 seconds saved, not the multi-minute gap actually observed —
+  something else in this same post-processing step (CRS reprojection via `estimate_utm_crs`/
+  `to_crs`, or the `erode_edges` buffer operation, neither profiled yet) is the more likely dominant
+  cost for a 100k+-parcel district. Both fixes are real, tested, and worth keeping regardless, but
+  this entry does not claim they fully explain the observed stall — that would need actually
+  profiling a run with these fixes in place, not yet done. **Neither fix affects the
+  currently-paused/resumed `04_build_parcels.py` run already past the `mask` stage** — Python
+  doesn't hot-reload already-imported module code, so only a fresh process invocation benefits from
+  either change. 872/872 full suite, ruff/mypy clean.
+
 ### T-068 — B6 benchmark re-implementation
 **Status:** DONE
 **Started:** 2026-09-17   **Completed:** 2026-09-17

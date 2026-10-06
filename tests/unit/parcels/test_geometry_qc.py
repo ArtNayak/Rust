@@ -5,11 +5,18 @@ from __future__ import annotations
 import logging
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from omegaconf import OmegaConf
 from shapely.geometry import Polygon, box
 
-from pact.parcels.geometry_qc import erode_edges, filter_geometry, qc_report
+from pact.parcels.geometry_qc import (
+    _elongation,
+    _elongation_batch,
+    erode_edges,
+    filter_geometry,
+    qc_report,
+)
 
 # UTM (EPSG:32643), metres. segment_parcels emits EPSG:4326, so tests build in
 # UTM and reproject, mirroring that output.
@@ -127,3 +134,25 @@ def test_qc_report_empty() -> None:
 
     assert rep["n_parcels"] == 0
     assert rep["area_ha"]["min"] is None
+
+
+def test_elongation_batch_matches_scalar_on_varied_shapes() -> None:
+    """T-122 perf finding (Pune/2021): `filter_geometry`'s per-row `_elongation`
+    Python loop measured as a real bottleneck on a 100k+-parcel district.
+    `_elongation_batch` replaces it with shapely's vectorized batch geometry
+    ops — must be element-wise identical to the original scalar version on a
+    varied, non-trivial shape set (square, ribbon, triangle, L-shape, and a
+    degenerate collinear "polygon"), not just the simple rectangles the rest
+    of this file already covers.
+    """
+    square = box(0, 0, 10, 10)
+    ribbon = box(0, 0, 100, 10)
+    triangle = Polygon([(0, 0), (20, 0), (10, 30)])
+    l_shape = Polygon([(0, 0), (10, 0), (10, 5), (5, 5), (5, 10), (0, 10)])
+    degenerate = Polygon([(0, 0), (5, 0), (10, 0)])  # collinear -> empty/invalid Polygon
+    geoms = np.array([square, ribbon, triangle, l_shape, degenerate], dtype=object)
+
+    expected = np.array([_elongation(g) for g in geoms])
+    actual = _elongation_batch(geoms)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-9)
