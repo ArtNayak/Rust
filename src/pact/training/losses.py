@@ -26,7 +26,11 @@ from pact.datasets.tokenize import _D_MAX, _FEATURES_BY_MOD, _MOD_CODE
 from pact.splits.normalize import NORMALIZED_FEATURES
 
 if TYPE_CHECKING:
+    from omegaconf import DictConfig
+
+    from pact.datasets.collate import BagBatch
     from pact.datasets.tokenize import TokenSequence
+    from pact.models.pact.model import PACTOutput
 
 _STAGE = "training"
 
@@ -134,3 +138,157 @@ def contrastive_loss(z_abs: torch.Tensor, z_res: torch.Tensor, temperature: floa
     logits = F.normalize(z_abs, dim=1) @ F.normalize(z_res, dim=1).T / temperature
     labels = torch.arange(logits.shape[0], device=logits.device)
     return (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
+
+
+# --- T-083: fine-tuning losses --------------------------------------------------
+
+
+def corn_loss(logits: torch.Tensor, targets: torch.Tensor, n_classes: int = 5) -> torch.Tensor:
+    """CORN ordinal loss (Shi et al. 2023): conditional binary tasks, pooled.
+
+    For each k = 0..K-2 the sigmoid of logit k models `P(y > k | y >= k)`: it is trained
+    only on the samples with `y >= k` (all of them for k=0) against the target `y > k`.
+    Cells are pooled across k and averaged, so a rare severity level is not drowned out.
+
+    Args:
+        logits: `[B, K-1]` conditional logits (`CORNHead.forward`).
+        targets: `[B]` integer severities in `0..K-1`.
+    """
+    k = torch.arange(n_classes - 1, device=logits.device)
+    used = targets.unsqueeze(1) >= k  # [B, K-1]: sample counts toward task k
+    if not bool(used.any()):
+        raise PactError("corn_loss: no samples.", stage=_STAGE, reason_code="empty_loss_mask")
+    t = (targets.unsqueeze(1) > k).to(logits.dtype)
+    per_cell = F.binary_cross_entropy_with_logits(logits, t, reduction="none")
+    return per_cell[used].mean()
+
+
+def focal_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    gamma: float = 2.0,
+    alpha: float | None = None,
+    mask: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Binary focal loss (Lin et al. 2017) on logits; equals BCE-with-logits at `gamma=0`.
+
+    `alpha` (if given) weights positives by `alpha` and negatives by `1 - alpha`.
+    `mask` (bool, same shape) selects the scored entries.
+    """
+    t = targets.to(logits.dtype)
+    ce = F.binary_cross_entropy_with_logits(logits, t, reduction="none")
+    p_t = torch.exp(-ce)  # probability assigned to the true class
+    loss = (1.0 - p_t) ** gamma * ce
+    if alpha is not None:
+        loss = loss * torch.where(t > 0.5, alpha, 1.0 - alpha)
+    if mask is not None:
+        if not bool(mask.any()):
+            raise PactError("focal_loss: empty mask.", stage=_STAGE, reason_code="empty_loss_mask")
+        return loss[mask].mean()
+    return loss.mean()
+
+
+def consistency_loss(
+    student: torch.Tensor, teacher: torch.Tensor, mask: torch.Tensor
+) -> torch.Tensor:
+    """Mean squared difference of probabilities over the masked rows (teacher is not trained)."""
+    if not bool(mask.any()):
+        raise PactError(
+            "consistency_loss: empty mask.", stage=_STAGE, reason_code="empty_loss_mask"
+        )
+    diff = (student - teacher.detach()) ** 2
+    return diff[mask].mean()
+
+
+def attention_smoothness(att: torch.Tensor, adjacency: torch.Tensor) -> torch.Tensor:
+    """`sum_ij A_ij (a_i - a_j)^2 / sum_ij A_ij`: neighbouring parcels get similar attention.
+
+    `att [B,I]`, `adjacency [B,I,I]` non-negative (0 for padding). Returns 0 with no edges.
+    """
+    sq = (att.unsqueeze(-1) - att.unsqueeze(-2)) ** 2
+    denom = adjacency.sum()
+    if float(denom) == 0.0:
+        return att.sum() * 0.0
+    return (adjacency * sq).sum() / denom
+
+
+def attention_entropy(att: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Mean Shannon entropy (nats) of each bag's attention over its real instances."""
+    ent = -(att * att.clamp_min(1e-12).log()) * mask
+    return ent.sum(dim=-1).mean()
+
+
+def total_loss(
+    out: PACTOutput,
+    batch: BagBatch,
+    cfg: DictConfig,
+    teacher: PACTOutput | None = None,
+    epoch: int = 0,
+    adjacency: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, dict[str, float]]:
+    """Weighted sum of the fine-tuning terms, with a per-term breakdown for logging.
+
+    Terms: CORN (or BCE for the binary head), instance focal (bag label broadcast to its
+    instances), consistency to a `teacher` (weight ramped linearly over
+    `consistency_ramp_epochs`), attention entropy, and smoothness when `adjacency` is given.
+    Reconstruction and forecast have no term here (see T-083 in PROGRESS.md).
+
+    Returns:
+        `(loss, breakdown)`: for each active term `<name>` the entries `<name>` (raw) and
+        `<name>_w` (weight x raw), plus `total`.
+    """
+    ft = cfg.finetune
+    w = ft.loss_weights
+    level = int(ft.moderate_level)
+    labels = batch.label
+    terms: dict[str, tuple[float, torch.Tensor]] = {}
+
+    if out.bag_logits.shape[-1] == 1:  # binary head (ablation A4)
+        positive = (labels >= level).to(out.bag_logits.dtype)
+        terms["corn"] = (
+            float(w.corn),
+            F.binary_cross_entropy_with_logits(out.bag_logits[:, 0], positive),
+        )
+    else:
+        terms["corn"] = (
+            float(w.corn),
+            corn_loss(out.bag_logits, labels, out.bag_logits.shape[-1] + 1),
+        )
+
+    if out.instance_logits is not None:
+        pos_inst = (labels >= level).unsqueeze(1).expand_as(out.instance_logits)
+        terms["instance_focal"] = (
+            float(w.instance_focal),
+            focal_loss(
+                out.instance_logits, pos_inst, float(ft.focal_gamma), None, batch.instance_mask
+            ),
+        )
+
+    if teacher is not None:
+        ramp = min(1.0, epoch / max(1, int(ft.consistency_ramp_epochs)))
+        terms["consistency"] = (
+            float(w.consistency) * ramp,
+            consistency_loss(
+                torch.sigmoid(out.bag_logits),
+                torch.sigmoid(teacher.bag_logits),
+                torch.ones(out.bag_logits.shape[0], dtype=torch.bool, device=out.bag_logits.device),
+            ),
+        )
+
+    terms["entropy"] = (
+        float(w.entropy),
+        attention_entropy(out.instance_attention, batch.instance_mask),
+    )
+    if adjacency is not None:
+        terms["smoothness"] = (
+            float(w.smoothness),
+            attention_smoothness(out.instance_attention, adjacency),
+        )
+
+    total = torch.stack([wt * v for wt, v in terms.values()]).sum()
+    breakdown: dict[str, float] = {}
+    for name, (wt, v) in terms.items():
+        breakdown[name] = float(v.detach())
+        breakdown[f"{name}_w"] = wt * float(v.detach())
+    breakdown["total"] = float(total.detach())
+    return total, breakdown

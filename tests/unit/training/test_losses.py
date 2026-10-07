@@ -243,3 +243,230 @@ def test_contrastive_decreases_on_fixture() -> None:
         lr=0.02,
     )
     assert last < 0.5 * first
+
+
+# --- T-083: fine-tuning losses ------------------------------------------------------
+
+from omegaconf import OmegaConf  # noqa: E402
+
+from pact.datasets.collate import BagBatch  # noqa: E402
+from pact.models.pact.model import PACTOutput  # noqa: E402
+from pact.training.losses import (  # noqa: E402
+    attention_entropy,
+    attention_smoothness,
+    consistency_loss,
+    corn_loss,
+    focal_loss,
+    total_loss,
+)
+
+_FT = OmegaConf.load("configs/config.yaml")
+
+
+def _corn_reference(logits: torch.Tensor, y: torch.Tensor, k_classes: int = 5) -> float:
+    """Loop-written CORN for cross-checking the vectorised version."""
+    num, den = 0.0, 0
+    for k in range(k_classes - 1):
+        for b in range(len(y)):
+            if int(y[b]) >= k:
+                t = 1.0 if int(y[b]) > k else 0.0
+                p = torch.sigmoid(logits[b, k]).item()
+                num += -(t * math.log(p) + (1 - t) * math.log(1 - p))
+                den += 1
+    return num / den
+
+
+def test_corn_loss_is_minimised_at_the_correct_ordinal_target() -> None:
+    big = 12.0
+    for y_true in range(5):
+        y = torch.tensor([y_true])
+        losses = []
+        for cand in range(5):  # logits that confidently encode class `cand`
+            lg = torch.full((1, 4), -big)
+            lg[0, :cand] = big  # P(y > k | y >= k) ~ 1 for k < cand, ~0 from cand on
+            losses.append(corn_loss(lg, y).item())
+        assert int(torch.tensor(losses).argmin()) == y_true, (y_true, losses)
+
+
+def test_corn_loss_matches_a_loop_reference() -> None:
+    g = torch.Generator().manual_seed(0)
+    logits = torch.randn(40, 4, generator=g) * 2
+    y = torch.randint(0, 5, (40,), generator=g)
+    assert corn_loss(logits, y).item() == pytest.approx(_corn_reference(logits, y), rel=1e-5)
+
+
+def test_corn_loss_all_lowest_class_uses_only_the_first_task() -> None:
+    logits = torch.zeros(6, 4)
+    assert corn_loss(logits, torch.zeros(6, dtype=torch.long)).item() == pytest.approx(math.log(2))
+
+
+def test_corn_loss_gradient_pushes_toward_the_target() -> None:
+    logits = torch.zeros(1, 4, requires_grad=True)
+    corn_loss(logits, torch.tensor([3])).backward()
+    g = logits.grad
+    assert g is not None and (g[0, :3] < 0).all() and g[0, 3] > 0  # raise logits 0-2, lower logit 3
+
+
+def test_focal_equals_bce_at_gamma_zero_and_downweights_easy_examples() -> None:
+    logits = torch.tensor([3.0, -2.0, 0.5, -0.1])
+    t = torch.tensor([1.0, 0.0, 1.0, 1.0])
+    bce = torch.nn.functional.binary_cross_entropy_with_logits(logits, t)
+    assert focal_loss(logits, t, gamma=0.0).item() == pytest.approx(bce.item(), rel=1e-6)
+    assert focal_loss(logits, t, gamma=2.0).item() < bce.item()
+    easy = focal_loss(
+        torch.tensor([6.0]), torch.tensor([1.0]), 2.0
+    ) / torch.nn.functional.binary_cross_entropy_with_logits(
+        torch.tensor([6.0]), torch.tensor([1.0])
+    )
+    hard = focal_loss(
+        torch.tensor([-1.0]), torch.tensor([1.0]), 2.0
+    ) / torch.nn.functional.binary_cross_entropy_with_logits(
+        torch.tensor([-1.0]), torch.tensor([1.0])
+    )
+    assert easy < hard  # the easy example is down-weighted far more
+
+
+def test_focal_alpha_and_mask() -> None:
+    logits = torch.tensor([0.0, 0.0])
+    t = torch.tensor([1.0, 0.0])
+    a = focal_loss(logits, t, gamma=0.0, alpha=0.75).item()
+    assert a == pytest.approx((0.75 * math.log(2) + 0.25 * math.log(2)) / 2, rel=1e-6)
+    only_first = focal_loss(torch.tensor([2.0, -9.0]), t, 0.0, None, torch.tensor([True, False]))
+    assert only_first.item() == pytest.approx(math.log1p(math.exp(-2.0)), rel=1e-5)
+    with pytest.raises(PactError):
+        focal_loss(logits, t, mask=torch.tensor([False, False]))
+
+
+def test_consistency_loss() -> None:
+    p = torch.rand(5, 3)
+    m = torch.ones(5, 3, dtype=torch.bool)
+    assert consistency_loss(p, p.clone(), m).item() == 0.0
+    q = p.clone()
+    q[0] += 1.0
+    only_rest = torch.ones(5, 3, dtype=torch.bool)
+    only_rest[0] = False
+    assert consistency_loss(p, q, only_rest).item() == 0.0  # the changed row is masked out
+    assert consistency_loss(p, q, m).item() == pytest.approx(3.0 / 15.0)
+    s = p.clone().requires_grad_(True)
+    t = q.clone().requires_grad_(True)
+    consistency_loss(s, t, m).backward()
+    assert s.grad is not None and t.grad is None  # the teacher is detached
+
+
+def test_attention_smoothness() -> None:
+    a_uniform = torch.full((1, 4), 0.25)
+    adj = torch.ones(1, 4, 4)
+    assert attention_smoothness(a_uniform, adj).item() == 0.0
+    a = torch.tensor([[0.7, 0.1, 0.1, 0.1]])
+    assert attention_smoothness(a, adj).item() > 0
+    only_23 = torch.zeros(1, 4, 4)
+    only_23[0, 2, 3] = only_23[0, 3, 2] = 1.0  # edge between two equal-attention instances
+    assert attention_smoothness(a, only_23).item() == pytest.approx(0.0, abs=1e-9)
+    assert attention_smoothness(a, torch.zeros(1, 4, 4)).item() == 0.0
+
+
+def test_attention_entropy() -> None:
+    n = 5
+    uniform = torch.full((1, n), 1.0 / n)
+    assert attention_entropy(uniform, torch.ones(1, n, dtype=torch.bool)).item() == pytest.approx(
+        math.log(n), rel=1e-5
+    )
+    onehot = torch.tensor([[1.0, 0.0, 0.0]])
+    assert attention_entropy(onehot, torch.ones(1, 3, dtype=torch.bool)).item() == pytest.approx(
+        0.0, abs=1e-6
+    )
+    padded = torch.tensor([[0.5, 0.5, 0.0, 0.0]])  # two real instances, two padded (weight 0)
+    mask = torch.tensor([[True, True, False, False]])
+    assert attention_entropy(padded, mask).item() == pytest.approx(math.log(2), rel=1e-5)
+
+
+def test_attention_entropy_ignores_padded_slots_even_if_nonzero() -> None:
+    att = torch.full((1, 4), 0.25)
+    mask = torch.tensor([[True, True, False, False]])
+    assert attention_entropy(att, mask).item() == pytest.approx(
+        -2 * 0.25 * math.log(0.25), rel=1e-5
+    )
+
+
+def test_attention_smoothness_known_value() -> None:
+    a = torch.tensor([[0.7, 0.1, 0.1, 0.1]])
+    adj = torch.zeros(1, 4, 4)
+    adj[0, 0, 1] = adj[0, 1, 0] = 1.0  # one undirected edge: (0.7 - 0.1)^2 = 0.36 each way
+    assert attention_smoothness(a, adj).item() == pytest.approx(
+        0.36, rel=1e-5
+    )  # normalised by 2 edges
+
+
+def _out(binary: bool = False, inst: bool = True) -> tuple[PACTOutput, BagBatch]:
+    b, i = 3, 4
+    mask = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]]).bool()
+    attn = (torch.rand(b, i) * mask).softmax(-1) * mask
+    attn = attn / attn.sum(-1, keepdim=True)
+    out = PACTOutput(
+        bag_logits=torch.randn(b, 1 if binary else 4, requires_grad=True),
+        instance_attention=attn,
+        instance_logits=torch.randn(b, i, requires_grad=True) if inst else None,
+        forecast_logits=None,
+        embeddings={},
+    )
+    batch = BagBatch(
+        features=torch.zeros(b, i, 1, 28),
+        modality=torch.zeros(b, i, 1, dtype=torch.long),
+        tau=torch.zeros(b, i, 1),
+        quality=torch.zeros(b, i, 1, dtype=torch.long),
+        token_mask=torch.ones(b, i, 1, dtype=torch.bool),
+        instance_mask=mask,
+        label=torch.tensor([0, 2, 4]),
+        bag_id=["a", "b", "c"],
+        parcel_ids=[[], [], []],
+    )
+    return out, batch
+
+
+def test_total_loss_breakdown_sums_and_uses_configured_weights() -> None:
+    out, batch = _out()
+    total, bd = total_loss(out, batch, _FT)
+    w = _FT.finetune.loss_weights
+    assert bd["total"] == pytest.approx(float(total))
+    assert sum(v for k, v in bd.items() if k.endswith("_w")) == pytest.approx(bd["total"], rel=1e-5)
+    assert bd["corn_w"] == pytest.approx(float(w.corn) * bd["corn"])
+    assert bd["instance_focal_w"] == pytest.approx(float(w.instance_focal) * bd["instance_focal"])
+    assert bd["entropy_w"] == pytest.approx(float(w.entropy) * bd["entropy"])
+    assert "consistency" not in bd and "smoothness" not in bd  # no teacher / adjacency given
+    total.backward()
+    assert out.bag_logits.grad is not None and out.instance_logits is not None
+    assert out.instance_logits.grad is not None
+
+
+def test_total_loss_binary_head_and_instance_head_off() -> None:
+    out, batch = _out(binary=True, inst=False)
+    _, bd = total_loss(out, batch, _FT)
+    assert "instance_focal" not in bd and bd["corn"] > 0
+    # binary target is 'moderate or above' (>= 3): labels [0,2,4] -> [0,0,1]
+    expect = torch.nn.functional.binary_cross_entropy_with_logits(
+        out.bag_logits[:, 0], torch.tensor([0.0, 0.0, 1.0])
+    ).item()
+    assert bd["corn"] == pytest.approx(expect, rel=1e-6)
+
+
+def test_consistency_weight_ramps_over_twenty_epochs() -> None:
+    out, batch = _out()
+    teacher, _ = _out()
+    ramps = {}
+    for epoch in (0, 10, 20, 40):
+        _, bd = total_loss(out, batch, _FT, teacher=teacher, epoch=epoch)
+        ramps[epoch] = bd["consistency_w"] / bd["consistency"]
+    full = float(_FT.finetune.loss_weights.consistency)
+    assert (
+        ramps[0] == 0.0
+        and ramps[10] == pytest.approx(0.5 * full)
+        and ramps[20] == pytest.approx(full)
+    )
+    assert ramps[40] == pytest.approx(full)  # capped, not growing past the full weight
+
+
+def test_total_loss_smoothness_only_with_an_adjacency() -> None:
+    out, batch = _out()
+    adj = torch.ones(3, 4, 4)
+    _, bd = total_loss(out, batch, _FT, adjacency=adj)
+    assert "smoothness" in bd

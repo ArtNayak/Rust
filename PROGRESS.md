@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-083 - Loss composition (M14, ADR-0011)
+**Status:** DONE
+**Started:** 2026-10-08
+**Scope note:** PACT code; synthetic fixtures only. Benchmark lock WAIVED, B6 untouched.
+
+**Plan**
+- Files modified: `src/pact/training/losses.py` (add the fine-tuning losses), `tests/unit/training/test_losses.py`, `configs/config.yaml` (`finetune:` block: loss weights), `PROGRESS.md`
+- Files created: none
+- Public API: `corn_loss(logits[B,K-1], targets[B], K=5)` (CORN, Shi et al. 2023: for each k the sigmoid of logit k is trained on the samples with y >= k against the target y > k, pooled over the used cells); `focal_loss(logits, targets, gamma=2.0, alpha=None, mask=None)` (binary, reduces to BCE-with-logits at gamma 0); `consistency_loss(student, teacher, mask)` (masked mean squared difference of probabilities); `attention_smoothness(att[B,I], adjacency[B,I,I])`; `attention_entropy(att[B,I], mask)`; `total_loss(out, batch, cfg, teacher=None, epoch=0) -> (loss, breakdown)` where the breakdown holds each active term's weighted value, raw value and the total, all as floats.
+- Contracts touched: `PACTOutput` (read), `BagBatch` (read).
+- Tests: CORN is lowest at the correct ordinal target for every class (the DoD) and equals a loop-written reference; empty cells (all labels 0) are handled; focal equals BCE at gamma 0, down-weights easy examples at gamma > 0, honours alpha and the mask; consistency is 0 for equal inputs and ignores masked rows; smoothness is 0 for uniform attention and respects the adjacency; entropy is log n for uniform over n real instances, 0 for a one-hot, and ignores padding; `total_loss` breakdown sums to the total, uses the configured weights, handles the binary head, omits the instance term when the head is off, ramps the consistency weight 0 -> 0.5 over 20 epochs.
+- Risks: (1) the spec lists a `reconstruction 0.1` and a `forecast 0.2` term for fine-tuning but `PACTOutput` carries neither a reconstruction output (that needs a masked pass) nor a forecast target: both terms are NOT implemented in `total_loss` (config keeps the weights; the omission is logged below). (2) `attention_smoothness` needs a parcel adjacency graph that `BagBatch` does not carry, so `total_loss` skips it unless an adjacency is supplied. (3) The instance focal loss broadcasts the bag label to every instance, the hard-broadcast ADR-0009 argues against; spec'd at weight 0.3, an ablation candidate.
+- Defaults assumed: the documented starting weights (CORN 1.0, focal-instance 0.3, consistency 0.5 ramped over 20 epochs, reconstruction 0.1, forecast 0.2, smoothness 1e-3, entropy 1e-4); focal gamma 2.0; 'moderate or above' = level 3; the entropy term is MINIMISED (sharper attention, countering collapse to uniform).
+
+**Actual (T-083)**
+- What was built: `corn_loss`, `focal_loss`, `consistency_loss`, `attention_smoothness`, `attention_entropy`, `total_loss` in `training/losses.py` (the reconstruction and translation losses were done in T-073); `finetune:` block in `configs/config.yaml` with the documented starting weights; 15 new tests (30 in the file).
+- Deviations from plan: none in scope. `reconstruction` (0.1) and `forecast` (0.2) have NO term in `total_loss`: `PACTOutput` carries no reconstruction output (that needs a masked pass) and the corpus has no forecast target. The weights are kept in the config so a later task can wire them; this is logged as a limitation, not hidden. `attention_smoothness` needs a parcel adjacency graph that `BagBatch` does not carry, so `total_loss` only includes it when an adjacency is passed.
+- Decisions taken: CORN pools its cells across tasks (a rare severity level is not drowned by per-task averaging); the binary head's target is 'severity >= 3'; the entropy term is minimised (sharper attention against collapse to uniform); the consistency weight ramps linearly 0 -> 0.5 over 20 epochs and is capped; the teacher is detached; empty inputs raise rather than return NaN.
+- Defaults assumed: the documented starting weights (CORN 1.0, instance focal 0.3, consistency 0.5, reconstruction 0.1, forecast 0.2, smoothness 1e-3, entropy 1e-4), focal gamma 2.0, moderate level 3. Not tuned.
+- Verification: universal checklist. Falsifiability in the throwaway worktree (baseline 30 pass): 11 breakages. The first run left THREE survivors, all test gaps: the entropy mask (a test with exactly-zero padding cannot tell masked from unmasked), the binary-head level (labels 3 and 4 gave the same target under level 2 and 3), and the smoothness normalisation (no known-value test). A test was added for each; all 11 now fail at least one test.
+- DoD: 'CORN minimized at the correct ordinal target' -> met for every severity 0-4, and equals a loop-written reference to 1e-5. 'Focal reduces to CE at gamma 0' -> met. 'Weights from config with the documented starting values' -> met. '`total_loss` returns a per-term breakdown for logging' -> met (raw, weighted, total).
+- Amendment compliance: synthetic tensors only; no tuning; B6 untouched.
+
 ### T-082 - Auxiliary heads and the assembled PACT model (M13, ADR-0011 / ADR-0017)
 **Status:** DONE
 **Started:** 2026-10-08
@@ -5037,7 +5060,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-080 Gated-attention MIL | DONE (2026-10-08) | `GatedAttentionMIL`: masked softmax over real instances; verified non-uniform on a HELD-OUT discriminative fixture (0.977 on key vs 0.125 uniform). 6 tests, 6 mutations caught. |
 | T-081 CORN ordinal head | DONE (2026-10-08) | `CORNHead` (cumulative product of sigmoids, monotone by construction) + `BinaryHead` (A4) + `build_head`. 9 tests, 7 mutations caught (one survivor found and closed). |
 | T-082 Auxiliary heads | DONE (2026-10-08) | InstanceHead/ForecastHead/ReconstructionHead + assembled `PACT` (forward + pretrain_forward, 4 passes; translation leakage-tested by perturbation). Forecast head off by default (no label). 15 tests + real-PACT pretrain integration test, 10 mutations caught (2 survivors found and closed). |
-| T-083 Loss composition | TODO | |
+| T-083 Loss composition | DONE (2026-10-08) | `corn_loss`, `focal_loss`, `consistency_loss`, `attention_smoothness`, `attention_entropy`, `total_loss` (breakdown). Reconstruction/forecast terms NOT wired (no output/target). 30 tests in file, 11 mutations caught (3 survivors found and closed). |
 | T-084 Fine-tuning loop | TODO | |
 | T-085 Semi-supervised refinement | TODO | Pseudo-label domain restriction |
 | T-086 Hyperparameter search | TODO | Budget = B6's |

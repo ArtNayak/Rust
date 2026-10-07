@@ -263,3 +263,19 @@ pretrain:
 # amendment that waives it; the guard then passes and logs a WARNING every time.
 protocol:
   benchmark_lock_waiver: "2026-10-08 operator waiver, 06-EXPERIMENT-PROTOCOL.md section 12"
+
+# Fine-tuning (T-083+). Loss weights are the documented STARTING values (02-MODULES M14),
+# tuned on validation folds only. reconstruction and forecast have no fine-tuning term yet
+# (no reconstruction output in PACTOutput, no forecast target in this corpus).
+finetune:
+  loss_weights:
+    corn: 1.0
+    instance_focal: 0.3
+    consistency: 0.5
+    reconstruction: 0.1
+    forecast: 0.2
+    smoothness: 0.001
+    entropy: 0.0001
+  consistency_ramp_epochs: 20
+  focal_gamma: 2.0
+  moderate_level: 3 # 'moderate or above' = severity >= 3 (ADR-0011)
