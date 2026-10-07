@@ -33,6 +33,7 @@ _CONTRACT_BAG_COLUMNS = {
     "label_severity",
     "label_binary",
     "is_positive",
+    "scope_inferred",
     "negative_pool",
     "n_instances",
     "parcel_ids",
@@ -338,3 +339,16 @@ def test_label_budget_report_empty_bags() -> None:
     assert report["n_bags"] == 0
     assert report["by_severity"] == {}
     assert report["by_negative_pool"] == {}
+
+
+def test_build_bags_passes_scope_inferred_through_and_defaults_to_none() -> None:
+    records = _records_gdf(
+        [
+            _record("neg", rust_type="none", severity_level=0, negative_pool="relaxed",
+                    scope_inferred=True, geometry=_square(0, 0, 1.0)),
+            _record("pos", valid_from=date(2023, 12, 20), valid_to=date(2023, 12, 30)),
+        ]
+    )  # fmt: skip
+    bags = _by_record(build_bags(records, _parcels_gdf([_parcel("p")]), _cfg()))
+    assert bags["neg"]["scope_inferred"] is True
+    assert bags["pos"]["scope_inferred"] is None  # not audited

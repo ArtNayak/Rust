@@ -1,0 +1,201 @@
+# Dated, source-evidenced corrections to records_geocoded (M02, T-127). Applied by
+# pact.groundtruth.corrections.apply_corrections; every entry carries the verbatim source quote(s)
+# that justify it. Generated 2026-10-07 from the newsletter PDFs; do NOT edit quotes by hand.
+corrections:
+- id: C127-01
+  date: '2026-10-07'
+  issue_id: WCH-Newsletter-Jan-2021.pdf
+  state: Maharashtra
+  districts:
+  - Belgaum
+  - Dharwad
+  - Gadag
+  - Vijayapur
+  n_expected: 4
+  action: fix
+  set:
+    state: Karnataka
+    rust_type: none
+  reason: 'Header attribution: the `Maharashtra` section absorbed a Northern-Karnataka survey paragraph. The Karnataka text says leaf rust was NOT recorded; the `brown`/`trace` label came from the Satara sentence later in the same section and was applied to every district the section names. Records are Karnataka explicit negatives.'
+  source_quote:
+  - The leaf rust was not recorded in any of the farmer’s field.
+  - Sudhakar Kulkarni conducted survey in Dharwad, Belgaum, Vijayapur, Gadag districts of Northern Karnataka to record the diseases and insect pests in wheat.
+  - During the survey leaf rust incidence was observed in trace on offtype plant in Satara district.
+- id: C127-02
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-Feb.-2018Vol-23.doc-1.pdf
+  state: Bihar
+  districts:
+  - Bagalkot
+  - Belgaum
+  - Dharwad
+  n_expected: 41
+  action: quarantine
+  reason_code: spurious_negation_wrong_section
+  reason: 'Header attribution + spurious negation: a Karnataka (UAS Dharwad) survey table sits in the trailing `Bihar` section; the section''s `none` came from one run-on ''sentence'' (`No report received Jharkhand: No report received Assam ... Rust Mycologist ...`) that is not a negation of rust. The real Karnataka section of this issue reports leaf rust severity 0-100S. These are not negatives; repairing `state` alone would plant false negatives.'
+  source_quote:
+  - 'Hemram, and Saikat Das, UBKV Coochbehar) Bihar No report received Jharkhand: No report received Assam No report received Wheat Crop Health Newsletter, Volume 23 (4), (2017-2018) 26 WHEAT CROP HEALTH SURVEY REPORT (FEBRUARY, 2018) Centre: AICRP on Wheat and Barley, UAS, Dharwad Elevati Wheat Latitude Longitude Crop grown Leaf Stem Leaf blight District Village on Variety/ (N) (E) condition rust rust (DD) (m) Species 0…'
+  - The leaf rust severity was ranged between 0 to 100S.
+- id: C127-03
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-Jan.-2023-final.pdf
+  state: Karnataka
+  districts:
+  - Kolhapur
+  - Nashik
+  - Sangli
+  - Satara
+  n_expected: 4
+  action: fix
+  set:
+    state: Maharashtra
+  reason: 'Header attribution: a Western-Maharashtra paragraph sits under the trailing `Karnataka` section. The explicit negations are genuine; only `state` is wrong.'
+  source_quote:
+  - Incidence of leaf and stem rust was not observed on surveyed farmers’ fields at Sangli, Satara and Kolhapur districts in Western Maharashtra.
+  - Mhaske also conducted survey in different villages viz., Brahmanwade, Naygaon, Maparwadi, Sonambe, Vadgaon, Lonarwadi, Dodi, Pangri, Shaha, Ujjni and Rampur in Sinnar Tahasil of Nashik district on 27th December 2022 and incidence of leaf rust, stem rust was not found in any of the farmers’ field, while incidence of leaf blight was in traces.
+- id: C127-04
+  date: '2026-10-07'
+  issue_id: Crop-Health-News-Letter-Feb-2026-304.pdf
+  state: Gujarat
+  districts:
+  - Murshidabad
+  - Nadia
+  n_expected: 2
+  action: fix
+  set:
+    state: West Bengal
+  reason: 'Header attribution: a West Bengal paragraph sits under the `Gujarat` header. Explicit negation is genuine; only `state` is wrong.'
+  source_quote:
+  - West Bangal An extensive survey was conducted in the wheat growing belts of Nadia and Murshidabad districts on 28.02.2026 for surveillance of general pests and diseases in wheat crops with a special emphasis on blast disease of wheat.
+  - The area was found to be free from both leaf rust and stem rust infections.
+- id: C127-05
+  date: '2026-10-07'
+  issue_id: IIWBR_WCHN_2026-01.pdf
+  state: Madhya Pradesh
+  districts:
+  - Mahesana
+  n_expected: 1
+  action: fix
+  set:
+    state: Gujarat
+  reason: 'Header attribution: a Gujarat (Mahesana) survey sits under the `Madhya Pradesh` header. Explicit negation is genuine; only `state` is wrong.'
+  source_quote:
+  - Thakkar Assistant Research Scientist (Plant Pathology) visited Ladol, Kharod, Sardarpura and Sundarpura from Mahesana district on 31st January, 2026.
+  - 'The crop 6 Wheat Crop Health Newsletter, Volume 30 (2025-26), Issue: 3 condition was very good, and no incidence of black rust or leaf rust was observed, even on older local genotypes cultivated by tribal farmers.'
+- id: C127-06
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-Dec.-2017Vol-23.pdf
+  state: West Bengal
+  districts:
+  - Kurukshetra
+  n_expected: 1
+  action: quarantine
+  reason_code: incidental_district_mention
+  reason: 'Incidental district mention: the `West Bengal` section is about a training course for West Bengal officers visiting IIWBR Karnal; ''Kurukshetra district'' appears only as where a mushroom farmer is based. The rust negation is not a surveillance statement about Kurukshetra.'
+  source_quote:
+  -  The officers were exposed to three labs of IIWBR as well as with a progressive mushroom farmer and exporter of Kurukshetra district.
+  - The crop health was good and there was no appearance in foliar blight or brown rust symptoms till 29 Dec.
+- id: C127-07
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-February-2021.pdf
+  state: Madhya Pradesh
+  districts:
+  - Bilaspur
+  n_expected: 1
+  action: fix
+  set:
+    state: Chhattisgarh
+  reason: 'Header attribution: the paragraph names Bilaspur *of Chhattisgarh* (a different Bilaspur from Himachal Pradesh''s) under the `Madhya Pradesh` header. Explicit negation is genuine; `state` is wrong.'
+  source_quote:
+  - 2021) some wheat fields in Bilaspur district of Chhattisgarh and Jabalpur district of M.P.
+  - There is no rust occurrence so far.
+- id: C127-08
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-Jan.-2018Vol-23-1.pdf
+  state: Bihar
+  districts:
+  - Barpeta
+  n_expected: 1
+  action: quarantine
+  reason_code: wrong_scope_label
+  reason: 'Wrong-scope label: the Barpeta (Assam) sentence is about *wheat blast*; the section''s rust negation is about Bhagalpur, Purnea and Kishanganj (Bihar). Nothing here is a rust observation for Barpeta.'
+  source_quote:
+  - There was no incidence of wheat blast in Barpeta, Assam.
+  - Hemram, UBKV Coochbehar) Bihar No leaf rust or wheat blast was found in Bhagalpur, Purnea and Kishanganj areas of Bihar.
+- id: C127-09
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-March-2018Vol-23-revised.pdf
+  state: West Bengal
+  districts:
+  - West
+  n_expected: 1
+  action: quarantine
+  reason_code: junk_district_token
+  reason: 'Junk district token: `West` is the first word of ''West Bengal'' in the sentence, not a district.'
+  source_quote:
+  - Mahapatra of BCKV Kalyani along with West Bengal state gov.
+- id: C127-10
+  date: '2026-10-07'
+  issue_id: Wheat-Crop-Health-Newsletter-March-2024.pdf
+  state: Madhya Pradesh
+  districts:
+  - Dausa
+  n_expected: 1
+  action: quarantine
+  reason_code: cross_section_contamination
+  reason: 'Cross-section contamination: the Rajasthan (Dausa/Jaipur) sentence is repeated inside the `Madhya Pradesh` section, so the MP rust finding (brown/black rust across 17 MP districts) was labelled onto Dausa. The correct Dausa record already exists under the `Rajasthan` header.'
+  source_quote:
+  - Out of all 17 districts surveyed, the brown rust occurrence was observed on local unidentified wheat WH-147, HI-1500, MP1202, GW322 ,GW273 and some local tall unidentified wheat mixture plants in almost all districts viz., Narmadapuram, Harda, Raisen, Sehore, Bhopal, Narsinghpur, Jabalpur, Dindori, Sahdol, Umeriya, Singarauli, Sidhi, Rewa, Satna, Katni, Damoh and Sagar.
+  - Yellow and brown rusts of wheat were observed from TS to 20S at Tunga, Bichhya, Salempura, Aluda and Flasia villages of district Dausa and Chaop, Bhabhru & Pragpura villages of district Jaipur.
+scope_annotations:
+- record_id: WCH-Newsletter-Dec.-2019.pdf_14
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = preceding sentence listing Dharwad, Belgaum, Gadag and Bagalkot (survey of 7.12.2019). Unambiguous.
+- record_id: WCH-Newsletter-Dec.-2019.pdf_15
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = preceding sentence listing Dharwad, Belgaum, Gadag and Bagalkot (survey of 7.12.2019). Unambiguous.
+- record_id: WCH-Newsletter-Dec.-2019.pdf_16
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = preceding sentence listing Dharwad, Belgaum, Gadag and Bagalkot (survey of 7.12.2019). Unambiguous.
+- record_id: WCH-Newsletter-Dec.-2019.pdf_17
+  scope_inferred: true
+  scope_note: 'AMBIGUOUS (minor): covered by the 7.12.2019 four-district survey sentence, but a second team''s 11-12 Dec Bagalkot visit reports foot/root rot and ''free from any disease'' only for ''other nearby areas'', and makes no rust statement of its own.'
+- record_id: WheatCropHealthNewsletterDecember2022.pdf_10
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = the single survey sentence listing Dharwad, Belgaum, Gadag and Baglkote. Unambiguous.
+- record_id: WheatCropHealthNewsletterDecember2022.pdf_11
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = the single survey sentence listing Dharwad, Belgaum, Gadag and Baglkote. Unambiguous.
+- record_id: WheatCropHealthNewsletterDecember2022.pdf_12
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = the single survey sentence listing Dharwad, Belgaum, Gadag and Baglkote. Unambiguous.
+- record_id: Wheat-Crop-Health-Newsletter-Februrary-2023-final.pdf_7
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = survey sentence listing Dharwad, Belgaum and Baglkote (8-27 Feb 2023). Unambiguous.
+- record_id: WHEAT-CROP-HEALTH-NEWSLETTER-DEC.-2024.pdf_16
+  scope_inferred: true
+  scope_note: Negation sentence names no district; scope = survey sentence listing Gadag, Dharwad, Belagavi and Baglkot. Unambiguous.
+- record_id: WHEAT-CROP-HEALTH-NEWSLETTER-DEC.-2024.pdf_17
+  scope_inferred: false
+  scope_note: 'AMBIGUOUS: the negating sentence names Dharwad, but only in its ''however, hypersensitive reactions were noticed in irrigated bread wheat in Dharwad and Belagavi'' clause - hypersensitive flecks are a rust host reaction, so ''rust not observed'' sits beside a rust-related observation in this very district.'
+- record_id: WCH-Newsletter-Jan-2021.pdf_24
+  scope_inferred: true
+  scope_note: Named in both survey sentences (6-8 Jan; 25-28 Jan); negation sentence itself names no district. Unambiguous.
+- record_id: WCH-Newsletter-Jan-2021.pdf_23
+  scope_inferred: true
+  scope_note: Named in both survey sentences (6-8 Jan; 25-28 Jan); negation sentence itself names no district. Unambiguous.
+- record_id: WCH-Newsletter-Jan-2021.pdf_26
+  scope_inferred: true
+  scope_note: 'AMBIGUOUS: named only in the opening ''conducted survey in Dharwad, Belgaum, Vijayapur, Gadag districts'' sentence, not in the dated survey sentences (Dharwad, Belgaum, Bagalkot, Bijapur) that precede the negation.'
+- record_id: WCH-Newsletter-Jan-2021.pdf_25
+  scope_inferred: true
+  scope_note: 'AMBIGUOUS: named only in the opening sentence; the dated surveys name ''Bijapur'' (same district, older name).'
+bag_exclusions:
+- bag_id: WCH-Newsletter-Jan-2021.pdf_24_0
+  region: slice1_karnataka
+  date: '2026-10-07'
+  reason: 'no_frozen_store_coverage: after correction C127-01 this Belgaum/2020 bag is a Karnataka explicit negative over the whole Belgaum district (32,874 parcels, was 10,770 Maharashtra-border parcels); its capped parcels have 0/64 rows in the frozen September feature store. A refetch of the cell was run and NOT adopted: it changed tau_gdd/reflectance rows of the existing Belgaum/2020 and Dharwad/2020 bags that reported results depend on (see PROGRESS T-127).'
+- bag_id: WCH-Newsletter-Jan-2021.pdf_23_0
+  region: slice1_karnataka
+  date: '2026-10-07'
+  reason: 'no_frozen_store_coverage: new Dharwad/2020 explicit negative created by C127-01; its capped parcels have 3/64 rows in the frozen September feature store (refetch not adopted, as above).'

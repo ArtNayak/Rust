@@ -66,6 +66,7 @@ Module M02. Format: Parquet. Path: `data/processed/groundtruth/bags.parquet`.
 | `label_severity` | int | no | 0–4 |
 | `label_binary` | bool | no | `label_severity >= 3` (moderate+) |
 | `is_positive` | bool | no | `rust_type != "none"` — a rust record of **any** severity (TRACE/LOW included). **Not the model label** (that is `label_binary`); diverges from it for `label_severity` 1–2. Used only for R1 stratification and peer prevalence strata |
+| `scope_inferred` | bool | yes | Audited explicit negations only: `true` = the negating sentence names no district and scope comes from a neighbouring survey sentence; `false` = it names the district; null = not audited (all positives). Source: `configs/data/groundtruth_corrections.yaml` `scope_annotations` (T-127) |
 | `negative_pool` | enum | yes | `matched` \| `relaxed` \| null for positives |
 | `n_instances` | int | no | Parcels in the bag; ≥1 |
 | `parcel_ids` | list[str] | no | FK → C-06 |

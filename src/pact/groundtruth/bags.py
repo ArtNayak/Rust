@@ -83,6 +83,7 @@ _BAG_COLUMNS = [
     "label_severity",
     "label_binary",  # label_severity >= 3 (MODERATE+): the model label
     "is_positive",  # rust_type != "none" (ANY severity incl. TRACE/LOW): NOT the model label
+    "scope_inferred",  # True/False for audited explicit negations, None = not audited (C-02)
     "negative_pool",
     "n_instances",
     "parcel_ids",
@@ -120,6 +121,10 @@ def _prevalence_strata(records: gpd.GeoDataFrame) -> dict[Any, str]:
         return {}
     median_rate = rates.median()
     return {key: ("high" if rate >= median_rate else "low") for key, rate in rates.items()}
+
+
+def _opt_bool(value: Any) -> bool | None:
+    return None if value is None or pd.isna(value) else bool(value)
 
 
 def build_bags(
@@ -216,6 +221,7 @@ def build_bags(
                 "label_severity": severity,
                 "label_binary": severity >= 3,
                 "is_positive": rec["rust_type"] != "none",
+                "scope_inferred": _opt_bool(rec.get("scope_inferred")),
                 "negative_pool": rec.get("negative_pool"),
                 "n_instances": len(chosen),
                 "parcel_ids": chosen,

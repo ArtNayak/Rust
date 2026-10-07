@@ -26,7 +26,10 @@ parcels. See `PROGRESS.md`'s T-021 entry.
 
 from __future__ import annotations
 
+import argparse
 import logging
+import shutil
+from pathlib import Path
 from typing import cast
 
 import geopandas as gpd
@@ -42,6 +45,7 @@ from pact.groundtruth.boundaries import (
     rank_districts,
 )
 from pact.groundtruth.collect import collect_newsletters, coverage_report
+from pact.groundtruth.corrections import apply_corrections, load_corrections
 from pact.groundtruth.crosscheck import agreement_report, crosscheck_rusttracker
 from pact.groundtruth.extract import assign_validity_window, extract_all
 from pact.groundtruth.geocode import combine_boundary_levels, geocode_table
@@ -59,6 +63,43 @@ from pact.groundtruth.severity import normalize_severity_table
 _ASSUMED_DISCORDANT_RATE = 0.25
 # 06-EXPERIMENT-PROTOCOL.md §4: "Folds: 5 per regime" — frozen, not a guess.
 _N_FOLDS = 5
+
+
+_CORRECTIONS_YAML = (
+    Path(__file__).resolve().parent.parent / "configs/data/groundtruth_corrections.yaml"
+)
+
+
+def _write_quarantine(cfg, quarantined: gpd.GeoDataFrame) -> None:
+    if len(quarantined):
+        dest = get_paths(cfg).quarantine / "groundtruth" / "corrections_quarantined.parquet"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        quarantined.to_parquet(dest)
+
+
+def corrections_only() -> None:
+    """Re-apply `groundtruth_corrections.yaml` to the persisted records (T-127).
+
+    Always starts from `records_geocoded_uncorrected.parquet` (copied from the
+    current artifact the first time), so it is idempotent. No network, no
+    re-extraction. Re-run `04_build_parcels.py --stage bags` afterwards.
+    """
+    cfg = load_config(["data=groundtruth"])
+    gt_dir = get_paths(cfg).interim / "groundtruth"
+    pristine, current = (
+        gt_dir / "records_geocoded_uncorrected.parquet",
+        gt_dir / "records_geocoded.parquet",
+    )
+    if not pristine.exists():
+        shutil.copy2(current, pristine)
+    boundaries = combine_boundary_levels(acquire_boundaries(cfg))
+    records = gpd.read_parquet(pristine)
+    corrected, quarantined = apply_corrections(
+        records, load_corrections(_CORRECTIONS_YAML), boundaries
+    )
+    corrected.to_parquet(current)
+    _write_quarantine(cfg, quarantined)
+    print(f"records {len(records)} -> {len(corrected)} (quarantined {len(quarantined)})")
 
 
 def main() -> None:
@@ -187,6 +228,15 @@ def main() -> None:
             severity_quarantined["reason_code"].value_counts().to_dict(),
         )
 
+    # T-127: dated, source-evidenced corrections (header attribution, spurious
+    # negations) — before negatives are built, so the pools see corrected labels.
+    corrected, quarantined = apply_corrections(
+        severity_normalized, load_corrections(_CORRECTIONS_YAML), combined_boundaries
+    )
+    severity_normalized = cast(gpd.GeoDataFrame, corrected)
+    _write_quarantine(cfg, quarantined)
+    logger.info("Applied corrections; quarantined %d record(s).", len(quarantined))
+
     # T-105 (fallback A, Gate G1 FAIL): Q2's data-driven district ranking
     # over the full geocoded corpus. Criterion (a) only — (b) S1 acquisition
     # density and (c) wheat area fraction have no data source yet (M03/
@@ -285,4 +335,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--corrections-only", action="store_true", help="re-apply corrections only")
+    if ap.parse_args().corrections_only:
+        corrections_only()
+    else:
+        main()

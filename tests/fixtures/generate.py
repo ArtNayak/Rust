@@ -259,6 +259,7 @@ def generate_bags(out_path: Path, parcels: gpd.GeoDataFrame, n_bags: int = 3) ->
                 "label_severity": severity,
                 "label_binary": severity >= 3,
                 "is_positive": is_positive,
+                "scope_inferred": None,
                 "negative_pool": None if is_positive else "matched",
                 "n_instances": len(chosen),
                 "parcel_ids": chosen,

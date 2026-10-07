@@ -38,11 +38,15 @@ from pact.core.config import load_config
 from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 from pact.groundtruth.bags import build_bags, label_budget_report
+from pact.groundtruth.corrections import apply_bag_exclusions, load_corrections
 from pact.parcels.cropmask import fit_wheat_classifier, mask_accuracy_report, predict_wheat_mask
 from pact.parcels.geometry_qc import erode_edges, filter_geometry, qc_report
 from pact.parcels.segment import segment_parcels
 
 _LOGGER = get_logger(__name__)
+_CORRECTIONS_YAML = (
+    Path(__file__).resolve().parent.parent / "configs/data/groundtruth_corrections.yaml"
+)
 _STAGES = ("mask", "segment", "bags")
 _SENTINEL_FOLD = -1  # not a real fold id — used when nothing should be fold-excluded
 
@@ -236,6 +240,14 @@ def stage_bags(cfg) -> None:
         return
     records = gpd.read_parquet(rec_path)
     bags = build_bags(records, parcels, cfg)
+    # T-127: bags that cannot be evaluated (recorded reason) leave the bag table
+    # for `{region}_bags_excluded.parquet` -- never silently dropped.
+    bags, excluded = apply_bag_exclusions(
+        bags, load_corrections(_CORRECTIONS_YAML)["bag_exclusions"], str(cfg.region.name)
+    )
+    if len(excluded):
+        excluded.to_parquet(out / f"{cfg.region.name}_bags_excluded.parquet")
+        _LOGGER.warning("bags: %d bag(s) excluded (see *_bags_excluded.parquet)", len(excluded))
     bags.to_parquet(out / f"{cfg.region.name}_bags.parquet")
     report = label_budget_report(bags)
     (out / f"{cfg.region.name}_label_budget.json").write_text(

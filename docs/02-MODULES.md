@@ -121,6 +121,16 @@ def geocode_table(df: pd.DataFrame, boundaries: gpd.GeoDataFrame) -> gpd.GeoData
 def crosscheck_rusttracker(records: gpd.GeoDataFrame, rt: pd.DataFrame) -> gpd.GeoDataFrame: ...
 def agreement_report(records: gpd.GeoDataFrame) -> dict: ...
 
+# corrections.py — T-127 (2026-10-07). Data table: configs/data/groundtruth_corrections.yaml
+def load_corrections(path: Path) -> dict: ...                  # {"corrections": [...], "scope_annotations": [...]}
+def apply_corrections(records: gpd.GeoDataFrame, spec: dict, boundaries: gpd.GeoDataFrame
+                      ) -> tuple[gpd.GeoDataFrame, pd.DataFrame]: ...   # (corrected, quarantined)
+#   fix: absolute `set` of state/rust_type/severity_raw; a state change is RE-GEOCODED and must
+#   resolve to a clean district polygon or it raises; a flip to `none` gets severity 0 + relaxed pool.
+#   quarantine: unrepairable labels removed WITH a reason_code (never silent, never guessed).
+#   Selectors assert n_expected; every entry carries its verbatim source quote. Adds columns
+#   `correction_id`, `scope_inferred` (bool|None) to the records; bags carry `scope_inferred`.
+
 # negatives.py
 def build_matched_negatives(positives: gpd.GeoDataFrame, all_records: gpd.GeoDataFrame,
                             cfg) -> gpd.GeoDataFrame: ...     # strict matching, ADR-0012

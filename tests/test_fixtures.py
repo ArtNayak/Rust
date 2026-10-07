@@ -118,6 +118,7 @@ _BAG_COLUMNS = {
     "label_severity",
     "label_binary",
     "is_positive",
+    "scope_inferred",
     "negative_pool",
     "n_instances",
     "parcel_ids",
