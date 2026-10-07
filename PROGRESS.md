@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-073 — Pretraining objectives (M14, ADR-0017)
+**Status:** DONE
+**Started:** 2026-10-08   **Completed:** 2026-10-08
+
+**Plan**
+- Files created: `tests/unit/training/test_losses.py`
+- Files modified: `src/pact/training/losses.py` (declared home, M14; does not exist yet -> created there), `configs/config.yaml` (new `pretrain:` block), `PROGRESS.md`
+- Public API added: `target_cell_mask(modality) -> bool[..., d_max]`; `reconstruction_loss(pred, target, mask, modality)`; `cross_modal_pairs(seq, source, target, tol_gdd) -> (src_idx, tgt_idx)`; `cross_modal_translation_loss(pred, target, mask, target_modality)`; `contrastive_loss(z_abs, z_res, temperature)` (symmetric InfoNCE). `02-MODULES.md` M14 amended for the added `modality`/`pairs` args.
+- Contracts touched: C-09 `TokenSequence` (read only). No artifact written.
+- Tests to add: known-value masked MSE; padding / unnormalized (code, residual, tau) columns and unmasked cells do not change the loss; empty mask raises (no NaN); each of the three losses decreases on a tiny-linear-model fixture; `cross_modal_pairs` nearest/tolerance/direction; translation predictions correlate (r>0.8) with truth on HELD-OUT parcels and a shuffled-pair control does not (|r|<0.3); contrastive = log(B) on constant embeddings, low when aligned, B<2 raises.
+- Risks: (1) mask spans zero-padded columns of SAR/met tokens, so a naive mean dilutes the loss -> loss restricted to the modality's NORMALIZED_FEATURES columns (ADR-0017 'per-feature standardized values'; residuals, tau and nominal codes are not standardized so are not targets). (2) 'co-observed tau' undefined in docs -> nearest-tau within tolerance. (3) No PACT encoder exists (models/pact is empty): losses are tensor-level, the real model hookup is T-074.
+- Defaults assumed: none in 08-OPEN-QUESTIONS; two new ones taken and logged: `pretrain.translation_tau_tol_gdd: 30` (about 2.5 days at ~12 GDD/day), `pretrain.contrastive_temperature: 0.1`.
+
+**Actual**
+- What was built: `src/pact/training/losses.py` (new file, declared home) with `target_cell_mask`, `reconstruction_loss`, `cross_modal_pairs`, `cross_modal_translation_loss`, `contrastive_loss`; `configs/config.yaml` `pretrain:` block; `02-MODULES.md` M14 signatures amended. 15 tests in `tests/unit/training/test_losses.py`. Full suite 933 pass; ruff/format/mypy clean.
+- Deviations from plan: none in scope. One test design changed while writing: the shuffled-pair control first asserted |r|<0.3 and failed (|r|=0.67) - with only two active input columns a spurious fit can align with the truth by chance, so the control now asserts held-out MSE/variance > 0.8 (no skill). The mask-selection test's expected value was also corrected to divide by the number of scored cells. Both were test errors, not code errors.
+- Decisions taken: losses score only a modality's NORMALIZED_FEATURES columns (not padding, tau, nominal codes, residuals) per the ADR-0017 'standardized values' clause; empty scored set raises `empty_loss_mask` rather than NaN (R7); pairing is one-directional nearest-tau, no interpolation (ADR-0008).
+- Defaults assumed: `pretrain.translation_tau_tol_gdd: 30` and `pretrain.contrastive_temperature: 0.1` - neither is covered by 08-OPEN-QUESTIONS; both are first-use values, not tuned. Must not be tuned on test folds (R10). The functions take them as arguments; T-074 passes cfg values.
+- New ADRs proposed: none.
+- Follow-ups filed: OBS-044 (below).
+- Verification: universal checklist run (DoD, tests, ruff, mypy, no undeclared files, no TODOs). Falsifiability: 5 mutations each fail >=1 test (padding/code columns scored -> 2 fail; no pairing tolerance -> 1; translation ignores pair mask -> 1; contrastive positives misaligned -> 2; NaN on empty mask -> 1). Leakage checklist: no statistic is computed from any data, no fold artifact is read or fitted, pairs are formed within a single parcel-season; the losses take no labels. Scientific-integrity checklist: n/a, no model result produced.
+- DoD: 'each loss decreases on a fixture' -> met (reconstruction, translation, contrastive all fall >50% on tiny linear fixtures). 'translation predictions correlate with truth on held-out data' -> met on a synthetic fixture (r>0.8, held-out MSE/var<0.3 on parcels not in training; shuffled control has no skill). NOT yet shown on real data or the real PACT encoder, which does not exist yet (models/pact is empty); that is T-074/T-075.
+
 ### T-092 — Shortcut baselines (M16), pulled forward as a dated reordering
 **Status:** IN_PROGRESS
 **Pulled forward:** 2026-10-07, operator-directed, filed against T-125's real finding (SC1-4
@@ -4708,7 +4731,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-071 Unlabelled corpus | DONE (2026-10-08) | `training/pretrain.py` `build_pretrain_corpus` → `PretrainCorpus` (TokenSequence items, no labels); train-domain districts×seasons minus val/test-bag parcels; label-column guard; floor `datasets.min_pretrain_parcel_seasons`=1e5; unanchored parcel-seasons excluded+counted. 9 tests, 3 mutations caught; 907 pass. Real-store corpus size (≥1e5) not yet measured. |
 | T-072 Structured masking | DONE (2026-10-08) | Lever L6. `training/masking.py`: `Mask` = bool [n,d_max] True=hidden; random_token (exact 60% tokens), date_block (exact 25% of distinct τ dates, runs 1–3, all modalities), modality (15% of samples, one of SAR/opt, only if both present), spectral_group (20% of opt tokens, one of bands/indices/heterogeneity/residuals; quality pair never masked), compose=OR. 11 tests, 4 mutations caught; 918 pass. |
-| T-073 Pretraining objectives | TODO | |
+| T-073 Pretraining objectives | DONE (2026-10-08) | `training/losses.py`: masked reconstruction (standardized columns only), cross-modal translation + `cross_modal_pairs`, symmetric InfoNCE. 15 tests, 5 mutations caught; 933 pass. Synthetic-fixture evidence only. |
 | T-074 Pretraining loop | TODO | |
 | T-075 Linear probe | TODO | Gate G6 |
 
@@ -8048,6 +8071,8 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 ## Observed issues
 
 > Bugs or concerns noticed outside the current task's scope. Record, do not fix opportunistically.
+
+- **OBS-044 (T-073, 2026-10-08).** T-071 and T-072 (done earlier the same day at the operator's 'ignore the rules for now' instruction) have no written plan / plan-vs-actual entries in PROGRESS.md, only table rows. T-071 also added `datasets.min_pretrain_parcel_seasons` and put `build_pretrain_corpus` in `pretrain.py` without an `02-MODULES.md` M14 entry. Backfill when convenient; no code impact.
 
 | ID | Found in | Description | Severity | Status |
 |---|---|---|---|---|

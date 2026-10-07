@@ -235,3 +235,12 @@ gee:
   geom_simplify_deg: 0.00003
   # reduceRegions tileScale — raise if "computed value too large" / memory errors.
   tile_scale: 4
+
+# Pretraining objectives (T-073, ADR-0017). Both are first-use defaults, not
+# tuned values (no open-question default existed; logged in PROGRESS.md).
+pretrain:
+  # Max |dtau| for a SAR token and an optical token to count as co-observed.
+  # ~2.5 days at ~12 GDD/day; S1/S2 revisits are 5-12 days, so this is strict.
+  translation_tau_tol_gdd: 30.0
+  # InfoNCE temperature for the absolute-vs-residual contrastive term.
+  contrastive_temperature: 0.1
