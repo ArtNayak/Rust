@@ -15,10 +15,16 @@ from pathlib import Path
 from omegaconf import DictConfig
 
 from pact.core.config import config_hash
+from pact.core.exceptions import PactError
 from pact.core.paths import get_paths
 
 # src/pact/core/manifest.py -> core -> pact -> src -> repo root
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+
+BENCHMARK_TAG = "benchmark-locked"
+# A hand-built fixture fold marks itself with this `data_hash` prefix. `make_splits`
+# hashes are 12 hex chars, so a real fold can never carry it.
+SYNTHETIC_PREFIX = "synthetic:"
 
 
 def hash_file(p: Path) -> str:
@@ -98,3 +104,39 @@ def provenance_record(cfg: DictConfig) -> dict[str, str | int]:
         "seed": int(cfg.seed),
         "env_hash": hash_file(_REPO_ROOT / "uv.lock")[:12],
     }
+
+
+def _tag_exists(repo: Path = _REPO_ROOT) -> bool:
+    """True iff git tag `benchmark-locked` exists in `repo`; git errors give False."""
+    try:
+        out = subprocess.run(
+            ["git", "tag", "--list", BENCHMARK_TAG],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return False
+    return out.stdout.strip() == BENCHMARK_TAG
+
+
+def require_benchmark_locked(data_hash: str) -> None:
+    """Refuse PACT training/evaluation on a real fold until B6 is frozen (2026-10-08 amendment).
+
+    Call first in every PACT training or evaluation entry point, passing
+    `fold.data_hash`. Synthetic fixture folds (`data_hash` starting
+    `synthetic:`) pass; a real fold passes only if the git tag
+    `benchmark-locked` exists. Protocol: `06-EXPERIMENT-PROTOCOL.md` section 12.
+
+    Raises:
+        PactError: `reason_code="benchmark_not_locked"`.
+    """
+    if data_hash.startswith(SYNTHETIC_PREFIX) or _tag_exists():
+        return
+    raise PactError(
+        f"PACT may not run on a real fold until B6 is frozen: git tag {BENCHMARK_TAG!r} is missing "
+        "(06-EXPERIMENT-PROTOCOL.md section 12, amendment 2026-10-08).",
+        stage="training",
+        reason_code="benchmark_not_locked",
+    )

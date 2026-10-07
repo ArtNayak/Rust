@@ -78,7 +78,7 @@ def _fold(seasons=(2021,)) -> Fold:
         group_assignment={},
         created_at="2026-10-08",
         config_hash="c",
-        data_hash="d",
+        data_hash="synthetic:test",
     )
 
 

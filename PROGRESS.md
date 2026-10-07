@@ -1,5 +1,24 @@
 # PROGRESS
 
+### GUARD - `benchmark-locked` tag guard (enforcement of the 2026-10-08 amendment)
+**Status:** IN_PROGRESS
+**Started:** 2026-10-08
+
+**Plan**
+- Files created: `tests/unit/core/test_benchmark_guard.py`
+- Files modified: `src/pact/core/manifest.py` (git state lives there already; `core` may import nothing else, so the guard takes a `data_hash: str`, not a `Fold`), `src/pact/training/pretrain.py` (call the guard FIRST in `pretrain` and `linear_probe`), `tests/unit/training/test_pretrain_loop.py` and `test_linear_probe.py` (their hand-built synthetic folds get `data_hash='synthetic:...'`), `PROGRESS.md`.
+- Public API: `require_benchmark_locked(data_hash: str) -> None` raising `PactError(reason_code='benchmark_not_locked')`; `_tag_exists(repo) -> bool` (fails CLOSED: no git / any error means not locked).
+- Contracts touched: C-07 `Fold.data_hash` (read only).
+- Tests: real-looking hash + no tag raises; + tag passes; `synthetic:` hash passes without a tag; `_tag_exists` against a throwaway git repo with and without the tag, and in a non-repo directory (False); `make_splits`' hash format (`_frame_hash`) is hex so it can never carry the synthetic prefix; `pretrain` and `linear_probe` raise `benchmark_not_locked` before touching their arguments (each fails if its guard call is removed: without it a different error is raised).
+- Risks: (1) a Fold is 'synthetic' only by a naming convention on `data_hash`, so the guard stops accidents, not forgery; (2) a user without git installed gets a hard refusal on real folds (intended, fail closed); (3) the tag must be created by whoever freezes T-070, not by this task.
+- Defaults assumed: none.
+
+**Actual (GUARD)**
+- What was built: `core.manifest.require_benchmark_locked` + `_tag_exists`; called first in `pretrain` and `linear_probe`; 8 tests. Hand-built fixture folds in the three training test files now use `data_hash='synthetic:test'`.
+- Deviations from plan: none.
+- Decisions taken: synthetic folds are recognised by `data_hash` prefix `synthetic:` (a keyword argument that skips the guard would be a bypass at every call site). Every later PACT training/evaluation entry point (T-084 finetune, T-085, T-087) must call the guard first; recorded here as a standing requirement.
+- Verification: see the commit; mutations run in a git worktree, never in the working tree.
+
 ### DRAFT G6 amendment (NOT in force) - how Gate G6 'beats the from-scratch model by a non-trivial margin' is measured
 **Drafted:** 2026-10-08 - **Status:** DRAFT, awaiting operator approval. Takes effect only as a dated row in `06-EXPERIMENT-PROTOCOL.md` section 12, entered BEFORE any G6 number is seen (R8). No PACT result exists today, so the amendment is permitted. Needed because `03-PHASES.md` G6 and ADR-0017 say 'non-trivial margin' and nothing defines it (OBS-045).
 - **A. Quantity.** Delta = BA(probe) - BA(scratch). Each BA is computed ONCE on the pooled validation-fold predictions of its model (the section 5 pooling rule: `pool_paired_decisions` per (model, regime, seed), then `balanced_accuracy` on the pooled set; never an average of per-fold values). Probe = frozen pretrained encoder + the T-075 linear head; scratch = `finetune(init=None)` from T-084 on the same folds, seeds and tuning budget (ADR-0021). Regimes R2 and R3 are judged separately (ADR-0032 headline regimes); R1/R4 are reported, not judged.

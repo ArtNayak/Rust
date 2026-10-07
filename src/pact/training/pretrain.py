@@ -26,6 +26,7 @@ from torch.utils.data import Dataset
 
 from pact.core.exceptions import LeakageError, PactError
 from pact.core.logging import get_logger
+from pact.core.manifest import require_benchmark_locked
 from pact.core.paths import get_paths
 from pact.core.seeds import set_all_seeds
 from pact.core.types import Modality
@@ -300,6 +301,7 @@ def pretrain(
     Returns:
         `PretrainResult` with per-epoch losses and cumulative wall-clock seconds.
     """
+    require_benchmark_locked(fold.data_hash)
     if not isinstance(corpus, PretrainCorpus):
         raise PactError(
             "pretrain: corpus must come from build_pretrain_corpus (fold-restricted, label-free).",
@@ -428,6 +430,7 @@ def linear_probe(
         PactError: no val bags (`probe_no_val_bags`) or fewer than two train
             classes (`probe_single_class`) — a probe cannot be fit or scored.
     """
+    require_benchmark_locked(fold.data_hash)
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
 

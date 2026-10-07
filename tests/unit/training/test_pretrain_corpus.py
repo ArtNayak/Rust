@@ -48,7 +48,7 @@ def _fold(**kw) -> Fold:
         group_assignment={},
         created_at="2026-10-07",
         config_hash="c",
-        data_hash="d",
+        data_hash="synthetic:test",
     )
     base.update(kw)
     return Fold(**base)

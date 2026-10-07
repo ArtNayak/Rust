@@ -81,7 +81,7 @@ def _world(n_train=40, n_val=20, n_test=10, flip_train=False, seed=0):
         group_assignment={},
         created_at="2026-10-08",
         config_hash="c",
-        data_hash="d",
+        data_hash="synthetic:test",
     )
     return pd.DataFrame(bag_rows), pd.DataFrame(obs_rows), fold, ids
 
