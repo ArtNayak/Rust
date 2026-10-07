@@ -24,7 +24,7 @@
 - Amendment compliance: synthetic tensors only; no tuning; B6 untouched.
 
 ### T-081 - CORN ordinal head (M13, ADR-0011, lever L4)
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Started:** 2026-10-08
 **Scope note:** PACT code; synthetic fixtures only. Benchmark lock WAIVED, B6 untouched.
 
@@ -36,6 +36,15 @@
 - Tests: rank monotonicity over many random inputs including adversarially large logits (property test); class probabilities are non-negative and sum to 1; `predict` is monotone in the logits; `prob_ge` matches the cumulative product; binary head is interchangeable through `build_head` and `prob_ge`; unknown head kind raises; shapes.
 - Risks: levels 1-2 are sparse in the real corpus so their conditional logits will be poorly estimated (ADR-0011 already says per-band recall must be reported).
 - Defaults assumed: K=5 severity levels (ADR-0010); decision threshold for 'moderate or above' is level 3 and is chosen on validation by T-087, not here.
+
+**Actual (T-081)**
+- What was built: `CORNHead`, `BinaryHead`, `build_head` in `src/pact/models/pact/heads.py`; `head`, `n_severity_levels` in the config; 9 tests in `tests/unit/models/test_pact_heads.py`. The CORN training loss is deliberately not here (T-083, M14).
+- Deviations from plan: none.
+- Decisions taken: prediction = number of cumulative probabilities above 0.5; `prob_ge(level)` indexes the cumulative product; the binary head ignores `level` (one threshold) so both heads share one interface; the operating threshold for 'moderate or above' is chosen on validation in T-087, not here.
+- Defaults assumed: K=5 (ADR-0010).
+- Verification: universal checklist. Falsifiability in the throwaway worktree (baseline 9 pass): 7 breakages; the first run left one survivor (`predict` threshold 0.3 instead of 0.5: no test pinned the threshold) and a known-value test was added (cumulative probs 0.8, 0.64, 0.512, 0.4096 must predict severity 3), after which all 7 fail at least one test: independent sigmoids -> 3; cumulative sum -> 4; class-probability boundary -> 1; threshold -> 1; prob_ge off by one -> 1; unknown head silently CORN -> 1; binary head without sigmoid -> 1.
+- DoD: 'Rank monotonicity holds by construction, verified as a property test over random inputs' -> met (2000 random logit rows at scales 1 / 10 / 1000, cumulative probabilities never increase). 'Binary head available and interchangeable via config' -> met (`build_head('corn'|'binary')`, same `prob_ge`).
+- Amendment compliance: synthetic tensors only; no tuning; B6 untouched.
 
 ### T-079 - Encoder (M13, ADR-0015 / ADR-0016, levers L1 / L2)
 **Status:** DONE
@@ -5003,7 +5012,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-078 Multi-scale attention | DONE (2026-10-08) | `MultiScaleAttention`: 6 heads / 4 groups (2/2/1/1; 36/84/168 GDD, global), time + pair bias, padding gets zero weight. Synthetic only. 16 tests in file, 7 mutations caught. |
 | T-079 Encoder | DONE (2026-10-08) | `PACTEncoder`: 3 modality branches x 2 intra + 6 cross blocks, pre-LN, modality dropout 0.15, drop-path 0.1. d_model 216 not 192 for B6 parity (OBS-048). Synthetic only. 14 tests, 11 mutations caught. |
 | T-080 Gated-attention MIL | DONE (2026-10-08) | `GatedAttentionMIL`: masked softmax over real instances; verified non-uniform on a HELD-OUT discriminative fixture (0.977 on key vs 0.125 uniform). 6 tests, 6 mutations caught. |
-| T-081 CORN ordinal head | TODO | Lever L4 |
+| T-081 CORN ordinal head | DONE (2026-10-08) | `CORNHead` (cumulative product of sigmoids, monotone by construction) + `BinaryHead` (A4) + `build_head`. 9 tests, 7 mutations caught (one survivor found and closed). |
 | T-082 Auxiliary heads | TODO | |
 | T-083 Loss composition | TODO | |
 | T-084 Fine-tuning loop | TODO | |
