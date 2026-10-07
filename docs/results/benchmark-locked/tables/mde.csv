@@ -1,0 +1,5 @@
+regime,n_pooled_test,mde_plan_rate_0_25,observed_b6_vs_sc3_discordant_rate,mde_at_observed_rate,test_bags_per_fold
+r1_random,24,0.242,0.333,0.273,"[5, 5, 5, 5, 4]"
+r2_spatial,24,0.242,0.417,0.3,"[9, 7, 7, 1]"
+r3_temporal,24,0.242,0.542,0.336,"[8, 3, 3, 4, 3, 3]"
+r4_spatiotemporal,6,0.567,0.333,0.629,"[1, 4, 1]"

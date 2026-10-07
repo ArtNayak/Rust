@@ -1,0 +1,108 @@
+{
+  "locked_on": "2026-10-08",
+  "git_head_when_packaged": "f985ae1f45ca0429679035978e65e12cd123c4ca",
+  "task": "T-070 / Gate G5 (benchmark-locked)",
+  "corpus": {
+    "region": "slice1_karnataka",
+    "n_bags": 24,
+    "label_binary_pos_neg": [
+      12,
+      12
+    ],
+    "bags_sha256": "4484971d70dddd54b8ce4ad541a1fb59b176b38589af790d14b5ef333fb68bb5",
+    "n_folds": {
+      "r1_random": 5,
+      "r2_spatial": 4,
+      "r3_temporal": 6,
+      "r4_spatiotemporal": 3,
+      "r5_hardtransfer": 0
+    },
+    "folds_content_sha256_created_at_excluded": "49ad36b7cde117ff8697b267d15173d156b2f10c41aaff24b0fe7e10fa41332d",
+    "feature_store": "GEE pilot store (S2_SR_HARMONIZED + S1_GRD), frozen September cells + Gadag/2020; NOT CDSE/SNAP (G5 criterion 8 waived by operator)",
+    "sar_pass_direction": "97% descending (222,709 of 229,694 SAR rows)"
+  },
+  "b6": {
+    "params": 6836788,
+    "pact_target_params": 7500000,
+    "ratio": 0.9115,
+    "arch": {
+      "d_model": 192,
+      "depth": 8,
+      "heads": 6,
+      "ffn_mult": 4,
+      "dropout": 0.1,
+      "window_radii_days": [
+        1,
+        3,
+        7
+      ]
+    },
+    "search": {
+      "n_trials_per_fold": 30,
+      "epochs": [
+        10,
+        100
+      ],
+      "lr_log": [
+        0.0001,
+        0.01
+      ],
+      "weight_decay_log": [
+        1e-06,
+        0.01
+      ]
+    },
+    "jitter": {
+      "sigma_db_sar": 0.5,
+      "sigma_reflectance_opt": 0.01,
+      "train_batches_only": true
+    },
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "device": "E2E A40 (46 GB), torch 2.14.1+cu126, python 3.11",
+    "wall_time_h": 3.13,
+    "per_fold_best_params_persisted": false
+  },
+  "baselines": {
+    "b1_b2": "index threshold",
+    "b3": "XGBoost, 30 trials",
+    "b4_b5": "fixed hyperparameters (hidden 16, 100 epochs, lr 0.01), normalize=True",
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "device": "local CPU"
+  },
+  "pooling_rule": "first seed per fold, predictions pooled across a regime's folds (protocol section 5, 2026-10-06); seed spread reported separately",
+  "files": {
+    "predictions/b1.jsonl": "1a928d549fca900a6e08146a8eedb24f3dbe0f2be258225185aa170b742f6143",
+    "predictions/b2.jsonl": "85ae868f6892b34e1ea089d1873ac8d40cedfa442d09b6f872f10f025391b698",
+    "predictions/b3.jsonl": "28bade19999e1b95c37852215c35d91521dcb76084c0f5a690dc37ab0dc8b6fb",
+    "predictions/b4.jsonl": "fb13426b209974a9c943f1a2803477a1a8ea4e8840fb641a4dddbd13918ff810",
+    "predictions/b5.jsonl": "b5d1289d4aa37b8ce5d254b02270ce0354cca344fee8c9af9ffae9ba4856f5d7",
+    "predictions/b6.jsonl": "385a29ace9a0935428c433066a60d1300fda196eed46d102178122531fc2cab3",
+    "predictions/sc1_sc4_b3ref.jsonl": "f75b41a3717a10e1e229f6559ea06a7fe55bdca238a5f404cdb1a56f25b5cca6",
+    "predictions/sc2_sc3.jsonl": "1db692b01db45749087777b0244784576e22ead93d4a62a7796b5626af14e2f4",
+    "provenance/b6_final_run.log": "b16fabcdd5e2ed57ae7aa07cd884117eacf49dbe6ca030fb6f9a9daa38e446ab",
+    "provenance/run_karnataka_b6.py": "f57d6cf73f310a3b4ed321a8485aa9a8974a52d73cf5ac17513f2066f5b8845e",
+    "provenance/run_karnataka_baselines.py": "384e265ad5a833fd68b44f797b6bfd0904edaf5ceccfab6ddc987534314c4156",
+    "provenance/t069_stats.py": "0773fccb9c7b6f920ef45bef16568db0f88cadfb0dff74af1e6553a4c467e215",
+    "provenance/t070_facts.py": "52bf28cdda2fb0380816f79e6b117ad17db07e4cc3b626ce09731b3feb6b1280",
+    "provenance/t127_sc23_rerun.py": "089840e1224af5d3c7e917f720c226eaad3c286dc5e37f2098d67261deb92331",
+    "provenance/t127_sc_run.py": "52312d44c0c32f870e294135d0c854ed25db9c831805f4d7c18cd8d7a4a1fedc",
+    "README.md": "afb3dc9f5ac8354bd2715d2458519d782a2b337dc78346825c4df64e05343cc0",
+    "tables/contingency_bags.csv": "92ec1ccecbf365c1e9f77d5e8bfe2dbd0b76c99d02457645adc2ce981b058778",
+    "tables/mde.csv": "4d9b77942170063cf35fbe6d15571fa0ca568e00c78a48af9d1ca546c554a582",
+    "tables/negative_balance_report.json": "efdf30f917a5c320b45a0bb2fb647696dade05bcc3eadcf3d4b69c44dbb0d9e8",
+    "tables/paired_tests.csv": "4167b4f1a5a32e16ed88f41ef7f3ca46132fe2f4cdeac98ec052ad848c0ef3dd",
+    "tables/pooled_all_models.csv": "24753a61ac1a64ea6092d094865eaf65f3bead848b79bce1b360d4e77a248312"
+  }
+}

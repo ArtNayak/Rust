@@ -1,0 +1,48 @@
+{
+ "n_positive": 13,
+ "counts_by_pool": {
+  "relaxed": 11
+ },
+ "orbit_matchable": false,
+ "positive_district_distribution": {
+  "Dharwad": 6,
+  "Belgaum": 4,
+  "Gadag": 3
+ },
+ "positive_season_distribution": {
+  "2019.0": 4,
+  "2021.0": 3,
+  "2023.0": 3,
+  "2020.0": 2,
+  "2024.0": 1
+ },
+ "by_pool": {
+  "relaxed": {
+   "n": 11,
+   "sowing_proxy_doy": {
+    "positive_mean": 79.92307692307692,
+    "positive_sd": 20.633554946823626,
+    "negative_mean": 48.27272727272727,
+    "negative_sd": 17.000534750947743,
+    "smd": 1.6742212569428367,
+    "flagged": true
+   },
+   "district_distribution": {
+    "Gadag": 4,
+    "Dharwad": 3,
+    "Belgaum": 3,
+    "Bagalkot": 1
+   },
+   "season_distribution": {
+    "2019.0": 4,
+    "2022.0": 4,
+    "2024.0": 2,
+    "2020.0": 1
+   },
+   "relative_orbit_distribution": null,
+   "pass_direction_distribution": null,
+   "observation_count_distribution": {},
+   "criteria_achieved": {}
+  }
+ }
+}
