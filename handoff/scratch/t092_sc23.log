@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "C:\Users\arnay\OneDrive\Desktop\Rust\scratch\t092_sc23.py", line 7, in <module>
+    from pact.models.shortcut import evaluate_sc2_geography_only, evaluate_sc3_date_only
+  File "C:\Users\arnay\OneDrive\Desktop\Rust\src\pact\models\shortcut.py", line 54, in <module>
+    )
+    ^^
+  File "C:\Users\arnay\OneDrive\Desktop\Rust\src\pact\models\benchmark_b6.py", line 71, in <module>
+    import torch  # isort:skip
+    ^^^^^^^^^^^^
+  File "C:\Users\arnay\OneDrive\Desktop\Rust\.venv\Lib\site-packages\torch\__init__.py", line 288, in <module>
+    _load_dll_libraries()
+  File "C:\Users\arnay\OneDrive\Desktop\Rust\.venv\Lib\site-packages\torch\__init__.py", line 271, in _load_dll_libraries
+    raise err
+OSError: [WinError 1114] A dynamic link library (DLL) initialization routine failed. Error loading "C:\Users\arnay\OneDrive\Desktop\Rust\.venv\Lib\site-packages\torch\lib\c10.dll" or one of its dependencies.

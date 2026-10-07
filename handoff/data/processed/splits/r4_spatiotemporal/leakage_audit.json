@@ -1,0 +1,32 @@
+[
+  {
+    "checks": {
+      "group_split": "pass",
+      "neighbourhoods_within_fold": "pass",
+      "parcel_overlap": "pass"
+    },
+    "fold_id": 0,
+    "passed": true,
+    "regime": "r4_spatiotemporal"
+  },
+  {
+    "checks": {
+      "group_split": "pass",
+      "neighbourhoods_within_fold": "pass",
+      "parcel_overlap": "pass"
+    },
+    "fold_id": 1,
+    "passed": true,
+    "regime": "r4_spatiotemporal"
+  },
+  {
+    "checks": {
+      "group_split": "pass",
+      "neighbourhoods_within_fold": "pass",
+      "parcel_overlap": "pass"
+    },
+    "fold_id": 2,
+    "passed": true,
+    "regime": "r4_spatiotemporal"
+  }
+]

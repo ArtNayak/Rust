@@ -1,0 +1,29 @@
+{
+  "n_bags": 24,
+  "n_positive": 14,
+  "n_negative": 10,
+  "n_moderate_or_severe": 12,
+  "by_severity": {
+    "4": 12,
+    "0": 10,
+    "1": 1,
+    "2": 1
+  },
+  "by_season": {
+    "2019": 8,
+    "2022": 4,
+    "2021": 3,
+    "2020": 3,
+    "2024": 3,
+    "2023": 3
+  },
+  "by_district": {
+    "Dharwad": 9,
+    "Belgaum": 8,
+    "Gadag": 6,
+    "Bagalkot": 1
+  },
+  "by_negative_pool": {
+    "relaxed": 10
+  }
+}

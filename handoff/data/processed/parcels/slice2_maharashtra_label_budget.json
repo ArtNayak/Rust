@@ -1,0 +1,23 @@
+{
+  "n_bags": 6,
+  "n_is_positive": 4,
+  "n_is_negative": 2,
+  "n_label_binary_positive": 0,
+  "n_label_binary_negative": 6,
+  "by_severity": {
+    "2": 4,
+    "0": 2
+  },
+  "by_season": {
+    "2021": 6
+  },
+  "by_district": {
+    "Pune": 2,
+    "Satara": 2,
+    "Sangli": 1,
+    "Kolhapur": 1
+  },
+  "by_negative_pool": {
+    "relaxed": 2
+  }
+}

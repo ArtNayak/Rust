@@ -1,0 +1,9 @@
+model,regime,n_folds,n_test_bags,n_test_pos,n_test_neg,pooled_bal_acc
+sc2_geography,r1_random,5,24,12,12,0.5
+sc2_geography,r2_spatial,4,24,12,12,0.4583333333333333
+sc2_geography,r3_temporal,6,24,12,12,0.375
+sc2_geography,r4_spatiotemporal,3,6,4,2,0.375
+sc3_date,r1_random,5,24,12,12,0.9166666666666667
+sc3_date,r2_spatial,4,24,12,12,0.875
+sc3_date,r3_temporal,6,24,12,12,0.8333333333333334
+sc3_date,r4_spatiotemporal,3,6,4,2,0.875

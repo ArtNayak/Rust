@@ -1,0 +1,109 @@
+{
+  "provisional": true,
+  "per_district_season": {
+    "Satara/2021": {
+      "lodo_provisional": {
+        "split": "trained on Kolhapur, Pune, Sangli, scored Satara holdout",
+        "n_train": 288,
+        "n": 39,
+        "accuracy": 0.48717948717948717,
+        "balanced_accuracy": 0.47860962566844917,
+        "tp": 12,
+        "tn": 7,
+        "fp": 10,
+        "fn": 10,
+        "note": null
+      },
+      "within_district": {
+        "split": "trained on Satara/2021 train split, scored its holdout",
+        "n_train": 76,
+        "n": 39,
+        "accuracy": 0.5641025641025641,
+        "balanced_accuracy": 0.5467914438502673,
+        "tp": 15,
+        "tn": 7,
+        "fp": 10,
+        "fn": 7,
+        "note": null
+      }
+    },
+    "Pune/2021": {
+      "lodo_provisional": {
+        "split": "trained on Kolhapur, Sangli, Satara, scored Pune holdout",
+        "n_train": 205,
+        "n": 69,
+        "accuracy": 0.5942028985507246,
+        "balanced_accuracy": 0.5130090497737557,
+        "tp": 35,
+        "tn": 6,
+        "fp": 11,
+        "fn": 17,
+        "note": null
+      },
+      "within_district": {
+        "split": "trained on Pune/2021 train split, scored its holdout",
+        "n_train": 159,
+        "n": 69,
+        "accuracy": 0.7536231884057971,
+        "balanced_accuracy": 0.7375565610859729,
+        "tp": 40,
+        "tn": 12,
+        "fp": 5,
+        "fn": 12,
+        "note": null
+      }
+    },
+    "Sangli/2021": {
+      "lodo_provisional": {
+        "split": "trained on Kolhapur, Pune, Satara, scored Sangli holdout",
+        "n_train": 284,
+        "n": 34,
+        "accuracy": 0.6470588235294118,
+        "balanced_accuracy": 0.6493055555555556,
+        "tp": 11,
+        "tn": 11,
+        "fp": 7,
+        "fn": 5,
+        "note": null
+      },
+      "within_district": {
+        "split": "trained on Sangli/2021 train split, scored its holdout",
+        "n_train": 80,
+        "n": 34,
+        "accuracy": 0.5,
+        "balanced_accuracy": 0.4861111111111111,
+        "tp": 4,
+        "tn": 13,
+        "fp": 5,
+        "fn": 12,
+        "note": null
+      }
+    },
+    "Kolhapur/2021": {
+      "lodo_provisional": {
+        "split": "trained on Pune, Sangli, Satara, scored Kolhapur holdout",
+        "n_train": 315,
+        "n": 22,
+        "accuracy": 0.45454545454545453,
+        "balanced_accuracy": 0.7,
+        "tp": 2,
+        "tn": 8,
+        "fp": 12,
+        "fn": 0,
+        "note": null
+      },
+      "within_district": {
+        "split": "trained on Kolhapur/2021 train split, scored its holdout",
+        "n_train": 49,
+        "n": 22,
+        "accuracy": 0.8636363636363636,
+        "balanced_accuracy": 0.475,
+        "tp": 0,
+        "tn": 19,
+        "fp": 1,
+        "fn": 2,
+        "note": null
+      }
+    }
+  }
+}

@@ -1,0 +1,262 @@
+fit_normalizer: r1_random fold 0 — covered column 'cloud_proximity_px' has zero spread (robust, n=218007); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 0 — covered column 'conducive_hours' has zero spread (robust, n=2175); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 0 — covered column 'conducive_hours_cum' has zero spread (robust, n=2175); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 0 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+[I 2026-10-06 02:57:34,388] A new study created in memory with name: no-name-8794e5f9-9a6e-493b-b9b0-ed69a343d8b1
+fit_normalizer: r1_random fold 1 — covered column 'cloud_proximity_px' has zero spread (robust, n=175815); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 1 — covered column 'conducive_hours' has zero spread (robust, n=1814); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 1 — covered column 'conducive_hours_cum' has zero spread (robust, n=1814); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 1 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+fit_normalizer: r1_random fold 2 — covered column 'cloud_proximity_px' has zero spread (robust, n=206537); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 2 — covered column 'conducive_hours' has zero spread (robust, n=2176); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 2 — covered column 'conducive_hours_cum' has zero spread (robust, n=2176); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 2 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 3 — covered column 'cloud_proximity_px' has zero spread (robust, n=204987); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 3 — covered column 'conducive_hours' has zero spread (robust, n=2176); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 3 — covered column 'conducive_hours_cum' has zero spread (robust, n=2176); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 3 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 4 — covered column 'cloud_proximity_px' has zero spread (robust, n=227558); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 4 — covered column 'conducive_hours' has zero spread (robust, n=2177); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 4 — covered column 'conducive_hours_cum' has zero spread (robust, n=2177); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r1_random fold 4 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 0 — covered column 'cloud_proximity_px' has zero spread (robust, n=145034); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 0 — covered column 'conducive_hours' has zero spread (robust, n=1633); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 0 — covered column 'conducive_hours_cum' has zero spread (robust, n=1633); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 0 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 1 — covered column 'cloud_proximity_px' has zero spread (robust, n=162115); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 1 — covered column 'conducive_hours' has zero spread (robust, n=1633); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 1 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 2 — covered column 'cloud_proximity_px' has zero spread (robust, n=231547); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 2 — covered column 'conducive_hours' has zero spread (robust, n=2176); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 2 — covered column 'conducive_hours_cum' has zero spread (robust, n=2176); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 2 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 3 — covered column 'cloud_proximity_px' has zero spread (robust, n=246152); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 3 — covered column 'conducive_hours' has zero spread (robust, n=2357); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r2_spatial fold 3 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+fit_normalizer: r3_temporal fold 0 — covered column 'cloud_proximity_px' has zero spread (robust, n=210572); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 0 — covered column 'conducive_hours' has zero spread (robust, n=1993); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 0 — covered column 'conducive_hours_cum' has zero spread (robust, n=1993); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 0 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 1 — covered column 'cloud_proximity_px' has zero spread (robust, n=203711); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 1 — covered column 'conducive_hours' has zero spread (robust, n=2178); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 1 — covered column 'conducive_hours_cum' has zero spread (robust, n=2178); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 1 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 2 — covered column 'cloud_proximity_px' has zero spread (robust, n=242881); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 2 — covered column 'conducive_hours' has zero spread (robust, n=2358); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 2 — covered column 'conducive_hours_cum' has zero spread (robust, n=2358); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 2 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 3 — covered column 'cloud_proximity_px' has zero spread (robust, n=225055); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 3 — covered column 'conducive_hours' has zero spread (robust, n=2178); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 3 — covered column 'conducive_hours_cum' has zero spread (robust, n=2178); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 3 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+fit_normalizer: r3_temporal fold 4 — covered column 'cloud_proximity_px' has zero spread (robust, n=255085); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 4 — covered column 'conducive_hours' has zero spread (robust, n=2537); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 4 — covered column 'conducive_hours_cum' has zero spread (robust, n=2537); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 4 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+fit_normalizer: r3_temporal fold 5 — covered column 'cloud_proximity_px' has zero spread (robust, n=228984); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 5 — covered column 'conducive_hours' has zero spread (robust, n=2358); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 5 — covered column 'conducive_hours_cum' has zero spread (robust, n=2358); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r3_temporal fold 5 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 0 — covered column 'cloud_proximity_px' has zero spread (robust, n=134554); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 0 — covered column 'conducive_hours' has zero spread (robust, n=1268); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 0 — covered column 'conducive_hours_cum' has zero spread (robust, n=1268); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 0 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+fit_normalizer: r4_spatiotemporal fold 1 — covered column 'cloud_proximity_px' has zero spread (robust, n=87284); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 1 — covered column 'conducive_hours' has zero spread (robust, n=1087); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 1 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:2939: UserWarning: y_pred contains classes not in y_true
+  warnings.warn("y_pred contains classes not in y_true")
+fit_normalizer: r4_spatiotemporal fold 2 — covered column 'cloud_proximity_px' has zero spread (robust, n=128116); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 2 — covered column 'conducive_hours' has zero spread (robust, n=1269); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 2 — covered column 'conducive_hours_cum' has zero spread (robust, n=1269); storing an identity transform (allow_degenerate_passthrough).
+fit_normalizer: r4_spatiotemporal fold 2 — covered column 'dpsvi' has no non-NaN value; storing an identity transform (allow_degenerate_passthrough).
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+/root/pact/.venv/lib/python3.11/site-packages/sklearn/metrics/_classification.py:614: UserWarning: A single label was found in 'y_true' and 'y_pred'. For the confusion matrix to have the correct shape, use the 'labels' parameter to pass all known labels.
+  warnings.warn(
+device: cuda
+Real T-069 run: 18 folds, n_trials=30, epochs=[10, 100], seeds=(1, 2, 3, 4, 5)
+DONE r1_random/fold_0: 767.2s, balanced_accuracy per seed = [0.5833333333333333, 0.75, 0.75, 0.5833333333333333, 0.75], total_elapsed = 0.21h
+DONE r1_random/fold_1: 414.3s, balanced_accuracy per seed = [0.3333333333333333, 0.5, 0.41666666666666663, 0.5, 0.5], total_elapsed = 0.33h
+DONE r1_random/fold_2: 709.1s, balanced_accuracy per seed = [0.8333333333333333, 0.8333333333333333, 0.8333333333333333, 0.8333333333333333, 0.8333333333333333], total_elapsed = 0.53h
+DONE r1_random/fold_3: 668.4s, balanced_accuracy per seed = [0.8333333333333333, 0.8333333333333333, 0.8333333333333333, 0.8333333333333333, 0.8333333333333333], total_elapsed = 0.71h
+DONE r1_random/fold_4: 533.9s, balanced_accuracy per seed = [0.5, 0.75, 0.5, 0.5, 0.5], total_elapsed = 0.86h
+DONE r2_spatial/fold_0: 566.3s, balanced_accuracy per seed = [0.6666666666666666, 0.6666666666666666, 0.75, 0.6666666666666666, 0.75], total_elapsed = 1.02h
+DONE r2_spatial/fold_1: 611.1s, balanced_accuracy per seed = [0.5, 0.5, 0.5, 0.5, 0.5], total_elapsed = 1.19h
+DONE r2_spatial/fold_2: 692.3s, balanced_accuracy per seed = [0.75, 0.625, 0.75, 0.625, 0.75], total_elapsed = 1.38h
+DONE r2_spatial/fold_3: 787.2s, balanced_accuracy per seed = [1.0, 1.0, 1.0, 1.0, 1.0], total_elapsed = 1.60h
+DONE r3_temporal/fold_0: 609.6s, balanced_accuracy per seed = [0.625, 0.75, 0.625, 0.625, 0.625], total_elapsed = 1.77h
+DONE r3_temporal/fold_1: 724.9s, balanced_accuracy per seed = [0.5, 0.75, 0.5, 0.75, 0.5], total_elapsed = 1.97h
+DONE r3_temporal/fold_2: 829.8s, balanced_accuracy per seed = [0.5, 0.5, 0.5, 0.5, 0.5], total_elapsed = 2.20h
+DONE r3_temporal/fold_3: 845.5s, balanced_accuracy per seed = [0.5, 0.0, 0.25, 0.0, 0.0], total_elapsed = 2.43h
+DONE r3_temporal/fold_4: 737.2s, balanced_accuracy per seed = [0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666], total_elapsed = 2.64h
+DONE r3_temporal/fold_5: 723.1s, balanced_accuracy per seed = [1.0, 0.75, 1.0, 1.0, 1.0], total_elapsed = 2.84h
+DONE r4_spatiotemporal/fold_0: 396.3s, balanced_accuracy per seed = [0.0, 1.0, 1.0, 0.0, 1.0], total_elapsed = 2.95h
+DONE r4_spatiotemporal/fold_1: 239.6s, balanced_accuracy per seed = [0.5, 0.5, 0.5, 0.5, 0.5], total_elapsed = 3.02h
+DONE r4_spatiotemporal/fold_2: 301.4s, balanced_accuracy per seed = [1.0, 1.0, 1.0, 1.0, 1.0], total_elapsed = 3.10h
+
+ALL FOLDS COMPLETE. Total wall time: 3.10 hours.

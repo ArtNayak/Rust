@@ -1,0 +1,78 @@
+record_id,issue_id,source,state,district,survey_date,season,rust_type,severity_raw,variety,extraction_confidence,needs_review,reason
+WCH-Newsletter-Dec.-2019.pdf_0,WCH-Newsletter-Dec.-2019.pdf,iiwbr,Haryana & Punjab,Sangrur,2019-12-23,2019.0,mixed,very low,"HD3086, PBW550, PBW677, WH
+711, WH711",0.88,False,state not found
+WCH-Newsletter-Dec.-2019.pdf_1,WCH-Newsletter-Dec.-2019.pdf,iiwbr,Haryana & Punjab,Sangrur in route,2019-12-23,2019.0,mixed,very low,"HD3086, PBW550, PBW677, WH
+711, WH711",0.88,False,state not found
+WCH-Newsletter-Dec.-2019.pdf_2,WCH-Newsletter-Dec.-2019.pdf,iiwbr,Haryana & Punjab,Ludhiana,2019-12-23,2019.0,mixed,very low,"HD3086, PBW550, PBW677, WH
+711, WH711",0.88,False,state not found
+WCH-Newsletter-Dec.-2019.pdf_3,WCH-Newsletter-Dec.-2019.pdf,iiwbr,Haryana & Punjab,Shahib,2019-12-23,2019.0,mixed,very low,"HD3086, PBW550, PBW677, WH
+711, WH711",0.88,False,state not found
+WCH-Newsletter-Dec.-2019.pdf_4,WCH-Newsletter-Dec.-2019.pdf,iiwbr,Haryana & Punjab,Rupnagar,2019-12-23,2019.0,mixed,very low,"HD3086, PBW550, PBW677, WH
+711, WH711",0.88,False,state not found
+CHNJanuary2020.pdf_0,CHNJanuary2020.pdf,iiwbr,Haryana & Punjab,Rupnagar,2020-01-10,2019.0,yellow,60S,"HD2967, HD3086, PBW677, WH711",1.0,False,state not found
+CHNJanuary2020.pdf_1,CHNJanuary2020.pdf,iiwbr,Haryana & Punjab,Anandpur Sahib,2020-01-10,2019.0,yellow,60S,"HD2967, HD3086, PBW677, WH711",1.0,False,state not found
+CHNJanuary2020.pdf_2,CHNJanuary2020.pdf,iiwbr,Haryana & Punjab,Pathankot,2020-01-10,2019.0,yellow,60S,"HD2967, HD3086, PBW677, WH711",1.0,False,state not found
+CHNJanuary2020.pdf_3,CHNJanuary2020.pdf,iiwbr,Haryana & Punjab,Ambala,2020-01-10,2019.0,yellow,60S,"HD2967, HD3086, PBW677, WH711",1.0,False,state not found
+CHNJanuary2020.pdf_4,CHNJanuary2020.pdf,iiwbr,Jammu,,,2019.0,none,,,1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2020.pdf_0,Wheat-Crop-Health-Newsletter-February-2020.pdf,iiwbr,Haryana & Punjab,Mansa,2020-02-13,2019.0,yellow,,"HD2967, HD3086",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2020.pdf_1,Wheat-Crop-Health-Newsletter-February-2020.pdf,iiwbr,Haryana & Punjab,Sangrur,2020-02-13,2019.0,yellow,,"HD2967, HD3086",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2020.pdf_2,Wheat-Crop-Health-Newsletter-February-2020.pdf,iiwbr,Haryana & Punjab,Barnala,2020-02-13,2019.0,yellow,,"HD2967, HD3086",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2020.pdf_3,Wheat-Crop-Health-Newsletter-February-2020.pdf,iiwbr,Jammu,Samba,,2019.0,mixed,low,"HD2967, PBW175",1.0,False,state not found
+WheatCropHealthNewsletterDecenber2020.pdf_0,WheatCropHealthNewsletterDecenber2020.pdf,iiwbr,Haryana & Punjab,Ropar,2020-12-11,2020.0,none,,,0.75,False,state not found
+WCH-Newsletter-Jan-2021.pdf_0,WCH-Newsletter-Jan-2021.pdf,iiwbr,Haryana & Punjab,Punjab have been visited,2021-01-08,2020.0,yellow,,"HD2967, HD3226",1.0,False,state not found
+WCH-Newsletter-Jan-2021.pdf_1,WCH-Newsletter-Jan-2021.pdf,iiwbr,Haryana & Punjab,Kurukshreta,2021-01-08,2020.0,yellow,,"HD2967, HD3226",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2021.pdf_0,Wheat-Crop-Health-Newsletter-February-2021.pdf,iiwbr,Haryana & Punjab,,2021-02-04,2020.0,none,,,1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2021.pdf_5,Wheat-Crop-Health-Newsletter-February-2021.pdf,iiwbr,Jammu,Sabha,2021-02-25,2020.0,yellow,5S,,1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2021.pdf_6,Wheat-Crop-Health-Newsletter-February-2021.pdf,iiwbr,Jammu,Kathua,2021-02-25,2020.0,yellow,5S,,1.0,False,state not found
+Wheat-Crop-Health-Newsletter-February-2021.pdf_7,Wheat-Crop-Health-Newsletter-February-2021.pdf,iiwbr,Jammu,Samba,2021-02-25,2020.0,yellow,5S,,1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2021.pdf_0,Wheat-Crop-Health-Newsletter-December-2021.pdf,iiwbr,Haryana & Punjab,Ludhiana,2021-12-06,2021.0,none,,"DBW187, HD2967, HD3086, HD3226, PBW303, PBW726",0.75,False,state not found
+Wheat-Crop-Health-Newsletter-December-2021.pdf_1,Wheat-Crop-Health-Newsletter-December-2021.pdf,iiwbr,Haryana & Punjab,Malerkotla,2021-12-06,2021.0,none,,"DBW187, HD2967, HD3086, HD3226, PBW303, PBW726",0.75,False,state not found
+Wheat-Crop-Health-Newsletter-December-2021.pdf_2,Wheat-Crop-Health-Newsletter-December-2021.pdf,iiwbr,Haryana & Punjab,Sangrur,2021-12-06,2021.0,none,,"DBW187, HD2967, HD3086, HD3226, PBW303, PBW726",0.75,False,state not found
+Wheat-Crop-Health-Newsletter-December-2021.pdf_3,Wheat-Crop-Health-Newsletter-December-2021.pdf,iiwbr,Haryana & Punjab,Mansa,2021-12-06,2021.0,none,,"DBW187, HD2967, HD3086, HD3226, PBW303, PBW726",0.75,False,state not found
+Wheat-Crop-Health-Newsletter-December-2021.pdf_4,Wheat-Crop-Health-Newsletter-December-2021.pdf,iiwbr,Jammu,,,2021.0,none,,,0.75,False,state not found
+NewCropHealthNewsletterJan20223.pdf_0,NewCropHealthNewsletterJan20223.pdf,iiwbr,Haryana & Punjab,Ludhiana,2022-01-14,2021.0,yellow,,"DBW
+222, DBW187, DBW303, HD2967, HD3086",1.0,False,state not found
+NewCropHealthNewsletterJan20223.pdf_1,NewCropHealthNewsletterJan20223.pdf,iiwbr,Haryana & Punjab,Rupnagar,2022-01-14,2021.0,yellow,,"DBW
+222, DBW187, DBW303, HD2967, HD3086",1.0,False,state not found
+WheatCropHealthNewsletterFebruary20221.pdf_0,WheatCropHealthNewsletterFebruary20221.pdf,iiwbr,Haryana & Punjab,Karnal,2022-02-17,2021.0,yellow,20S,"DBW187, DBW222, DBW303, HD
+3086, HD2967, HD3086, HD3226, WH1105",1.0,False,state not found
+WheatCropHealthNewsletterFebruary20221.pdf_1,WheatCropHealthNewsletterFebruary20221.pdf,iiwbr,Haryana & Punjab,Ropar,2022-02-17,2021.0,yellow,20S,"DBW187, DBW222, DBW303, HD
+3086, HD2967, HD3086, HD3226, WH1105",1.0,False,state not found
+WheatCropHealthNewsletterDecember2022.pdf_0,WheatCropHealthNewsletterDecember2022.pdf,iiwbr,Haryana & Punjab,Patiala,2022-12-20,2022.0,yellow,,"DBW187, DBW222, DBW296, DBW303, DBW327, DBW332, HD2967, HD3086, HD3226, PBW766, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan.-2023-final.pdf_0,Wheat-Crop-Health-Newsletter-Jan.-2023-final.pdf,iiwbr,Haryana & Punjab,Rupnagar,2023-01-03,2022.0,none,,"DBW187, DBW222, DBW303, HD2967, HD3086",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan.-2023-final.pdf_1,Wheat-Crop-Health-Newsletter-Jan.-2023-final.pdf,iiwbr,Haryana & Punjab,Nagar,2023-01-03,2022.0,none,,"DBW187, DBW222, DBW303, HD2967, HD3086",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Februrary-2023-final.pdf_0,Wheat-Crop-Health-Newsletter-Februrary-2023-final.pdf,iiwbr,Haryana & Punjab,Karnal,,2022.0,mixed,20S-40S,"DBW222, DBW303, HD2851, HD2967, HD3086, PBW343",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_0,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Moga,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_1,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Sri Muktsar Sahib,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_2,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Bhatinda,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_3,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Ludhiana,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_4,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Barnala,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_5,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Mansa,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_6,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Malerkotla,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2023.pdf_7,Wheat-Crop-Health-Newsletter-December-2023.pdf,iiwbr,Haryana & Punjab,Patiala,2022-12-20,2023.0,none,,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan-2024.pdf_0,Wheat-Crop-Health-Newsletter-Jan-2024.pdf,iiwbr,Haryana & Punjab,Yamunanagar,,2023.0,yellow,0.1 %,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan-2024.pdf_1,Wheat-Crop-Health-Newsletter-Jan-2024.pdf,iiwbr,Haryana & Punjab,Nawanshahr,,2023.0,yellow,0.1 %,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan-2024.pdf_2,Wheat-Crop-Health-Newsletter-Jan-2024.pdf,iiwbr,Haryana & Punjab,Ropar,,2023.0,yellow,0.1 %,"DBW187, DBW303, DBW327, DBW332, DBW370, DBW371, DBW372, HD3226, WH1270",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan-2024.pdf_3,Wheat-Crop-Health-Newsletter-Jan-2024.pdf,iiwbr,Jammu & Kashmir,,,2023.0,yellow,10MS,HD2967,1.0,False,state not found
+WHEAT-CROP-HEALTH-NEWSLETTER-DEC.-2024.pdf_3,WHEAT-CROP-HEALTH-NEWSLETTER-DEC.-2024.pdf,iiwbr,Jammu,Jammu by Dr,2024-12-31,2024.0,yellow,,,1.0,False,state not found
+Wheat-Crop-Health-Newsletter-Jan-2025.pdf_5,Wheat-Crop-Health-Newsletter-Jan-2025.pdf,iiwbr,Jammu & Kashmir,Samba,,2024.0,none,,,0.92,False,state not found
+WHEAT-CROP-HEALTH-NEWSLETTER-FEB.-2025.pdf_3,WHEAT-CROP-HEALTH-NEWSLETTER-FEB.-2025.pdf,iiwbr,Jammu & Kashmir,,,2024.0,,,,0.92,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_0,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Dhapi, Ludhiana",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_1,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Tusse, Ludhiana",2025-12-22,2025.0,none,> 0.1% in one patch of a kanal,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_2,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Tajpur near Raikot, (Ludhiana)",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_3,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Dadahur, Barnala",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_4,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Sekhe, Barnala",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_5,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Kothe Bakriwale, Sangrur",2025-12-22,2025.0,none,Yellowing of crop in patches of 2 ac,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_6,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Moolowal, Sangrur",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_7,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Rangian, Sangrur",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_8,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Bugra, Sangrur",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_9,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,Ladda Sangrur,2025-12-22,2025.0,none,> 0.1% in one patch of a kanal,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_10,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Mardkhera, Sangrur",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_11,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Sajuma, Sangrur",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_12,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Gharachon, Sangrur",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_13,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Bhedpura, Patiala",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_14,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Dhablan, Patiala",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_15,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Ghaniwal, Patiala",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_16,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Dhadogal, Malerkotla",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_17,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Haryana & Punjab,"Phalewal, Malerkotla",2025-12-22,2025.0,none,Nil,"PBW10, PBW11, PBW826",1.0,False,state not found
+Wheat-Crop-Health-Newsletter-December-2025.pdf_18,Wheat-Crop-Health-Newsletter-December-2025.pdf,iiwbr,Jammu,Samba,,2025.0,yellow,,,1.0,False,state not found
