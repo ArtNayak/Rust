@@ -4706,7 +4706,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 ### P6 — Pretraining
 | Task | Status | Notes |
 |---|---|---|
-| T-071 Unlabelled corpus | TODO | |
+| T-071 Unlabelled corpus | DONE (2026-10-08) | `training/pretrain.py` `build_pretrain_corpus` → `PretrainCorpus` (TokenSequence items, no labels); train-domain districts×seasons minus val/test-bag parcels; label-column guard; floor `datasets.min_pretrain_parcel_seasons`=1e5; unanchored parcel-seasons excluded+counted. 9 tests, 3 mutations caught; 907 pass. Real-store corpus size (≥1e5) not yet measured. |
 | T-072 Structured masking | TODO | Lever L6 |
 | T-073 Pretraining objectives | TODO | |
 | T-074 Pretraining loop | TODO | |
