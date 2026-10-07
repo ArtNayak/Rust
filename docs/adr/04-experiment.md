@@ -186,6 +186,8 @@ None of these would be caught by accuracy, AUC, or calibration. All three would 
 | SC3 | τ + calendar date | Close to PACT | Model learned "late season ⇒ rust" |
 | SC4 | Orbit, incidence angle, valid-pixel count, acquisition count | Non-trivially above chance | **Sampling design broken — stop and fix** (ADR-0012 matching failed) |
 
+*(2026-10-07, CORRECTED DISCREPANCY — not a protocol change: the table above says SC1 is "Weather + date only"; `06-EXPERIMENT-PROTOCOL.md` §3/§10 and the implemented SC1 say **weather-only**. Weather-only is the intended definition — date is SC3's input, and SC1 carrying date would make it ≥ SC3 by construction, turning two audits into one. SC1 additionally excludes every date-monotone column (`conducive_hours_cum`, `tau_gdd`) and the `n_obs_*` acquisition counts; SC4 keeps the counts. SC1/SC4 are registered as B3-family CPU XGBoost models (`PROGRESS.md` T-126). The "Weather + date only" wording is left above unedited as the record of what was originally written.)*
+
 **District ID handling.** The district embedding is **excluded from every headline configuration** and appears only in SC2. Including it under district-blocked evaluation would be incoherent; including it under a random split would be straightforwardly cheating.
 
 **Attention diagnostics as validation, not decoration.** Attention must concentrate in the epidemic τ-window and on red-edge and heterogeneity features. If a high-accuracy model attends primarily to early-season observations or to metadata, that is shortcut evidence the metrics missed. Reported with an explicit pass/fail reading.

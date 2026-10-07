@@ -6,16 +6,25 @@ SC1 weather-only, SC2 geography-only, SC3 date-only, SC4 metadata-only
 B6/PACT too closely — evidence the headline result is learning weather,
 geography, or acquisition metadata rather than crop signal.
 
-**SC1 and SC4 reuse `benchmark_b6.evaluate_b6` verbatim**, restricted to a
-different `feature_cols` subset — not a new model class. This is a
-deliberate methodological choice, not just the lazy one: using the
-identical architecture/capacity for the shortcut model and the real model
-isolates the *information* question (can this much capacity do well with
-*less* input) from an *architecture-capacity* confound (a weaker model
-scoring low only because it's a weaker model, not because the information
-is absent). Same per-fold `Normalizer` (T-115), same seeds, same pooled
-aggregation (`aggregate.pool_paired_decisions`) as B6 — because it *is*
-B6's own evaluation path, unmodified.
+**SC1 and SC4 are B3-family CPU models** (XGBoost on
+`baselines.bag_temporal_aggregate_features`, B3's own Optuna search and
+seed protocol, registered 2026-10-07 — `PROGRESS.md` T-126). The audit
+question is whether the *information* suffices; a cheap model answers that
+without B6's GPU tuning loop or a capacity confound. (An earlier draft
+routed SC1/SC4 through `evaluate_b6`; that variant was removed, not kept.)
+
+- **SC1 weather-only** (`MET_FEATURES` minus `conducive_hours_cum`): no
+  radiometric column, no `tau_gdd`, no `n_obs_*` counts, and no cumulative
+  column — a cumulative quantity is monotone in date, i.e. an SC3 leak.
+  `gdd_daily`/`conducive_hours` are per-day values and stay. Weather is
+  still seasonal in itself (December is colder than February), so SC1 can
+  never be fully date-free; that residual is part of what SC1 measures.
+  ADR-0027's table says SC1 is "weather + date"; protocol §3/§10 and this
+  code say weather-only — recorded as a corrected discrepancy
+  (ADR-0027 note, 2026-10-07): date is SC3's job.
+- **SC4 metadata-only**: orbit/pass/incidence/layover/valid-pixel/cloud
+  columns **plus the `n_obs_{sar,opt,met}` acquisition counts** that B3's
+  builder appends (the spec's "acquisition count").
 
 SC2 (geography-only: district + season) and SC3 (date-only: tau + calendar)
 are not a `feature_cols` subset of the per-timestep series — district/season/
@@ -34,7 +43,6 @@ intercept — uninformative *by construction*, not a passing audit.
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -52,7 +60,7 @@ from pact.featurestore.schema import (
     OPT_METADATA_FEATURES,
     SAR_METADATA_FEATURES,
 )
-from pact.models.benchmark_b6 import DEFAULT_SEEDS, evaluate_b6
+from pact.models.baselines import DEFAULT_SEEDS, evaluate_b3_xgboost
 from pact.splits.blocks import spatial_blocks
 
 if TYPE_CHECKING:
@@ -62,20 +70,19 @@ if TYPE_CHECKING:
 
     from pact.splits.regimes import Fold
 
-# SC1: weather-only. MET_FEATURES is a derived reanalysis product (ERA5-Land)
-# with no real sensor channel of any kind -- a positive SC1 score this close
-# to B6/PACT would mean the headline result is learning weather, not crop
-# signal (06-EXPERIMENT-PROTOCOL.md §10: "SC1 >= PACT - margin: remote-sensing
-# contribution unsupported").
-SC1_WEATHER_ONLY_FEATURES: tuple[str, ...] = tuple(MET_FEATURES)
+# SC1: weather-only. `conducive_hours_cum` is dropped: it is cumulative, hence
+# monotone in date (an SC3 leak). See the module docstring.
+SC1_WEATHER_ONLY_FEATURES: tuple[str, ...] = tuple(
+    c for c in MET_FEATURES if c != "conducive_hours_cum"
+)
+# B3's builder appends these per-bag acquisition counts to every feature set;
+# SC1 (weather-only) must not see them, SC4 (metadata-only) keeps them.
+_N_OBS_FEATURES: tuple[str, ...] = ("n_obs_sar", "n_obs_opt", "n_obs_met")
 
-# SC4: metadata-only (orbit, angle, valid-pixel count, acquisition count --
-# protocol §5). The real per-observation metadata/geometry columns that live
-# inside SAR_FEATURES/OPT_FEATURES (see featurestore.schema's
-# SAR_METADATA_FEATURES/OPT_METADATA_FEATURES docstring, T-124/T-092) --
-# never the radiometric columns. "Acquisition count" per se is a per-bag
-# scalar, not a per-observation column, and is not included here -- a real,
-# documented scope limit, not silently claimed as full spec coverage.
+# SC4: metadata-only (orbit, angle, valid-pixel, cloud proximity) -- the real
+# per-observation metadata/geometry columns inside SAR_FEATURES/OPT_FEATURES
+# (featurestore.schema's SAR_METADATA_FEATURES/OPT_METADATA_FEATURES), never a
+# radiometric column -- plus B3's `n_obs_*` acquisition counts (kept).
 SC4_METADATA_ONLY_FEATURES: tuple[str, ...] = tuple(SAR_METADATA_FEATURES + OPT_METADATA_FEATURES)
 
 
@@ -85,27 +92,21 @@ def evaluate_sc1_weather_only(
     folds: Sequence[Fold],
     cfg: DictConfig,
     seeds: Sequence[int] = DEFAULT_SEEDS,
-    normalize: bool = True,
-    device: str = "cpu",
 ) -> list[Result]:
-    """SC1 shortcut baseline: `evaluate_b6` restricted to `MET_FEATURES` only.
+    """SC1: B3-family XGBoost on weather aggregates only (no `n_obs_*`).
 
-    No SAR or optical column is visible to this model at all -- `_train_b6`'s
-    radiometric-jitter equivalent (T-124) is automatically a no-op here
-    (zero SAR/optical columns to match), not something this function needs
-    to disable itself.
+    `cfg` needs `seed` and `model.b3_xgboost` (B3's search budget, same as B3).
     """
-    results = evaluate_b6(
+    return evaluate_b3_xgboost(
         bags,
         obs,
         folds,
         cfg,
         seeds=seeds,
-        normalize=normalize,
-        feature_cols=SC1_WEATHER_ONLY_FEATURES,
-        device=device,
+        raw_feature_cols=SC1_WEATHER_ONLY_FEATURES,
+        exclude_features=_N_OBS_FEATURES,
+        model_name="sc1_weather",
     )
-    return [replace(r, model="sc1_weather") for r in results]
 
 
 def evaluate_sc4_metadata_only(
@@ -114,26 +115,17 @@ def evaluate_sc4_metadata_only(
     folds: Sequence[Fold],
     cfg: DictConfig,
     seeds: Sequence[int] = DEFAULT_SEEDS,
-    normalize: bool = True,
-    device: str = "cpu",
 ) -> list[Result]:
-    """SC4 shortcut baseline: `evaluate_b6` restricted to real metadata/
-    geometry columns only (orbit id, pass-direction flag, incidence angle,
-    valid-pixel fraction, cloud-proximity distance) -- never a radiometric
-    value. Jitter is automatically a no-op here too: these are exactly the
-    columns `_jitter_column_indices` (T-124, fixed) now excludes.
-    """
-    results = evaluate_b6(
+    """SC4: B3-family XGBoost on acquisition-metadata aggregates + `n_obs_*`."""
+    return evaluate_b3_xgboost(
         bags,
         obs,
         folds,
         cfg,
         seeds=seeds,
-        normalize=normalize,
-        feature_cols=SC4_METADATA_ONLY_FEATURES,
-        device=device,
+        raw_feature_cols=SC4_METADATA_ONLY_FEATURES,
+        model_name="sc4_metadata",
     )
-    return [replace(r, model="sc4_metadata") for r in results]
 
 
 def _date_features(bags: pd.DataFrame) -> pd.DataFrame:
@@ -164,7 +156,9 @@ def _evaluate_bag_level(
     make_x: Callable[[pd.DataFrame], pd.DataFrame],
     make_model: Callable[[], Any],
 ) -> list[Result]:
-    block_id = spatial_blocks(bags.reset_index(drop=True))
+    # C-02 frame indexed by bag_id, with or without a redundant bag_id column
+    flat = bags.reset_index(drop="bag_id" in bags.columns)
+    block_id = spatial_blocks(flat)
     block_id.index = bags.index
     out: list[Result] = []
     for fold in folds:

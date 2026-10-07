@@ -257,6 +257,22 @@ class TestEvaluateB3Xgboost:
         for r in results:
             assert set(r.predictions["bag_id"]) == {"b6", "b7"}
 
+    def test_exclude_features_and_model_name(self) -> None:
+        fold = _fold(
+            train_ids=["b0", "b1", "b2", "b3"], test_ids=["b6", "b7"], val_ids=["b4", "b5"]
+        )
+        drop = ("n_obs_sar", "n_obs_opt", "n_obs_met")
+        fitted = fit_b3_xgboost(
+            _SEP_BAGS, _SEP_OBS, fold, _CFG, raw_feature_cols=_TINY_FEATURE_COLS,
+            exclude_features=drop,
+        )  # fmt: skip
+        assert not set(drop) & set(fitted.feature_cols) and fitted.feature_cols
+        results = evaluate_b3_xgboost(
+            _SEP_BAGS, _SEP_OBS, [fold], _CFG, raw_feature_cols=_TINY_FEATURE_COLS,
+            exclude_features=drop, model_name="sc_x",
+        )  # fmt: skip
+        assert {r.model for r in results} == {"sc_x"}
+
     def test_predictions_carry_c12_columns(self) -> None:
         fold = _fold(
             train_ids=["b0", "b1", "b2", "b3"], test_ids=["b6", "b7"], val_ids=["b4", "b5"]

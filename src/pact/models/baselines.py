@@ -418,6 +418,7 @@ def fit_b3_xgboost(
     fold: Fold,
     cfg: DictConfig,
     raw_feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+    exclude_features: tuple[str, ...] = (),
 ) -> B3Model:
     """Search + fit B3 on `fold.train_bag_ids` only (leakage control).
 
@@ -435,6 +436,10 @@ def fit_b3_xgboost(
             features` aggregates (default: `DEFAULT_B3_FEATURE_COLS`,
             all 51 declared columns; a smaller set is useful for tests
             against a small `obs` fixture).
+        exclude_features: Aggregated feature names to drop after
+            `bag_temporal_aggregate_features` (e.g. the `n_obs_*` counts,
+            which it appends to every feature set) -- used by the SC1
+            weather-only shortcut baseline.
 
     Returns:
         The fitted `B3Model`.
@@ -463,7 +468,9 @@ def fit_b3_xgboost(
         )
     val_bags = bags.loc[fold.val_bag_ids]
 
-    train_features = bag_temporal_aggregate_features(train_bags, obs, feature_cols=raw_feature_cols)
+    train_features = bag_temporal_aggregate_features(
+        train_bags, obs, feature_cols=raw_feature_cols
+    ).drop(columns=list(exclude_features))
     feature_cols = tuple(train_features.columns)
     val_features = bag_temporal_aggregate_features(
         val_bags, obs, feature_cols=raw_feature_cols
@@ -507,6 +514,8 @@ def evaluate_b3_xgboost(
     cfg: DictConfig,
     seeds: Sequence[int] = DEFAULT_SEEDS,
     raw_feature_cols: tuple[str, ...] = DEFAULT_B3_FEATURE_COLS,
+    exclude_features: tuple[str, ...] = (),
+    model_name: str = "b3_xgboost",
 ) -> list[Result]:
     """Search once per fold, then fit-on-train / predict-on-test per seed.
 
@@ -531,7 +540,14 @@ def evaluate_b3_xgboost(
     block_id = spatial_blocks(bags.reset_index())
     results: list[Result] = []
     for fold in folds:
-        fitted = fit_b3_xgboost(bags, obs, fold, cfg, raw_feature_cols=raw_feature_cols)
+        fitted = fit_b3_xgboost(
+            bags,
+            obs,
+            fold,
+            cfg,
+            raw_feature_cols=raw_feature_cols,
+            exclude_features=exclude_features,
+        )
         train_bags = bags.loc[fold.train_bag_ids]
         test_bags = bags.loc[fold.test_bag_ids]
         x_train = (
@@ -563,7 +579,7 @@ def evaluate_b3_xgboost(
             )
             results.append(
                 Result(
-                    model="b3_xgboost",
+                    model=model_name,
                     regime=fold.regime,
                     fold_id=fold.fold_id,
                     seed=seed,

@@ -79,20 +79,30 @@ def test_sc_single_class_train_raises() -> None:
         evaluate_sc3_date_only(_bags(), [_fold(["b0", "b2"], ["b1", "b3"])])
 
 
-def test_sc1_sc4_delegate_to_b6_with_restricted_cols_and_own_model_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_sc1_sc4_delegate_to_b3_with_restricted_cols(monkeypatch: pytest.MonkeyPatch) -> None:
     from pact.models import shortcut
 
-    seen: dict[str, tuple[str, ...]] = {}
+    seen: dict[str, dict[str, object]] = {}
 
-    def fake_b6(*_a: object, feature_cols: tuple[str, ...], **_k: object) -> list[Result]:
-        seen["cols"] = feature_cols
-        preds = pd.DataFrame({"bag_id": ["b"], "y_true": [1], "y_pred": [1], "block_id": [0]})
-        return [Result("b6_benchmark", "r1_random", 0, 0, {"balanced_accuracy": 1.0}, preds)]
+    def fake_b3(*_a: object, **kw: object) -> list[Result]:
+        seen[str(kw["model_name"])] = kw
+        return []
 
-    monkeypatch.setattr(shortcut, "evaluate_b6", fake_b6)
-    sc1 = shortcut.evaluate_sc1_weather_only(_bags(), pd.DataFrame(), [], None)  # type: ignore[arg-type]
-    assert sc1[0].model == "sc1_weather" and seen["cols"] == SC1_WEATHER_ONLY_FEATURES
-    sc4 = shortcut.evaluate_sc4_metadata_only(_bags(), pd.DataFrame(), [], None)  # type: ignore[arg-type]
-    assert sc4[0].model == "sc4_metadata" and seen["cols"] == SC4_METADATA_ONLY_FEATURES
+    monkeypatch.setattr(shortcut, "evaluate_b3_xgboost", fake_b3)
+    shortcut.evaluate_sc1_weather_only(_bags(), pd.DataFrame(), [], None)  # type: ignore[arg-type]
+    shortcut.evaluate_sc4_metadata_only(_bags(), pd.DataFrame(), [], None)  # type: ignore[arg-type]
+    assert seen["sc1_weather"]["raw_feature_cols"] == SC1_WEATHER_ONLY_FEATURES
+    assert seen["sc1_weather"]["exclude_features"] == ("n_obs_sar", "n_obs_opt", "n_obs_met")
+    assert seen["sc4_metadata"]["raw_feature_cols"] == SC4_METADATA_ONLY_FEATURES
+    assert "exclude_features" not in seen["sc4_metadata"]  # n_obs counts kept
+
+
+def test_sc1_has_no_date_monotone_columns() -> None:
+    assert "conducive_hours_cum" not in SC1_WEATHER_ONLY_FEATURES
+    assert "tau_gdd" not in SC1_WEATHER_ONLY_FEATURES and len(SC1_WEATHER_ONLY_FEATURES) == 8
+
+
+def test_sc_accepts_bags_indexed_by_bag_id_without_a_bag_id_column() -> None:
+    bags = _bags().drop(columns="bag_id")  # index = bag_id only, as the real parquet is loaded
+    res = evaluate_sc3_date_only(bags, [_fold(["b0", "b1", "b2", "b3"], ["b4", "b5", "b6", "b7"])])
+    assert len(res) == 5
