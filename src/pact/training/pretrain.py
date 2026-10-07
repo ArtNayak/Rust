@@ -32,6 +32,7 @@ from pact.core.paths import get_paths
 from pact.core.seeds import set_all_seeds
 from pact.core.types import Modality
 from pact.datasets.tokenize import _D_MAX, TokenSequence, pad_and_mask, tokenize_parcel
+from pact.models.pact.model import PretrainOutput
 from pact.training.losses import (
     contrastive_loss,
     cross_modal_pairs,
@@ -169,22 +170,6 @@ def build_pretrain_corpus(
 
 
 @dataclass
-class PretrainOutput:
-    """What a pretraining model returns for one padded batch of B sequences (T tokens, d_max).
-
-    recon: `[B,T,d]` predicted standardized features of every token.
-    translation: `[B,T,d]` token t's features predicted from the OTHER
-        modality's tokens only (the model's job to enforce via attention).
-    z_abs, z_res: `[B,D]` parcel embeddings of the absolute and peer-residual views.
-    """
-
-    recon: torch.Tensor
-    translation: torch.Tensor
-    z_abs: torch.Tensor
-    z_res: torch.Tensor
-
-
-@dataclass
 class PretrainResult:
     history: list[dict[str, float]]  # one dict per epoch: total, reconstruction, translation, ...
     wall_clock_s: float  # cumulative across resumes
@@ -241,6 +226,7 @@ def _batch(corpus: PretrainCorpus, idxs: list[int], epoch: int, cfg: DictConfig)
         "features": feats * ~hidden,  # model input: hidden cells zeroed
         "target": feats,
         "modality": _pad_field(seqs, "modality", max_len, torch.int64),
+        "quality": _pad_field(seqs, "quality", max_len, torch.int64),
         "tau": _pad_field(seqs, "tau", max_len, torch.float32),
         "token_mask": tmask,
         "hidden": hidden,
@@ -298,8 +284,9 @@ def pretrain(
         fold: the fold the `corpus` was restricted to (T-071). Checked, not trusted:
             a corpus season outside `fold.train_seasons` raises `LeakageError`.
         corpus: from `build_pretrain_corpus`.
-        model: `model(features, modality, tau, token_mask, hidden) -> PretrainOutput`
-            on padded `[B,T,d]` batches; hidden cells arrive zeroed in `features`.
+        model: `model.pretrain_forward(features, modality, tau, quality, token_mask, hidden)
+            -> PretrainOutput` (or the module's own `forward` with that signature) on padded
+            `[B,T,d]` batches; hidden cells arrive zeroed in `features`.
         out_dir: holds `last.pt` (model/optimizer/scheduler/history, written atomically
             each epoch).
         resume: continue from `out_dir/last.pt` if present. Per-epoch order and masks
@@ -365,6 +352,7 @@ def pretrain(
             }
         )
         model.train()
+        fwd = getattr(model, "pretrain_forward", model)  # PACT exposes the contract as a method
         for epoch in range(start_epoch, epochs):
             torch.manual_seed(int(cfg.seed) * 100_003 + epoch)
             order = np.random.default_rng([int(cfg.seed), epoch]).permutation(len(corpus)).tolist()
@@ -372,7 +360,14 @@ def pretrain(
             n_batches = 0
             for k in range(0, len(order), bs):
                 b = _batch(corpus, order[k : k + bs], epoch, cfg)
-                out = model(b["features"], b["modality"], b["tau"], b["token_mask"], b["hidden"])
+                out = fwd(
+                    b["features"],
+                    b["modality"],
+                    b["tau"],
+                    b["quality"],
+                    b["token_mask"],
+                    b["hidden"],
+                )
                 total, parts = _losses(out, b, cfg)
                 if "contrastive" not in parts:
                     skipped += 1

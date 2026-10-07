@@ -133,7 +133,7 @@ class _Toy(torch.nn.Module):
         self.vr = torch.nn.Linear(d, 8)
         self.calls, self.crash_after = 0, crash_after
 
-    def forward(self, features, modality, tau, token_mask, hidden):  # noqa: ANN001
+    def forward(self, features, modality, tau, quality, token_mask, hidden):  # noqa: ANN001
         self.calls += 1
         if self.crash_after is not None and self.calls > self.crash_after:
             raise RuntimeError("simulated crash")
@@ -287,3 +287,37 @@ def test_n_params_and_config_roundtrip(tmp_path: Path) -> None:
     assert res.n_params == sum(p.numel() for p in model.parameters())
     assert math.isfinite(res.history[-1]["total"])
     assert copy.deepcopy(res.history) == res.history
+
+
+def test_real_pact_model_runs_through_the_pretraining_loop(tmp_path: Path) -> None:
+    """The M13 model satisfies the pretraining contract end to end and the loss falls."""
+    from pact.models.pact.model import PACT
+
+    mcfg = OmegaConf.to_container(OmegaConf.load(Path("configs/model/pact.yaml")))
+    assert isinstance(mcfg, dict)
+    mcfg.update(
+        {
+            "d_model": 48,
+            "n_cross": 2,
+            "n_intra": 1,
+            "mil_attn_dim": 16,
+            "dropout": 0.0,
+            "drop_path": 0.0,
+            "modality_dropout": 0.0,
+        }
+    )
+    cfg = _cfg(epochs=8, batch_size=12, lr=0.003)
+    torch.manual_seed(0)
+    model = PACT(OmegaConf.create(mcfg))
+    res = pretrain(
+        cfg,
+        _fold(),
+        _corpus(cfg=cfg),
+        model,
+        tmp_path / "pact",
+        tracking_uri=f"file:{tmp_path / 'mlruns'}",
+    )
+    h = res.history
+    assert len(h) == 8 and all(abs(v) < 1e6 for row in h for v in row.values())
+    assert set(h[0]) >= {"reconstruction", "translation", "contrastive", "total"}
+    assert h[-1]["total"] < h[0]["total"]

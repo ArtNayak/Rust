@@ -888,26 +888,27 @@ class PACT(nn.Module):
     #             forecast_logits, recon, embeddings
 ```
 
-### Pretraining model contract (T-074, written 2026-10-08)
+### Pretraining model contract (T-074, written 2026-10-08; amended T-082)
 
-`training.pretrain.pretrain` drives any `nn.Module` with this forward signature; `PACT` (or a wrapper over `PACTEncoder` + `ReconstructionHead`) must implement it:
+`training.pretrain.pretrain` calls `model.pretrain_forward(...)` (or the module's own `forward` with this signature if it has no such method). `PACT.pretrain_forward` implements it:
 
 ```python
-def forward(self, features, modality, tau, token_mask, hidden) -> PretrainOutput
+def pretrain_forward(self, features, modality, tau, quality, token_mask, hidden) -> PretrainOutput
 # features  [B,T,28] float32  standardized (fold Normalizer); cells where hidden is True arrive ZEROED
 # modality  [B,T]    int64    Modality codes (sar=0, opt=1, met=2)
 # tau       [B,T]    float32  GDD since sowing (raw, never normalized)
+# quality   [B,T]    int64    QualityFlag codes (added at T-082; the first version of the contract omitted it)
 # token_mask[B,T]    bool     True = real token; padding must receive no attention
-# hidden    [B,T,28] bool     True = hidden cell (a T-072 Mask); a learned mask embedding may use it
-@dataclass PretrainOutput:
-    recon       [B,T,28]  predicted standardized features of every token
+# hidden    [B,T,28] bool     True = hidden cell (a T-072 Mask); the model also zeroes it itself and
+#                             receives it as a learned embedding (`hidden_proj`)
+@dataclass PretrainOutput:        # defined in models/pact/model.py (models must not import training)
+    recon       [B,T,28]  predicted standardized features of every token (absolute view)
     translation [B,T,28]  each token's features predicted from the OTHER modality's tokens only
-                          (the model must enforce this, e.g. by an attention mask)
-    z_abs       [B,D]     parcel embedding, absolute view
-    z_res       [B,D]     parcel embedding, peer-residual view
+    z_abs       [B,D]     parcel embedding, absolute view (residual columns zeroed)
+    z_res       [B,D]     parcel embedding, residual-only view
 ```
 
-Only the first `len(modality_features)` slots of a token are meaningful; the loss scores only each modality's `NORMALIZED_FEATURES` columns (`training.losses.target_cell_mask`). `linear_probe` takes a frozen `embed(BagSample) -> [D]` callable instead.
+`PACT` realises it with four encoder passes per step: (1) reconstruction on the absolute view; (2) one batched pass per translation direction in which only the source modality's features are visible AND only source tokens are attended as keys, so a target token's own features cannot reach its prediction (tested by perturbation); (3) a residual-columns-only pass for `z_res`. Residual columns are the `peer_resid_*` / `self_resid_*` slots (SAR 12-13, optical 25-27). Only the first `len(modality_features)` slots of a token are meaningful; the loss scores only each modality's `NORMALIZED_FEATURES` columns (`training.losses.target_cell_mask`). `linear_probe` takes a frozen `embed(BagSample) -> [D]` callable instead.
 
 **Hyperparameters (ADR-0015):** `d_model=192`, depth 8 (2 intra + 6 cross), heads 6, FFN 4×, pre-LN, dropout 0.1, stochastic depth 0.1, max_len 128, ≈7.5M params.
 

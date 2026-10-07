@@ -247,14 +247,23 @@ class PACTEncoder(nn.Module):
         tau: torch.Tensor,
         quality: torch.Tensor,
         token_mask: torch.Tensor,
+        extra: torch.Tensor | None = None,
+        modality_dropout_on: bool = True,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """`features [N,T,28]`, `modality/tau/quality/token_mask [N,T]` -> `(h [N,T,d], mask)`.
 
         `mask` is the effective token mask after modality dropout; reductions over
-        tokens (pooling, losses) must use it, not the input mask.
+        tokens (pooling, losses) must use it, not the input mask. `extra [N,T,d]` is an
+        optional additive embedding (pretraining's hidden-cell embedding);
+        `modality_dropout_on=False` skips modality dropout (pretraining's translation and
+        residual-view passes, where the visible modalities are chosen explicitly).
         """
-        mask = self.apply_modality_dropout(modality, token_mask)
+        mask = (
+            self.apply_modality_dropout(modality, token_mask) if modality_dropout_on else token_mask
+        )
         h = self.embed(features, modality, tau, quality)
+        if extra is not None:
+            h = h + extra
         h = self.stage_a(h, tau, modality, mask)
         for blk in self.cross:
             h = blk(h, tau, modality, mask)

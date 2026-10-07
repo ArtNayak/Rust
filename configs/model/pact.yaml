@@ -37,3 +37,8 @@ modality_dropout: 0.15
 mil_attn_dim: 128 # Ilse et al. 2018 default
 head: corn # corn | binary (ablation A4)
 n_severity_levels: 5 # ADR-0010
+# T-082 auxiliary heads (each independently disableable). forecast_head is OFF by default: this
+# corpus has no 14-day-ahead label, so there is nothing to train it on.
+instance_head: true
+forecast_head: false
+recon_head: true

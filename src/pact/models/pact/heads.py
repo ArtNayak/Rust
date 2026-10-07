@@ -78,3 +78,45 @@ def build_head(kind: str, d_in: int, n_classes: int = 5) -> CORNHead | BinaryHea
         stage="models",
         reason_code="unknown_head",
     )
+
+
+# --- T-082: auxiliary heads ---------------------------------------------------
+
+
+class InstanceHead(nn.Module):
+    """One logit per instance from its embedding (weak auxiliary; see ADR-0009 caveat)."""
+
+    def __init__(self, d_in: int) -> None:
+        super().__init__()
+        self.fc = nn.Linear(d_in, 1)
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        """`z [B,I,d]` -> `[B,I]`."""
+        return self.fc(z).squeeze(-1)
+
+
+class ForecastHead(nn.Module):
+    """14-day-ahead auxiliary logit from the bag embedding (secondary comparability only)."""
+
+    def __init__(self, d_in: int) -> None:
+        super().__init__()
+        self.fc = nn.Linear(d_in, 1)
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        """`z [B,d]` -> `[B,1]`."""
+        return self.fc(z)
+
+
+class ReconstructionHead(nn.Module):
+    """Per-token decoder: token embedding -> `d_out` standardized feature values.
+
+    Used twice by pretraining (reconstruction and cross-modal translation).
+    """
+
+    def __init__(self, d_in: int, d_out: int = 28) -> None:
+        super().__init__()
+        self.net = nn.Sequential(nn.Linear(d_in, d_in), nn.GELU(), nn.Linear(d_in, d_out))
+
+    def forward(self, h: torch.Tensor) -> torch.Tensor:
+        """`h [N,T,d]` -> `[N,T,d_out]`."""
+        return self.net(h)
