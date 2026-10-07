@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-078 - Multi-scale attention (M13, ADR-0015 / ADR-0008, lever L2)
+**Status:** DONE
+**Started:** 2026-10-08
+**Scope note:** PACT code; synthetic fixtures only for tests. Benchmark lock WAIVED, B6 untouched.
+
+**Plan**
+- Files modified: `src/pact/models/pact/attention.py` (add `MultiScaleAttention`, `windows_from_groups`), `tests/unit/models/test_pact_attention.py`, `configs/model/pact.yaml` (scale groups, attention dropout), `PROGRESS.md`
+- Files created: none
+- Public API: `MultiScaleAttention(d_model, windows_gdd, bias_hidden, bias_tau_scale_gdd, bias_max, use_pair_bias, dropout)`; `forward(x[N,L,d], tau[N,L], modality[N,L], key_mask[N,L], same_modality_only=False, return_attn=False) -> [N,L,d]` (and the weights `[N,H,L,L]` when asked). Head h may attend to key j from query i only if j is a real token and `|tau_i - tau_j| <= windows_gdd[h]` (global = no limit); logits = `QK/sqrt(dh) + ContinuousTimeBias(tau_i-tau_j)[h] + ModalityPairBias[h, m_i, m_j]`. `windows_from_groups(groups)` expands the config's four scale groups to one window per head.
+- Contracts touched: none (C-09/C-10 mask semantics read).
+- Tests: masked attention on a padded batch equals attention on the truncated input (and is independent of padding garbage); padded keys get exactly zero weight and real rows sum to 1; window boundaries are in GDD (a pair 1 GDD inside a window is seen, 1 GDD outside is not, per head group; the global head sees an arbitrarily distant pair); the 4 groups x 6 heads layout matches the config; `same_modality_only` blocks cross-modal keys; a lone real token yields a finite output; gradients reach both bias modules.
+- Risks: (1) window sizes (36 / 84 / 168 GDD, global) come from ADR-0008's 'roughly 3, 7 and 14 days' at about 12 GDD/day, a first-use conversion, not tuned; (2) head split 2/2/1/1 across the four groups is my choice (ADR says only '6 heads in 4 groups'); (3) full L x L logits per head: fine at L<=128.
+- Defaults assumed: groups short 2 heads/36 GDD, medium 2/84, long 1/168, global 1; attention dropout 0.1 (ADR-0015 dropout). Not tuned.
+
+**Actual (T-078)**
+- What was built: `MultiScaleAttention` and `windows_from_groups` in `src/pact/models/pact/attention.py`; `attn_scale_groups` and `dropout` in `configs/model/pact.yaml`; 7 new tests (16 in the file, loading the YAML).
+- Deviations from plan: none.
+- Decisions taken: padded query rows may attend to themselves only (so no row is fully masked and no NaN appears); they are ignored downstream. Attention weights are built from full `[N,H,L,L]` logits, which is fine at L <= 128.
+- Defaults assumed: short 2 heads / 36 GDD, medium 2 / 84, long 1 / 168, global 1; dropout 0.1. The day-to-GDD conversion (about 12 GDD/day) and the 2/2/1/1 head split are first-use choices, not tuned.
+- Verification: universal checklist. Falsifiability in the throwaway worktree (baseline 16 pass): 7 breakages each fail a test (key mask ignored -> 2; windows read as days -> 1; no windows -> 1; same_modality_only ignored -> 1; mask applied after softmax -> 2; no self-attention allowance -> 1; time bias dropped -> 1).
+- DoD: 'Masked attention equals attention on truncated input' -> met (padding holds junk taus that fall inside real windows, outputs match to 1e-5 and are independent of the padding). 'Window boundaries in GDD, not days' -> met (keys at 35/37, 83/85, 167/169 and 5000 GDD seen or blocked exactly per head group). 'Availability mask applied' -> met (padded keys get exactly zero weight, real rows sum to 1).
+- Amendment compliance: synthetic tensors only; no tuning; B6 untouched.
+
 ### T-077 - Continuous-time attention bias (M13, ADR-0008, lever L1)
 **Status:** DONE
 **Started:** 2026-10-08
@@ -4876,7 +4899,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 |---|---|---|
 | T-076 Embeddings | DONE (2026-10-08) | `models/pact/embedding.py`: ModalityProjection, ThermalTimeEncoding (continuous Fourier, F=32), QualityEmbedding. Synthetic tensors only, under the 2026-10-08 code-before-freeze amendment. 13 tests, 6 mutations caught. |
 | T-077 Continuous-time bias | DONE (2026-10-08) | `ContinuousTimeBias` (tanh MLP, squashed to +/-4.0) + `ModalityPairBias`. Synthetic only. 9 tests, 5 mutations caught. |
-| T-078 Multi-scale attention | TODO | Lever L2 |
+| T-078 Multi-scale attention | DONE (2026-10-08) | `MultiScaleAttention`: 6 heads / 4 groups (2/2/1/1; 36/84/168 GDD, global), time + pair bias, padding gets zero weight. Synthetic only. 16 tests in file, 7 mutations caught. |
 | T-079 Encoder | TODO | |
 | T-080 Gated-attention MIL | TODO | Lever L3 |
 | T-081 CORN ordinal head | TODO | Lever L4 |

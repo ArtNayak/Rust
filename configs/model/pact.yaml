@@ -16,3 +16,12 @@ n_heads: 6
 bias_hidden: 32
 bias_tau_scale_gdd: 500.0 # delta-tau is divided by this before the MLP
 bias_max: 4.0 # |bias| <= this for any delta-tau (tanh squash)
+# T-078 MultiScaleAttention: 6 heads in 4 temporal-scale groups; windows in GDD-equivalents
+# (ADR-0008: roughly 3 / 7 / 14 days at ~12 GDD/day). Head split 2/2/1/1 and the day->GDD
+# conversion are first-use choices, not tuned. window_gdd null = global.
+attn_scale_groups:
+  - {name: short, heads: 2, window_gdd: 36.0}
+  - {name: medium, heads: 2, window_gdd: 84.0}
+  - {name: long, heads: 1, window_gdd: 168.0}
+  - {name: global, heads: 1, window_gdd: null}
+dropout: 0.1
