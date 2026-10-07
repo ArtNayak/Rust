@@ -1,4 +1,4 @@
-"""Pretraining — M14. T-071 (this file so far): the unlabelled corpus. ADR-0017.
+"""Pretraining — M14, ADR-0017. T-071: the unlabelled corpus. T-074: the loop. T-075: linear probe.
 
 The corpus is every (parcel, season) whose observations lie in the fold's
 **train domain** — `fold.train_districts` × `fold.train_seasons` — minus any
@@ -16,18 +16,43 @@ never silently dropped or imputed (R7).
 
 from __future__ import annotations
 
+import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+import numpy as np
+import torch
 from torch.utils.data import Dataset
 
-from pact.core.exceptions import PactError
+from pact.core.exceptions import LeakageError, PactError
 from pact.core.logging import get_logger
-from pact.datasets.tokenize import TokenSequence, tokenize_parcel
+from pact.core.paths import get_paths
+from pact.core.seeds import set_all_seeds
+from pact.core.types import Modality
+from pact.datasets.tokenize import _D_MAX, TokenSequence, pad_and_mask, tokenize_parcel
+from pact.training.losses import (
+    contrastive_loss,
+    cross_modal_pairs,
+    cross_modal_translation_loss,
+    reconstruction_loss,
+)
+from pact.training.masking import (
+    compose_masks,
+    date_block_mask,
+    modality_mask,
+    random_token_mask,
+    spectral_group_mask,
+)
+from pact.training.schedulers import warmup_cosine
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
     import pandas as pd
     from omegaconf import DictConfig
 
+    from pact.datasets.bagset import BagSample
     from pact.splits.normalize import Normalizer
     from pact.splits.regimes import Fold
 
@@ -136,3 +161,310 @@ def build_pretrain_corpus(
         fold.fold_id,
     )
     return PretrainCorpus(groups, normalizer, cfg, n_unanchored)
+
+
+# --- T-074: the pretraining loop -------------------------------------------
+
+
+@dataclass
+class PretrainOutput:
+    """What a pretraining model returns for one padded batch of B sequences (T tokens, d_max).
+
+    recon: `[B,T,d]` predicted standardized features of every token.
+    translation: `[B,T,d]` token t's features predicted from the OTHER
+        modality's tokens only (the model's job to enforce via attention).
+    z_abs, z_res: `[B,D]` parcel embeddings of the absolute and peer-residual views.
+    """
+
+    recon: torch.Tensor
+    translation: torch.Tensor
+    z_abs: torch.Tensor
+    z_res: torch.Tensor
+
+
+@dataclass
+class PretrainResult:
+    history: list[dict[str, float]]  # one dict per epoch: total, reconstruction, translation, ...
+    wall_clock_s: float  # cumulative across resumes
+    epochs_run: int
+    checkpoint: Path
+    n_params: int
+    skipped_contrastive_batches: int = 0
+    config: dict[str, object] = field(default_factory=dict)
+
+
+_DIRECTIONS = ((Modality.SAR, Modality.OPT), (Modality.OPT, Modality.SAR))
+
+
+def _pad_field(
+    seqs: list[TokenSequence], name: str, max_len: int, dtype: torch.dtype
+) -> torch.Tensor:
+    out = torch.zeros(len(seqs), max_len, dtype=dtype)
+    for i, s in enumerate(seqs):
+        out[i, : len(s)] = getattr(s, name)
+    return out
+
+
+def _structured_mask(seq: TokenSequence, rng: np.random.Generator) -> torch.Tensor:
+    """The four ADR-0017 strategies at their default rates, OR-composed."""
+    return compose_masks(
+        random_token_mask(seq, rng),
+        date_block_mask(seq, rng),
+        modality_mask(seq, rng),
+        spectral_group_mask(seq, rng),
+    )
+
+
+def _batch(corpus: PretrainCorpus, idxs: list[int], epoch: int, cfg: DictConfig) -> dict:
+    """Pad, mask and pair one batch. A sample's mask depends only on (seed, epoch, corpus index)."""
+    max_len = int(cfg.pretrain.max_len)
+    seqs = [corpus[i] for i in idxs]
+    feats, tmask = pad_and_mask(seqs, max_len)
+    hidden = torch.zeros(len(seqs), max_len, _D_MAX, dtype=torch.bool)
+    for b, (i, s) in enumerate(zip(idxs, seqs, strict=True)):
+        rng = np.random.default_rng([int(cfg.seed), epoch, i])
+        hidden[b, : len(s)] = _structured_mask(s, rng)
+    tol = float(cfg.pretrain.translation_tau_tol_gdd)
+    pairs = {
+        tgt: [cross_modal_pairs(s, src, tgt, tol)[1] for s in seqs] for src, tgt in _DIRECTIONS
+    }
+    return {
+        "features": feats * ~hidden,  # model input: hidden cells zeroed
+        "target": feats,
+        "modality": _pad_field(seqs, "modality", max_len, torch.int64),
+        "tau": _pad_field(seqs, "tau", max_len, torch.float32),
+        "token_mask": tmask,
+        "hidden": hidden,
+        "pairs": pairs,
+    }
+
+
+def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor, dict[str, float]]:
+    w = cfg.pretrain.loss_weights
+    target = b["target"]
+    parts: dict[str, torch.Tensor] = {
+        "reconstruction": reconstruction_loss(out.recon, target, b["hidden"], b["modality"])
+    }
+    per_dir = []
+    for tgt, idx_list in b["pairs"].items():
+        rows = [(bi, idx) for bi, idx in enumerate(idx_list) if len(idx)]
+        if not rows:
+            continue
+        pred = torch.cat([out.translation[bi, idx] for bi, idx in rows])
+        true = torch.cat([target[bi, idx] for bi, idx in rows])
+        per_dir.append(
+            cross_modal_translation_loss(pred, true, torch.ones(len(pred), dtype=torch.bool), tgt)
+        )
+    if per_dir:
+        parts["translation"] = torch.stack(per_dir).mean()
+    if out.z_abs.shape[0] >= 2:
+        parts["contrastive"] = contrastive_loss(
+            out.z_abs, out.z_res, float(cfg.pretrain.contrastive_temperature)
+        )
+    total = torch.stack([float(w[k]) * v for k, v in parts.items()]).sum()
+    return total, {k: float(v.detach()) for k, v in parts.items()}
+
+
+def _save(path: Path, state: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    torch.save(state, tmp)
+    tmp.replace(path)  # atomic: a crash mid-write never leaves a torn last.pt
+
+
+def pretrain(
+    cfg: DictConfig,
+    fold: Fold,
+    corpus: PretrainCorpus,
+    model: torch.nn.Module,
+    out_dir: Path,
+    *,
+    resume: bool = True,
+    tracking_uri: str | None = None,
+) -> PretrainResult:
+    """Structured cross-modal MAE pretraining (ADR-0017): AdamW, warmup + cosine.
+
+    Args:
+        cfg: reads `seed` and the `pretrain` block (lr, weight_decay, warmup_epochs,
+            epochs, batch_size, max_len, loss_weights, translation/contrastive settings).
+        fold: the fold the `corpus` was restricted to (T-071). Checked, not trusted:
+            a corpus season outside `fold.train_seasons` raises `LeakageError`.
+        corpus: from `build_pretrain_corpus`.
+        model: `model(features, modality, tau, token_mask, hidden) -> PretrainOutput`
+            on padded `[B,T,d]` batches; hidden cells arrive zeroed in `features`.
+        out_dir: holds `last.pt` (model/optimizer/scheduler/history, written atomically
+            each epoch).
+        resume: continue from `out_dir/last.pt` if present. Per-epoch order and masks
+            derive from `(seed, epoch)` alone, so a resumed run equals an uninterrupted one.
+        tracking_uri: MLflow store; default `<outputs>/mlruns`.
+
+    Returns:
+        `PretrainResult` with per-epoch losses and cumulative wall-clock seconds.
+    """
+    if not isinstance(corpus, PretrainCorpus):
+        raise PactError(
+            "pretrain: corpus must come from build_pretrain_corpus (fold-restricted, label-free).",
+            stage=_STAGE,
+            reason_code="corpus_not_fold_restricted",
+        )
+    stray = sorted({s for _, s in corpus.keys} - set(fold.train_seasons))
+    if stray:
+        raise LeakageError(
+            f"pretrain: corpus has season(s) {stray} outside fold.train_seasons.",
+            stage=_STAGE,
+            reason_code="corpus_outside_train_domain",
+        )
+
+    p = cfg.pretrain
+    epochs, bs = int(p.epochs), int(p.batch_size)
+    set_all_seeds(int(cfg.seed))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    opt = torch.optim.AdamW(model.parameters(), lr=float(p.lr), weight_decay=float(p.weight_decay))
+    steps_per_epoch = -(-len(corpus) // bs)
+    sched = warmup_cosine(opt, int(p.warmup_epochs) * steps_per_epoch, epochs * steps_per_epoch)
+
+    ckpt = out_dir / "last.pt"
+    history: list[dict[str, float]] = []
+    elapsed, start_epoch, skipped = 0.0, 0, 0
+    if resume and ckpt.exists():
+        st = torch.load(ckpt, weights_only=True)
+        model.load_state_dict(st["model"])
+        opt.load_state_dict(st["opt"])
+        sched.load_state_dict(st["sched"])
+        history, elapsed = st["history"], st["elapsed"]
+        start_epoch, skipped = st["epoch"], st["skipped"]
+
+    import mlflow  # lazy: slow import
+
+    mlflow.set_tracking_uri(tracking_uri or f"file:{get_paths(cfg).outputs / 'mlruns'}")
+    mlflow.set_experiment("pact-pretrain")
+    t0 = time.perf_counter()
+    n_params = sum(q.numel() for q in model.parameters())
+    wall = elapsed
+    with mlflow.start_run(run_name=f"{fold.regime}-fold{fold.fold_id}"):
+        mlflow.log_params(
+            {
+                "regime": fold.regime,
+                "fold_id": fold.fold_id,
+                "seed": int(cfg.seed),
+                "n_params": n_params,
+                "n_corpus": len(corpus),
+                "epochs": epochs,
+                "batch_size": bs,
+                "lr": float(p.lr),
+                "start_epoch": start_epoch,
+            }
+        )
+        model.train()
+        for epoch in range(start_epoch, epochs):
+            torch.manual_seed(int(cfg.seed) * 100_003 + epoch)
+            order = np.random.default_rng([int(cfg.seed), epoch]).permutation(len(corpus)).tolist()
+            sums: dict[str, float] = {}
+            n_batches = 0
+            for k in range(0, len(order), bs):
+                b = _batch(corpus, order[k : k + bs], epoch, cfg)
+                out = model(b["features"], b["modality"], b["tau"], b["token_mask"], b["hidden"])
+                total, parts = _losses(out, b, cfg)
+                if "contrastive" not in parts:
+                    skipped += 1
+                opt.zero_grad()
+                total.backward()
+                opt.step()
+                sched.step()
+                parts["total"] = float(total.detach())
+                for name, v in parts.items():
+                    sums[name] = sums.get(name, 0.0) + v
+                n_batches += 1
+            row = {name: v / n_batches for name, v in sums.items()}
+            history.append(row)
+            wall = elapsed + time.perf_counter() - t0
+            mlflow.log_metrics({f"pretrain/{k}": v for k, v in row.items()}, step=epoch)
+            _save(
+                ckpt,
+                {
+                    "model": model.state_dict(),
+                    "opt": opt.state_dict(),
+                    "sched": sched.state_dict(),
+                    "history": history,
+                    "elapsed": wall,
+                    "epoch": epoch + 1,
+                    "skipped": skipped,
+                },
+            )
+        mlflow.log_metric("pretrain/wall_clock_s", wall)
+    _LOGGER.info("pretrain done: %d epochs, %.1fs wall-clock", len(history), wall)
+    return PretrainResult(history, wall, len(history), ckpt, n_params, skipped)
+
+
+# --- T-075: linear probe (Gate G6 input) -----------------------------------
+
+
+def linear_probe(
+    embed: Callable[[BagSample], np.ndarray | torch.Tensor],
+    fold: Fold,
+    bags: pd.DataFrame,
+    obs: pd.DataFrame,
+    normalizer: Normalizer,
+    cfg: DictConfig,
+) -> dict[str, float | int]:
+    """Frozen-encoder linear probe on a held-out VALIDATION fold (ADR-0017, Gate G6).
+
+    Embeds every train bag and every val bag with `embed` (run under
+    `torch.inference_mode`, so a pretrained encoder cannot receive gradients),
+    fits standardisation + a class-balanced multinomial logistic regression on
+    the TRAIN embeddings only, and scores the VAL bags. The fold's test bags are
+    never built into a dataset, so they are never embedded or scored.
+
+    Args:
+        embed: frozen `BagSample -> [D]` embedding (e.g. the pretrained encoder,
+            instance embeddings pooled to a bag vector).
+        fold, bags, obs, normalizer, cfg: as for `BagDataset` (T-058).
+
+    Returns:
+        `balanced_accuracy` and `macro_f1` on the val bags (severity classes as
+        labelled), plus `n_train`, `n_val`. This is the probe half of G6: it is
+        compared with a from-scratch fine-tuned model by the caller (T-084).
+
+    Raises:
+        PactError: no val bags (`probe_no_val_bags`) or fewer than two train
+            classes (`probe_single_class`) — a probe cannot be fit or scored.
+    """
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+
+    from pact.datasets.bagset import BagDataset
+    from pact.evaluation.metrics import balanced_accuracy, macro_f1
+
+    def embed_split(split: str) -> tuple[np.ndarray, np.ndarray]:
+        ds = BagDataset(bags, obs, fold, split, normalizer, cfg)
+        xs, ys = [], []
+        with torch.inference_mode():
+            for i in range(len(ds)):
+                sample = ds[i]
+                xs.append(np.asarray(embed(sample), dtype=np.float64).reshape(-1))
+                ys.append(sample.label)
+        return (np.stack(xs) if xs else np.zeros((0, 0))), np.asarray(ys, dtype=int)
+
+    x_tr, y_tr = embed_split("train")
+    x_va, y_va = embed_split("val")
+    if len(y_va) == 0:
+        raise PactError(
+            "linear_probe: fold has no val bags.", stage=_STAGE, reason_code="probe_no_val_bags"
+        )
+    if len(set(y_tr.tolist())) < 2:
+        raise PactError(
+            "linear_probe: train bags have a single class.",
+            stage=_STAGE,
+            reason_code="probe_single_class",
+        )
+    scaler = StandardScaler().fit(x_tr)
+    clf = LogisticRegression(
+        class_weight="balanced", C=1.0, max_iter=1000, random_state=int(cfg.seed)
+    )
+    clf.fit(scaler.transform(x_tr), y_tr)
+    pred = clf.predict(scaler.transform(x_va))
+    return {
+        "balanced_accuracy": balanced_accuracy(y_va, pred),
+        "macro_f1": macro_f1(y_va, pred),
+        "n_train": len(y_tr),
+        "n_val": len(y_va),
+    }

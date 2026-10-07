@@ -23,6 +23,49 @@
 - Verification: universal checklist run (DoD, tests, ruff, mypy, no undeclared files, no TODOs). Falsifiability: 5 mutations each fail >=1 test (padding/code columns scored -> 2 fail; no pairing tolerance -> 1; translation ignores pair mask -> 1; contrastive positives misaligned -> 2; NaN on empty mask -> 1). Leakage checklist: no statistic is computed from any data, no fold artifact is read or fitted, pairs are formed within a single parcel-season; the losses take no labels. Scientific-integrity checklist: n/a, no model result produced.
 - DoD: 'each loss decreases on a fixture' -> met (reconstruction, translation, contrastive all fall >50% on tiny linear fixtures). 'translation predictions correlate with truth on held-out data' -> met on a synthetic fixture (r>0.8, held-out MSE/var<0.3 on parcels not in training; shuffled control has no skill). NOT yet shown on real data or the real PACT encoder, which does not exist yet (models/pact is empty); that is T-074/T-075.
 
+### T-074 — Pretraining loop (M14, ADR-0017)
+**Status:** DONE (toy-model evidence only; real encoder pending T-079)
+**Started:** 2026-10-08
+
+**Plan**
+- Files created: `src/pact/training/schedulers.py` (declared), `tests/unit/training/test_pretrain_loop.py`
+- Files modified: `src/pact/training/pretrain.py` (add `pretrain`, `PretrainResult`, `PretrainOutput`), `configs/config.yaml` (`pretrain:` hyperparameters), `docs/02-MODULES.md` (M14 `pretrain` signature), `PROGRESS.md`
+- Public API: `pretrain(cfg, fold, corpus, model, out_dir, *, resume=True, tracking_uri=None) -> PretrainResult`; `warmup_cosine(optimizer, warmup_steps, total_steps) -> LambdaLR`; `PretrainOutput(recon, translation, z_abs, z_res)`. The model contract is `model(features, modality, tau, token_mask, hidden) -> PretrainOutput` over padded `[B,T,d]` batches (hidden cells zeroed in `features`; `translation[b,t]` = token t's features predicted from the OTHER modality's tokens only).
+- Contracts touched: C-09 `TokenSequence` (read), `result.json` C-xx not written (pretraining writes a checkpoint + MLflow run only).
+- Tests: warmup-cosine schedule shape (linear warmup, peak = lr, cosine to 0); loss decreases / converges on a toy model with a planted cross-modal signal; resume from a mid-run checkpoint reproduces the uninterrupted run exactly; MLflow run holds per-epoch losses and wall clock; wall clock > 0 and survives resume; fold-restriction (a corpus not built by `build_pretrain_corpus` is refused); batch of 1 skips the contrastive term rather than crashing; per-sample masks are independent of batch size.
+- Risks: (1) the real PACT encoder (T-076..T-079, Phase 7) does not exist, so the loop is verified only on a toy model, and the model contract above is MY proposal that the encoder must implement; (2) loss weights for pretraining are not specified anywhere; (3) `import mlflow` is slow, kept lazy.
+- Defaults assumed: loss weights reconstruction 1.0 / translation 1.0 / contrastive 0.1 (ADR-0017 calls the contrastive term 'light'); `pretrain.max_len` 128 (ADR-0015); AdamW betas left at torch defaults; cosine decays to 0. All logged below, none tuned.
+
+**Actual (T-074)**
+- What was built: `pretrain()` + `PretrainOutput`/`PretrainResult` in `training/pretrain.py`; `training/schedulers.py` `warmup_cosine`; `pretrain:` hyperparameters in `configs/config.yaml`; M14 signatures amended. AdamW + 10-epoch warmup + cosine, per-sample masks keyed on (seed, epoch, corpus index) so a resumed run equals an uninterrupted one, atomic per-epoch `last.pt`, MLflow per-epoch losses and `wall_clock_s`. 12 tests.
+- Deviations from plan: none in scope. Test fixtures were redesigned twice while writing (not code defects): the first toy model could not reconstruct fully hidden tokens (no cross-token context) and the first data had no shared per-parcel signal, so losses plateaued; the fixture now has a per-parcel latent and a context-pooling toy model. The first resume test built the crashed model before seeding, so inits differed; fixed.
+- Decisions taken: the model contract (`PretrainOutput`, padded `[B,T,d]`, hidden cells zeroed in the input) is my proposal for the M13 encoder to implement; a final batch of 1 skips the contrastive term and is counted in `skipped_contrastive_batches`; each `pretrain` call opens a new MLflow run (a resumed run is a second run with `start_epoch` logged); a corpus season outside `fold.train_seasons` raises `LeakageError`.
+- Defaults assumed: loss weights reconstruction 1.0 / translation 1.0 / contrastive 0.1; max_len 128; AdamW betas torch defaults; cosine to 0; resume on by default. None tuned.
+- Verification: universal checklist (ruff, format, mypy, import rules, no undeclared files). Leakage checklist: corpus fold-restricted (T-071) and re-checked in `pretrain`; no statistic fitted. Falsifiability: 5 breakages each fail a test (resume ignores checkpoint, masks keyed on batch position, hidden cells not zeroed, season guard removed, no warmup).
+- DoD: Converges -> met on the toy fixture (all four terms fall more than 40% in 60 epochs). Checkpoints resumable -> met (identical history and weights after a simulated mid-epoch crash). Losses in MLflow -> met. Wall-clock recorded -> met, cumulative across resumes. NOT shown: convergence with the real PACT encoder on the real corpus (encoder is Phase 7, T-079).
+
+### T-075 — Linear probe (M14, ADR-0017, Gate G6)
+**Status:** CODE COMPLETE - DoD BLOCKED (needs T-084 baseline)
+**Started:** 2026-10-08
+
+**Plan**
+- Files created: `tests/unit/training/test_linear_probe.py`
+- Files modified: `src/pact/training/pretrain.py` (add `linear_probe`), `docs/02-MODULES.md`, `PROGRESS.md`
+- Public API: `linear_probe(embed, fold, bags, obs, normalizer, cfg) -> dict` where `embed` is a frozen callable bag->vector; fits a class-balanced logistic regression on TRAIN-bag embeddings (embedding scaler fitted on train only) and reports balanced accuracy and macro-F1 on the VAL bags. The test fold is never touched.
+- Contracts touched: C-02 bags, C-07 Fold (read).
+- Tests: probe separates a planted-signal fixture and is at chance on shuffled labels; scaler/classifier fit on train bags only (changing a val bag's embedding does not change the fit); test-fold bag ids never read; frozen encoder gets no gradient / is not modified.
+- Risks: the DoD needs a from-scratch fine-tuned model to compare against; that is T-084 (fine-tuning loop) which itself depends on T-075, and needs the real encoder and real bags. So the Gate G6 comparison CANNOT be evaluated in this session. The protocol also never defines 'non-trivial margin'. T-075 will be recorded as code-complete with the DoD comparison BLOCKED, not done.
+- Defaults assumed: sklearn LogisticRegression, `class_weight='balanced'`, C=1.0 (not tuned).
+
+**Actual (T-075)**
+- What was built: `linear_probe(embed, fold, bags, obs, normalizer, cfg)` in `training/pretrain.py`: embeds train and val bags only (under `torch.inference_mode`), fits StandardScaler + class-balanced LogisticRegression on TRAIN embeddings, returns val balanced accuracy / macro-F1. 7 tests.
+- Deviations from plan: none.
+- Decisions taken: the probe is multiclass on the bag severity label as given (the protocol headline label granularity was not re-checked here); embeddings come from a caller-provided frozen `embed` callable.
+- Defaults assumed: LogisticRegression C=1.0, class_weight='balanced', max_iter 1000, seed from cfg. Not tuned.
+- Verification: universal checklist run. Leakage: test bags never embedded (spy test), scaler and classifier fit on exactly the train rows (monkeypatch spy). Falsifiability: 4 breakages each fail a test (scaler fit on train+val, scoring on the test split, no inference mode, single-class guard removed).
+- DoD: **NOT MET.** The comparison against the from-scratch fine-tuned model and the Gate G6 numbers cannot be produced: that model is T-084 (needs T-079..T-083 and real bags), and T-084 itself depends on T-075. Status: CODE COMPLETE, DoD BLOCKED. **Gate G6 is NOT evaluated and nothing here supports a pass or a fail.** See OBS-045.
+- Whole change: full suite 952 pass, ruff/format/mypy clean, import rules pass.
+
 ### T-092 — Shortcut baselines (M16), pulled forward as a dated reordering
 **Status:** IN_PROGRESS
 **Pulled forward:** 2026-10-07, operator-directed, filed against T-125's real finding (SC1-4
@@ -4732,7 +4775,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-071 Unlabelled corpus | DONE (2026-10-08) | `training/pretrain.py` `build_pretrain_corpus` → `PretrainCorpus` (TokenSequence items, no labels); train-domain districts×seasons minus val/test-bag parcels; label-column guard; floor `datasets.min_pretrain_parcel_seasons`=1e5; unanchored parcel-seasons excluded+counted. 9 tests, 3 mutations caught; 907 pass. Real-store corpus size (≥1e5) not yet measured. |
 | T-072 Structured masking | DONE (2026-10-08) | Lever L6. `training/masking.py`: `Mask` = bool [n,d_max] True=hidden; random_token (exact 60% tokens), date_block (exact 25% of distinct τ dates, runs 1–3, all modalities), modality (15% of samples, one of SAR/opt, only if both present), spectral_group (20% of opt tokens, one of bands/indices/heterogeneity/residuals; quality pair never masked), compose=OR. 11 tests, 4 mutations caught; 918 pass. |
 | T-073 Pretraining objectives | DONE (2026-10-08) | `training/losses.py`: masked reconstruction (standardized columns only), cross-modal translation + `cross_modal_pairs`, symmetric InfoNCE. 15 tests, 5 mutations caught; 933 pass. Synthetic-fixture evidence only. |
-| T-074 Pretraining loop | TODO | |
+| T-074 Pretraining loop | DONE (2026-10-08) | `pretrain()` resumable/MLflow/wall-clock + `warmup_cosine`. Verified on a toy model only; real PACT encoder (T-079) does not exist. |
 | T-075 Linear probe | TODO | Gate G6 |
 
 ### P7 — PACT training
@@ -8072,6 +8115,9 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 > Bugs or concerns noticed outside the current task's scope. Record, do not fix opportunistically.
 
+- **OBS-045 (T-075, 2026-10-08).** Gate G6 cannot be evaluated as written. (a) T-075 DoD compares the probe with a from-scratch fine-tuned model, which is T-084 `finetune(init=None)`, but T-084 depends on T-075: circular in `04-TASKS.md`. (b) `06-EXPERIMENT-PROTOCOL.md` never defines the non-trivial margin G6 requires; it must be fixed by a dated amendment BEFORE any G6 number is seen (R8). (c) The comparison needs the real encoder (T-079), real bags and a Phase-5-locked benchmark. Needs an operator decision: break the cycle (probe vs a from-scratch fine-tune run as a P7 step) and pick the margin.
+- **OBS-046 (T-074, 2026-10-08).** `mypy` hit an INTERNAL ERROR (stale incremental cache, TypeInfo._fullname); `rm -rf .mypy_cache` fixed it. Environment issue, no code impact.
+- **OBS-047 (T-074, 2026-10-08).** The pretrain-loop tests take about 4 minutes (full suite about 7), mostly from a slow first `import mlflow` and 60-epoch convergence fixtures. Not fixed; trim if CI time matters.
 - **OBS-044 (T-073, 2026-10-08).** T-071 and T-072 (done earlier the same day at the operator's 'ignore the rules for now' instruction) have no written plan / plan-vs-actual entries in PROGRESS.md, only table rows. T-071 also added `datasets.min_pretrain_parcel_seasons` and put `build_pretrain_corpus` in `pretrain.py` without an `02-MODULES.md` M14 entry. Backfill when convenient; no code impact.
 
 | ID | Found in | Description | Severity | Status |

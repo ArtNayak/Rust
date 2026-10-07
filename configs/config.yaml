@@ -244,3 +244,16 @@ pretrain:
   translation_tau_tol_gdd: 30.0
   # InfoNCE temperature for the absolute-vs-residual contrastive term.
   contrastive_temperature: 0.1
+  # Schedule (02-MODULES M14 / ADR-0017): AdamW, cosine, 10-epoch warmup.
+  lr: 1.5e-4
+  weight_decay: 0.05
+  warmup_epochs: 10
+  epochs: 300
+  batch_size: 256
+  max_len: 128 # ADR-0015 tokens per parcel-season
+  # Loss weights: not specified by any ADR (first-use defaults, not tuned).
+  # ADR-0017 calls the contrastive term "light".
+  loss_weights:
+    reconstruction: 1.0
+    translation: 1.0
+    contrastive: 0.1
