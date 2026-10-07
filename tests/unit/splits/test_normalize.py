@@ -378,3 +378,26 @@ def test_normalizer_json_roundtrip(tmp_path) -> None:
     assert on_disk["passthrough_cols"] == []  # production fit — nothing degenerate
     assert set(on_disk["center"]) == set(on_disk["scale"]) == set(_COV)
     assert min(on_disk["scale"].values()) > 0
+
+
+def test_fit_normalizer_accepts_default_indexed_bags_frame() -> None:
+    """Regression (T-127): `06_build_splits.py` passes `read_parquet(bags)` -- a
+    RangeIndex frame with a `bag_id` column -- not one indexed by bag_id."""
+    fold = _fold(["p0"], train_bag_ids=["b0"], test_bag_ids=["b2"], val_bag_ids=["b1"])
+    bags = _bags({"b0": ("D1", 2020), "b1": ("D2", 2021), "b2": ("D3", 2022)})
+    obs = pd.concat(
+        [
+            _obs(["p0"], n_per=4, seed=21),
+            pd.DataFrame([_met_row("D1", 2020, t) for t in (18.0, 20.0, 22.0, 24.0)]),
+        ],
+        ignore_index=True,
+    )
+    plain = (
+        bags.reset_index().rename(columns={"index": "bag_id"})
+        if "bag_id" not in bags.columns
+        else bags.reset_index(drop=True)
+    )
+    assert plain.index.name is None and "bag_id" in plain.columns
+    a = fit_normalizer(obs, fold, _cfg(), bags)
+    b = fit_normalizer(obs, fold, _cfg(), plain)
+    assert a.center == b.center and a.scale == b.scale

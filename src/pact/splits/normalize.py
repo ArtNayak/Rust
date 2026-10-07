@@ -187,6 +187,8 @@ def fit_normalizer(
 
     own_parcel = obs["parcel_id"].isin(set(fold.train_parcel_ids))
     own_train_met = pd.Series(False, index=obs.index)
+    if "bag_id" in bags.columns:  # `06_build_splits` hands over a default-indexed C-02 frame
+        bags = bags.set_index("bag_id")
     if {"modality", "district", "season"}.issubset(obs.columns):
         held_out_ids = [*fold.val_bag_ids, *fold.test_bag_ids]
         held_out_cells = {
