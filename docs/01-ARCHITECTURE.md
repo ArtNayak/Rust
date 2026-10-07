@@ -99,6 +99,9 @@ pact/
 │   ├── 07-CONVENTIONS.md
 │   ├── 08-OPEN-QUESTIONS.md
 │   ├── 09-GLOSSARY.md
+│   ├── results/
+│   │   └── benchmark-locked/      # T-070 / G5: the locked B1-B6 + SC1-SC4 predictions, tables
+│   │                              # and MANIFEST (committed, tagged; amendment 2026-10-08)
 │   └── adr/
 │       ├── 00-index.md
 │       ├── 01-engineering.md

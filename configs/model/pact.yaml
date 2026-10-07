@@ -11,3 +11,8 @@ tau_n_freq: 32
 tau_period_max_gdd: 4000.0
 tau_period_min_gdd: 20.0
 n_quality: 3 # QualityFlag: clean / partial / fallback
+# T-077 ContinuousTimeBias / ModalityPairBias. First-use values, not tuned.
+n_heads: 6
+bias_hidden: 32
+bias_tau_scale_gdd: 500.0 # delta-tau is divided by this before the MLP
+bias_max: 4.0 # |bias| <= this for any delta-tau (tanh squash)

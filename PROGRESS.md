@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-077 - Continuous-time attention bias (M13, ADR-0008, lever L1)
+**Status:** DONE
+**Started:** 2026-10-08
+**Scope note:** PACT code; synthetic fixtures only for tests. Benchmark lock WAIVED (amendment 2026-10-08 later), B6 untouched.
+
+**Plan**
+- Files created: `src/pact/models/pact/attention.py` (declared), `tests/unit/models/test_pact_attention.py`
+- Files modified: `configs/model/pact.yaml`, `PROGRESS.md`
+- Public API: `ContinuousTimeBias(n_heads, hidden, tau_scale_gdd, max_bias)`: `delta_tau[...] -> [..., n_heads]`, a 2-layer MLP with a smooth activation whose output is squashed to `[-max_bias, +max_bias]` by `max_bias * tanh(raw / max_bias)`; `ModalityPairBias(n_heads, n_modalities=3)`: learned per-head scalar for each (query modality, key modality) pair, zero-initialised, `(mod_q[...,L], mod_k[...,L]) -> [..., n_heads, L, L]`.
+- Contracts touched: none.
+- Tests: output bounded by `max_bias` over delta-tau in [-1e5, 1e5] GDD including at the extremes; smooth (finite-difference slope bounded, no jumps across zero); per-head outputs distinct; bias is a function of the real separation only (shift invariance of both tokens leaves it unchanged); differentiable; pair bias selects the right (q,k) cell and starts at zero.
+- Risks: (1) the scale (500 GDD) and bound (4.0) are design choices no ADR fixes; (2) a bound that is too small caps how much time separation can matter, too large risks the exploding-bias failure mode the DoD names.
+- Defaults assumed: `bias_hidden=32`, `bias_tau_scale_gdd=500`, `bias_max=4.0`. First-use, not tuned.
+
+**Actual (T-077)**
+- What was built: `ContinuousTimeBias` and `ModalityPairBias` in `src/pact/models/pact/attention.py`; `n_heads`, `bias_hidden`, `bias_tau_scale_gdd`, `bias_max` added to `configs/model/pact.yaml`; 9 tests in `tests/unit/models/test_pact_attention.py` (loads the YAML).
+- Deviations from plan: none.
+- Decisions taken: smooth activation is tanh (a ReLU MLP would be piecewise linear); the bound comes from a final `max_bias * tanh(raw / max_bias)` squash so it holds even for adversarially large weights (test multiplies all weights by 50); the pair table is zero-initialised.
+- Defaults assumed: hidden 32, tau scale 500 GDD, max bias 4.0, 6 heads. First-use values, not tuned.
+- Verification: universal checklist. Leakage: n/a. Falsifiability in the throwaway worktree (baseline 9 pass): 5 breakages each fail a test (no squash -> bounded test; step discontinuity -> bounded and smooth tests; heads identical -> distinct test; pair table transposed and random-init -> selection test). A sixth idea, 'bias depends on absolute tau', is not expressible through this signature, so the shift-invariance test cannot be falsified by mutation; it documents the interface rather than guarding it.
+- DoD: 'Smooth and bounded over the full delta-tau range' -> met (|bias| <= 4.0 over [-1e9, 1e9], max 1-GDD step < 0.05). 'Per-head outputs distinct' -> met.
+- Amendment compliance: synthetic tensors only; no tuning; B6 untouched.
+
 ### AMENDMENT 2026-10-08 (later) - benchmark lock WAIVED by the operator
 **Recorded in:** this file and `docs/06-EXPERIMENT-PROTOCOL.md` section 12, before any PACT run on a real fold.
 - **What changed:** the operator waived the `benchmark-locked` requirement. PACT may train and evaluate on real folds before T-070. Reason: time.
@@ -4852,7 +4875,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | Task | Status | Notes |
 |---|---|---|
 | T-076 Embeddings | DONE (2026-10-08) | `models/pact/embedding.py`: ModalityProjection, ThermalTimeEncoding (continuous Fourier, F=32), QualityEmbedding. Synthetic tensors only, under the 2026-10-08 code-before-freeze amendment. 13 tests, 6 mutations caught. |
-| T-077 Continuous-time bias | TODO | Lever L1 |
+| T-077 Continuous-time bias | DONE (2026-10-08) | `ContinuousTimeBias` (tanh MLP, squashed to +/-4.0) + `ModalityPairBias`. Synthetic only. 9 tests, 5 mutations caught. |
 | T-078 Multi-scale attention | TODO | Lever L2 |
 | T-079 Encoder | TODO | |
 | T-080 Gated-attention MIL | TODO | Lever L3 |
