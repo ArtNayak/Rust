@@ -494,9 +494,9 @@ Masked reconstruction, cross-modal translation (SAR→optical and optical→SAR 
 
 ### T-075 · Linear probe · M14 · deps: T-074
 `linear_probe` on a held-out validation fold.
-**DoD:** Compared against the from-scratch fine-tuned model. **Gate G6 criterion evaluated explicitly with numbers.** If it fails, the negative result is recorded and L6 is dropped.
+**DoD (amended 2026-10-08, results observed: none for PACT):** `linear_probe` implemented and tested: frozen embeddings, scaler and classifier fit on train bags only, scored on val bags only, test bags never embedded, a falsifying fixture for each. The comparison against the from-scratch fine-tuned model and the Gate G6 evaluation are **split out to T-128** (they need T-084, which depends on this task; the original DoD was circular).
 
-**→ GATE G6**
+**→ GATE G6 is evaluated at T-128, not here.**
 
 ---
 
@@ -543,6 +543,11 @@ Masked reconstruction, cross-modal translation (SAR→optical and optical→SAR 
 ### T-084 · Fine-tuning loop · M14 · deps: T-083, T-075
 `finetune`, `layerwise_lr_groups` (decay 0.75), EMA 0.999, early stop on val macro-F1 patience 15.
 **DoD:** **LR groups cover every parameter exactly once** (tested). A training step reduces the loss on a fixture. EMA weights used for evaluation, consistently across all models.
+
+### T-128 · Gate G6 comparison (probe vs from-scratch) · M14/M15 · deps: T-084, T-075, G6 amendment approved
+Compare the T-075 linear probe against the T-084 from-scratch fine-tuned model (`finetune(init=None)`, same folds, seeds, tuning budget per ADR-0021) under the **approved** G6 amendment (see `PROGRESS.md`, DRAFT G6 amendment 2026-10-08). Report pooled-prediction balanced accuracies, the paired block-bootstrap CI of the difference, the SC3 floor comparison, and the minimum detectable effect.
+**DoD:** Gate G6 criterion evaluated explicitly with numbers; outcome recorded as PASS, FAIL (L6 dropped, negative result reported) or UNMEASURABLE AT THIS n (an acceptable outcome; L6 stays untested). No test fold touched; the amendment is in `06-EXPERIMENT-PROTOCOL.md` section 12 before any number is seen.
+**ADR:** 0017
 
 ### T-085 · Semi-supervised refinement · M14 · deps: T-084
 `mean_teacher_refine`, `generate_pseudolabels` with domain restriction.
@@ -651,7 +656,7 @@ P2: 022→023→024 ; 023→025→(026)→027→028→029→030 ; 025→031→03
 P3: 041→042→043→044→045→046→047→048→049 ; 048→050→051 ; 048→052
 P4: 020,045→053→054→055→056 ; 051,052→057→058→059,060
 P5: 060→061→062,063→064 ; 061→065→066→067→068→069→070
-P6: 057→071→072→073→074→075
+P6: 057→071→072→073→074→075 ; 084,075→128 (G6 comparison, evaluated in P7)
 P7: 060→076→077→078→079→080→081→082→083→084→085→086→087
 P8: 087→088→089→090 ; 088,024→091 ; 088→092→093,094
 P9: 094→095→096,097→098 ; 095→099→100,101→102 ; 094→103

@@ -888,6 +888,27 @@ class PACT(nn.Module):
     #             forecast_logits, recon, embeddings
 ```
 
+### Pretraining model contract (T-074, written 2026-10-08)
+
+`training.pretrain.pretrain` drives any `nn.Module` with this forward signature; `PACT` (or a wrapper over `PACTEncoder` + `ReconstructionHead`) must implement it:
+
+```python
+def forward(self, features, modality, tau, token_mask, hidden) -> PretrainOutput
+# features  [B,T,28] float32  standardized (fold Normalizer); cells where hidden is True arrive ZEROED
+# modality  [B,T]    int64    Modality codes (sar=0, opt=1, met=2)
+# tau       [B,T]    float32  GDD since sowing (raw, never normalized)
+# token_mask[B,T]    bool     True = real token; padding must receive no attention
+# hidden    [B,T,28] bool     True = hidden cell (a T-072 Mask); a learned mask embedding may use it
+@dataclass PretrainOutput:
+    recon       [B,T,28]  predicted standardized features of every token
+    translation [B,T,28]  each token's features predicted from the OTHER modality's tokens only
+                          (the model must enforce this, e.g. by an attention mask)
+    z_abs       [B,D]     parcel embedding, absolute view
+    z_res       [B,D]     parcel embedding, peer-residual view
+```
+
+Only the first `len(modality_features)` slots of a token are meaningful; the loss scores only each modality's `NORMALIZED_FEATURES` columns (`training.losses.target_cell_mask`). `linear_probe` takes a frozen `embed(BagSample) -> [D]` callable instead.
+
 **Hyperparameters (ADR-0015):** `d_model=192`, depth 8 (2 intra + 6 cross), heads 6, FFN 4×, pre-LN, dropout 0.1, stochastic depth 0.1, max_len 128, ≈7.5M params.
 
 ### `models/benchmark_b6.py` — the comparator
