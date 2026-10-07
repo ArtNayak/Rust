@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-079 - Encoder (M13, ADR-0015 / ADR-0016, levers L1 / L2)
+**Status:** DONE
+**Started:** 2026-10-08
+**Scope note:** PACT code; synthetic fixtures only for tests. Benchmark lock WAIVED, B6 untouched.
+
+**Plan**
+- Files created: `src/pact/models/pact/encoder.py` (declared), `tests/unit/models/test_pact_encoder.py`
+- Files modified: `configs/model/pact.yaml`, `PROGRESS.md`
+- Public API: `DropPath(p)`; `IntraModalBlock` / `CrossModalBlock` (pre-LN: `x + DP(attn(LN x))`, `x + DP(ffn(LN x))`; intra = attention only among same-modality tokens, no pair bias; cross = joint sequence + modality-pair bias); `PACTEncoder(...)`: `(features[N,T,28], modality, tau, quality, token_mask) -> (h[N,T,d], effective_mask)` with stage A = 3 branches x `n_intra=2` blocks (each branch updates only its own tokens), stage B = `n_cross=6` blocks, modality dropout p=0.15 (training only, one present modality per dropped sample, never the only one), stochastic depth rising 0 -> 0.1 over the 8 depth levels.
+- Contracts touched: C-09 / C-10 field layout (read only).
+- Tests: forward on ragged padded batches is finite and real-token outputs equal those of the truncated sequence run alone (eval); padding junk never changes real outputs; stage A isolation (perturbing one modality's tokens does not change another modality's stage-A output); modality-dropout rate about 0.15 over many samples, exactly one modality dropped, never the sole modality, none in eval; stochastic depth is active in train and off in eval, rates rise linearly to 0.1; a block with zeroed attention/FFN output layers is the identity (proves pre-LN residual structure); encoder parameter count within +/-15% of B6's (constructed, not changed).
+- Risks: (1) **ADR-0015's numbers are mutually inconsistent**: d=192, depth 8 (2 intra per branch x 3 branches + 6 cross = 12 blocks), FFN 4x gives 5.37M encoder parameters, not ~7.5M, and 21% below B6's 6.84M, so the +/-15% parity ADR-0019 requires cannot hold at d=192. (2) A modality-dropped token still goes through the network (it is masked as a key, not removed). (3) Stage A runs each branch over the full sequence (3x compute) rather than gathering per-modality tokens.
+- Defaults assumed: **`d_model` 216 instead of 192** (the smallest change that restores parity: 6.78M encoder vs B6 6.84M; 6 heads of 36); ffn 4x, dropout 0.1, drop-path 0.1, n_intra 2, n_cross 6, modality dropout 0.15 per ADR. The d=216 choice is made from parameter counts only (no result seen) and is recorded as a deviation from ADR-0015 (OBS-048).
+
+**Actual (T-079)**
+- What was built: `src/pact/models/pact/encoder.py` with `DropPath`, `IntraModalBlock`, `CrossModalBlock`, `PACTEncoder` (3 modality branches x 2 intra blocks, then 6 cross blocks over the joint sequence, final LayerNorm, modality dropout, stochastic depth 0 -> 0.1 over 8 levels); `configs/model/pact.yaml` extended; 14 tests in `tests/unit/models/test_pact_encoder.py`.
+- Deviations from plan: none in scope. **Real finding, logged as OBS-048:** ADR-0015's numbers cannot all hold. d=192, depth 8 (2 intra x 3 branches + 6 cross = 12 blocks), FFN 4x give a 5.37M-parameter encoder: not ~7.5M, and 21% below B6's 6.84M, so ADR-0019's +/-15% parity fails. Decision: `d_model` 216 (6 heads of 36), the smallest multiple of 6 that restores parity: encoder 6.78M vs B6 6.84M (0.99x). Chosen from parameter counts alone, before any PACT result exists. B6 was not touched. ADR-0015 itself is not rewritten; the deviation is recorded here and in the config comment.
+- Decisions taken: Stage A runs each branch over the whole sequence with attention restricted to its own modality and writes back only that modality's tokens (3x the compute of gathering, simpler and exactly equivalent); modality dropout masks keys, the dropped tokens still flow through the network and the returned `effective_mask` is what pooling and losses must use; padded query rows attend only to themselves.
+- Defaults assumed: ffn 4x, dropout 0.1, drop-path 0.1, n_intra 2, n_cross 6, modality dropout 0.15 (all ADR values), d_model 216 (deviation above).
+- Verification: universal checklist. Falsifiability in the throwaway worktree (baseline 14 pass): 11 breakages, all caught after strengthening. The FIRST pass left 3 survivors, which were real test gaps rather than code defects: my stage-A isolation test perturbed embeddings by a constant, which LayerNorm erases; nothing checked that a branch updates only its own modality's tokens; nothing checked that the returned mask is the post-dropout mask. Tests were strengthened (random perturbation, a branch-weights test, an effective-mask test) and all 11 mutants now fail at least one test.
+- DoD: 'Forward pass correct for ragged bags' -> met (padded batch equals the truncated sequence run alone to 1e-4; padding junk never changes real outputs). 'Parameter count within +/-15% of B6' -> met for the encoder at d=216 (6.78M vs 6.84M); the ~7.5M figure is NOT met (see above); the full model with MIL/heads is re-checked at T-082. 'Pre-LN, dropout 0.1, stochastic depth 0.1' -> met (zeroed output layers make a block the exact identity; rates are 0 -> 0.1 linear; train vs eval differs). 'Modality dropout p=0.15' -> met (rate within 2 points over 6000 samples, one modality per dropped sample, never the only one, none in eval).
+- Amendment compliance: synthetic tensors only; no tuning; B6 untouched (its parameter count was only read).
+
 ### T-078 - Multi-scale attention (M13, ADR-0015 / ADR-0008, lever L2)
 **Status:** DONE
 **Started:** 2026-10-08
@@ -4941,7 +4964,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-076 Embeddings | DONE (2026-10-08) | `models/pact/embedding.py`: ModalityProjection, ThermalTimeEncoding (continuous Fourier, F=32), QualityEmbedding. Synthetic tensors only, under the 2026-10-08 code-before-freeze amendment. 13 tests, 6 mutations caught. |
 | T-077 Continuous-time bias | DONE (2026-10-08) | `ContinuousTimeBias` (tanh MLP, squashed to +/-4.0) + `ModalityPairBias`. Synthetic only. 9 tests, 5 mutations caught. |
 | T-078 Multi-scale attention | DONE (2026-10-08) | `MultiScaleAttention`: 6 heads / 4 groups (2/2/1/1; 36/84/168 GDD, global), time + pair bias, padding gets zero weight. Synthetic only. 16 tests in file, 7 mutations caught. |
-| T-079 Encoder | TODO | |
+| T-079 Encoder | DONE (2026-10-08) | `PACTEncoder`: 3 modality branches x 2 intra + 6 cross blocks, pre-LN, modality dropout 0.15, drop-path 0.1. d_model 216 not 192 for B6 parity (OBS-048). Synthetic only. 14 tests, 11 mutations caught. |
 | T-080 Gated-attention MIL | TODO | Lever L3 |
 | T-081 CORN ordinal head | TODO | Lever L4 |
 | T-082 Auxiliary heads | TODO | |
@@ -8272,6 +8295,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 > Bugs or concerns noticed outside the current task's scope. Record, do not fix opportunistically.
 
+- **OBS-048 (T-079, 2026-10-08).** ADR-0015's architecture numbers are mutually inconsistent: d=192, depth 8 (2 intra per branch x 3 branches + 6 cross = 12 blocks), FFN 4x give a 5.37M encoder, not ~7.5M, and 21% below B6's 6.84M (B6 itself passes its own +/-15%-of-7.5M test because its 3-branch full-width attention is parameter-heavy). ADR-0019 parity therefore needs a wider PACT; `d_model` set to 216 (6.78M). ADR-0015 text not edited; if the operator prefers 192, parity must be restored another way or waived in writing.
 - **OBS-045 (T-075, 2026-10-08).** Gate G6 cannot be evaluated as written. (a) T-075 DoD compares the probe with a from-scratch fine-tuned model, which is T-084 `finetune(init=None)`, but T-084 depends on T-075: circular in `04-TASKS.md`. (b) `06-EXPERIMENT-PROTOCOL.md` never defines the non-trivial margin G6 requires; it must be fixed by a dated amendment BEFORE any G6 number is seen (R8). (c) The comparison needs the real encoder (T-079), real bags and a Phase-5-locked benchmark. Needs an operator decision: break the cycle (probe vs a from-scratch fine-tune run as a P7 step) and pick the margin.
 - **OBS-046 (T-074, 2026-10-08).** `mypy` hit an INTERNAL ERROR (stale incremental cache, TypeInfo._fullname); `rm -rf .mypy_cache` fixed it. Environment issue, no code impact.
 - **OBS-047 (T-074, 2026-10-08).** The pretrain-loop tests take about 4 minutes (full suite about 7), mostly from a slow first `import mlflow` and 60-epoch convergence fixtures. Not fixed; trim if CI time matters.

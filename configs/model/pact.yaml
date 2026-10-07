@@ -2,7 +2,9 @@
 # below are consumed by the module constructors' callers (tests load this file
 # so config and code cannot drift). Placeholder keys land with their task.
 name: pact
-d_model: 192
+# 216, not ADR-0015's 192: at 192 the 12-block encoder has 5.37M params, 21% below B6's 6.84M,
+# so ADR-0019's +/-15% parity cannot hold; 216 gives 6.78M (OBS-048). Chosen from counts, no result seen.
+d_model: 216
 # T-076 ThermalTimeEncoding (ADR-0008 item 2: continuous Fourier function of tau).
 # F=32 frequencies, geometric periods in GDD. First-use values, not tuned: the
 # longest period exceeds a season's thermal span (near-monotone lowest
@@ -25,3 +27,9 @@ attn_scale_groups:
   - {name: long, heads: 1, window_gdd: 168.0}
   - {name: global, heads: 1, window_gdd: null}
 dropout: 0.1
+# T-079 PACTEncoder (ADR-0015 / ADR-0016).
+ffn_mult: 4
+drop_path: 0.1 # stochastic depth, linear 0 -> this over the 8 depth levels
+n_intra: 2 # stage-A blocks per modality branch
+n_cross: 6 # stage-B blocks over the joint sequence
+modality_dropout: 0.15
