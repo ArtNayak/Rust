@@ -33,3 +33,7 @@ drop_path: 0.1 # stochastic depth, linear 0 -> this over the 8 depth levels
 n_intra: 2 # stage-A blocks per modality branch
 n_cross: 6 # stage-B blocks over the joint sequence
 modality_dropout: 0.15
+# T-080 / T-081
+mil_attn_dim: 128 # Ilse et al. 2018 default
+head: corn # corn | binary (ablation A4)
+n_severity_levels: 5 # ADR-0010

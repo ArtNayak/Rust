@@ -1,5 +1,42 @@
 # PROGRESS
 
+### T-080 - Gated-attention MIL (M13, ADR-0009, lever L3)
+**Status:** DONE
+**Started:** 2026-10-08
+**Scope note:** PACT code; synthetic fixtures only. Benchmark lock WAIVED, B6 untouched.
+
+**Plan**
+- Files created: `src/pact/models/pact/mil.py` (declared), `tests/unit/models/test_pact_mil.py`
+- Files modified: `configs/model/pact.yaml` (`mil_attn_dim`), `PROGRESS.md`
+- Public API: `GatedAttentionMIL(d_model, d_attn, dropout)`: `(z[B,I,d], instance_mask[B,I]) -> (bag[B,d], attn[B,I])` with `a_p = softmax_p(w^T(tanh(V z_p) * sigmoid(U z_p)))` over REAL instances only and `bag = sum_p a_p z_p` (Ilse et al. 2018, ADR-0009). Raises `empty_bag` if a bag has no real instance.
+- Contracts touched: C-10 `BagBatch.instance_mask` semantics (read only).
+- Tests: attention sums to 1 over real instances and is exactly 0 on padded ones; bag embedding equals the manual weighted sum; a padded bag equals the same bag truncated; padding junk never changes the output; non-uniform on a discriminative fixture (a MIL model trained on 'bag is positive iff one key instance is present' puts most attention mass on the key instance, far above 1/I); an empty bag raises; gradients reach V, U and w.
+- Risks: attention can collapse to uniform on weak signal (named failure mode; guarded by the discriminative-fixture test, and later by the entropy regulariser T-083).
+- Defaults assumed: `d_attn=128` (Ilse et al. default), dropout from the model config (0.1). Not tuned.
+
+**Actual (T-080)**
+- What was built: `GatedAttentionMIL` in `src/pact/models/pact/mil.py` (Ilse et al. gated attention; softmax over real instances only, bag = attention-weighted sum, `empty_bag` raises); `mil_attn_dim` in the config; 6 tests in `tests/unit/models/test_pact_mil.py`.
+- Deviations from plan: none in scope. The discriminative-fixture test needed two rounds: the first version trained on 256 bags and failed (attention on the key instance was 0.0002, BELOW uniform). Diagnosed rather than loosened: the 1.1k-parameter model had memorised noise (97% train accuracy while attending away from the key). With 4096 training bags and HELD-OUT evaluation it learns the real rule (98.6% held-out accuracy, 0.977 attention on the key versus 0.125 uniform). So the module is correct and the first fixture was too small; the test now evaluates on held-out bags.
+- Decisions taken: an empty bag raises instead of producing NaN (R7).
+- Defaults assumed: `d_attn=128`, dropout from the model config. Not tuned.
+- Verification: universal checklist. Falsifiability in the throwaway worktree (baseline 6 pass): 6 breakages each fail a test (padding unmasked -> 2; plain mean -> 4; uniform attention -> 2; empty check removed -> 1; sigmoid for softmax -> 1; wrong softmax axis -> 4).
+- DoD: 'Attention sums to 1 over real instances only (padding excluded)' -> met. 'Non-uniform on a discriminative fixture' -> met, on held-out bags.
+- Amendment compliance: synthetic tensors only; no tuning; B6 untouched.
+
+### T-081 - CORN ordinal head (M13, ADR-0011, lever L4)
+**Status:** IN_PROGRESS
+**Started:** 2026-10-08
+**Scope note:** PACT code; synthetic fixtures only. Benchmark lock WAIVED, B6 untouched.
+
+**Plan**
+- Files created: `src/pact/models/pact/heads.py` (declared), `tests/unit/models/test_pact_heads.py`
+- Files modified: `configs/model/pact.yaml` (`head`, `n_severity_levels`), `PROGRESS.md`
+- Public API: `CORNHead(d_in, n_classes=5)`: `forward(z[B,d]) -> logits[B,K-1]`; `cumulative_probs(logits)` = `cumprod(sigmoid(logits))` so `P(y>k)` is non-increasing in k BY CONSTRUCTION; `class_probs`, `predict` (count of cumulative probs > 0.5), `prob_ge(logits, level)` = `P(y>=level)`. `BinaryHead(d_in)`: `forward -> logits[B,1]`, same `prob_ge` (ablation A4); `build_head(kind, d_in, n_classes)` makes them interchangeable from config. The CORN training loss is T-083 (M14), not here.
+- Contracts touched: none.
+- Tests: rank monotonicity over many random inputs including adversarially large logits (property test); class probabilities are non-negative and sum to 1; `predict` is monotone in the logits; `prob_ge` matches the cumulative product; binary head is interchangeable through `build_head` and `prob_ge`; unknown head kind raises; shapes.
+- Risks: levels 1-2 are sparse in the real corpus so their conditional logits will be poorly estimated (ADR-0011 already says per-band recall must be reported).
+- Defaults assumed: K=5 severity levels (ADR-0010); decision threshold for 'moderate or above' is level 3 and is chosen on validation by T-087, not here.
+
 ### T-079 - Encoder (M13, ADR-0015 / ADR-0016, levers L1 / L2)
 **Status:** DONE
 **Started:** 2026-10-08
@@ -4965,7 +5002,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-077 Continuous-time bias | DONE (2026-10-08) | `ContinuousTimeBias` (tanh MLP, squashed to +/-4.0) + `ModalityPairBias`. Synthetic only. 9 tests, 5 mutations caught. |
 | T-078 Multi-scale attention | DONE (2026-10-08) | `MultiScaleAttention`: 6 heads / 4 groups (2/2/1/1; 36/84/168 GDD, global), time + pair bias, padding gets zero weight. Synthetic only. 16 tests in file, 7 mutations caught. |
 | T-079 Encoder | DONE (2026-10-08) | `PACTEncoder`: 3 modality branches x 2 intra + 6 cross blocks, pre-LN, modality dropout 0.15, drop-path 0.1. d_model 216 not 192 for B6 parity (OBS-048). Synthetic only. 14 tests, 11 mutations caught. |
-| T-080 Gated-attention MIL | TODO | Lever L3 |
+| T-080 Gated-attention MIL | DONE (2026-10-08) | `GatedAttentionMIL`: masked softmax over real instances; verified non-uniform on a HELD-OUT discriminative fixture (0.977 on key vs 0.125 uniform). 6 tests, 6 mutations caught. |
 | T-081 CORN ordinal head | TODO | Lever L4 |
 | T-082 Auxiliary heads | TODO | |
 | T-083 Loss composition | TODO | |
