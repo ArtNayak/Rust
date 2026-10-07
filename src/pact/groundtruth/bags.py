@@ -81,8 +81,8 @@ _BAG_COLUMNS = [
     "date_start",
     "date_end",
     "label_severity",
-    "label_binary",
-    "is_positive",
+    "label_binary",  # label_severity >= 3 (MODERATE+): the model label
+    "is_positive",  # rust_type != "none" (ANY severity incl. TRACE/LOW): NOT the model label
     "negative_pool",
     "n_instances",
     "parcel_ids",
@@ -241,13 +241,23 @@ def label_budget_report(bags: pd.DataFrame) -> dict[str, Any]:
     severity, season, district, and negative pool, per T-020's DoD.
     Minimum detectable effect is a separate report, T-021's
     `minimum_detectable_effect`, not built here.
+
+    Two *different* positive definitions are reported, never one called
+    "positive" (they diverge on severity 1-2 bags, e.g. all of slice 2):
+
+    - `n_is_positive` / `n_is_negative`: `is_positive` = a rust record of
+      any severity (`rust_type != "none"`, so TRACE and LOW count).
+    - `n_label_binary_positive` / `n_label_binary_negative`: `label_binary`
+      = `label_severity >= 3` (MODERATE+, ADR-0010). **This is the label
+      every model (B1-B6) trains and is scored on.**
     """
     if not len(bags):
         return {
             "n_bags": 0,
-            "n_positive": 0,
-            "n_negative": 0,
-            "n_moderate_or_severe": 0,
+            "n_is_positive": 0,
+            "n_is_negative": 0,
+            "n_label_binary_positive": 0,
+            "n_label_binary_negative": 0,
             "by_severity": {},
             "by_season": {},
             "by_district": {},
@@ -256,9 +266,10 @@ def label_budget_report(bags: pd.DataFrame) -> dict[str, Any]:
     negatives = bags[~bags["is_positive"]]
     return {
         "n_bags": int(len(bags)),
-        "n_positive": int(bags["is_positive"].sum()),
-        "n_negative": int((~bags["is_positive"]).sum()),
-        "n_moderate_or_severe": int(bags["label_binary"].sum()),
+        "n_is_positive": int(bags["is_positive"].sum()),
+        "n_is_negative": int((~bags["is_positive"]).sum()),
+        "n_label_binary_positive": int(bags["label_binary"].sum()),
+        "n_label_binary_negative": int((~bags["label_binary"]).sum()),
         "by_severity": {
             int(cast(int, k)): int(v) for k, v in bags["label_severity"].value_counts().items()
         },

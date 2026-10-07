@@ -296,13 +296,31 @@ def test_label_budget_report_counts_by_severity_season_district_pool() -> None:
     )
     report = label_budget_report(bags)
     assert report["n_bags"] == 3
-    assert report["n_positive"] == 2
-    assert report["n_negative"] == 1
-    assert report["n_moderate_or_severe"] == 2
+    assert report["n_is_positive"] == 2
+    assert report["n_is_negative"] == 1
+    assert report["n_label_binary_positive"] == 2
+    assert report["n_label_binary_negative"] == 1
     assert report["by_severity"] == {3: 1, 0: 1, 4: 1}
     assert report["by_season"] == {2023: 2, 2024: 1}
     assert report["by_district"] == {"D1": 2, "D2": 1}
     assert report["by_negative_pool"] == {"matched": 1}
+
+
+def test_label_budget_report_splits_is_positive_from_label_binary() -> None:
+    # severity 2 (LOW) = real rust (is_positive) but below MODERATE+ (label_binary).
+    bags = pd.DataFrame(
+        {
+            "season": [2021, 2021],
+            "district": ["D1", "D1"],
+            "label_severity": [2, 0],
+            "label_binary": [False, False],
+            "is_positive": [True, False],
+            "negative_pool": [None, "relaxed"],
+        }
+    )
+    report = label_budget_report(bags)
+    assert (report["n_is_positive"], report["n_label_binary_positive"]) == (1, 0)
+    assert (report["n_is_negative"], report["n_label_binary_negative"]) == (1, 2)
 
 
 def test_label_budget_report_empty_bags() -> None:

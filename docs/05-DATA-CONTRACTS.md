@@ -65,7 +65,7 @@ Module M02. Format: Parquet. Path: `data/processed/groundtruth/bags.parquet`.
 | `date_start`, `date_end` | date | no | Calendar equivalent, for inspection only |
 | `label_severity` | int | no | 0–4 |
 | `label_binary` | bool | no | `label_severity >= 3` (moderate+) |
-| `is_positive` | bool | no | |
+| `is_positive` | bool | no | `rust_type != "none"` — a rust record of **any** severity (TRACE/LOW included). **Not the model label** (that is `label_binary`); diverges from it for `label_severity` 1–2. Used only for R1 stratification and peer prevalence strata |
 | `negative_pool` | enum | yes | `matched` \| `relaxed` \| null for positives |
 | `n_instances` | int | no | Parcels in the bag; ≥1 |
 | `parcel_ids` | list[str] | no | FK → C-06 |

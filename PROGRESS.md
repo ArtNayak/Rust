@@ -56,9 +56,52 @@ position; this is real, scoped, real-data progress toward it, not a claim that T
   degenerate before any SC model is even fit.
 
 ### T-125 — DRAFT protocol amendment: slice1+slice2 merge for primary analysis
-**Status:** DRAFT, pending operator review — NOT landed in `06-EXPERIMENT-PROTOCOL.md`'s live
+**Status:** MERGE WITHDRAWN 2026-10-07 (see REVISION block below); original draft text kept — NOT landed in `06-EXPERIMENT-PROTOCOL.md`'s live
 tables, nothing below is executed yet (splits not merged, SC2 not run, B6 not rerun). Operator
 instruction: "Don't rerun B6 until the corpus composition is settled."
+
+**REVISION 2026-10-07 (operator decision) — MERGE WITHDRAWN. This block supersedes §2, §3, §4, §5
+and the merge-dependent parts of §6/§7 below; those sections are kept unedited as the history of
+the draft.**
+- **Slice 2 (Maharashtra) is a separate, never-trained-on pool.** No merged bags/featurestore/splits
+  are built; Maharashtra appears in no fold of any regime; the primary corpus for R2/R3 and every
+  headline number is **Karnataka-only (slice 1, 24 bags)**. Maharashtra build is not extended
+  (no new districts/seasons; Nashik stays excluded).
+- **Why:** under `label_binary` (`label_severity >= 3`, ADR-0010) Maharashtra has **0 positives in 6
+  bags** (severity 0 ×2, severity 2 ×4). Merging would add 6 bags that are all `label_binary=False`,
+  all season 2021, all one region — i.e. a region→negative shortcut — and any fold whose test set is
+  Maharashtra-only would be single-class.
+- **Recall is undefined on slice 2.** With no `label_binary` positive, TP+FN = 0, so recall, the
+  positive-class term of balanced accuracy, AUROC and AUPRC are all undefined (not 0). Only
+  specificity/FPR on the 2 negatives is computable. No balanced accuracy is reported for slice 2.
+  The Karnataka→Maharashtra transfer hypothesis (§3) is withdrawn: nothing to test.
+- **Four slice-2 bags contain real severity-2 rust.** Kolhapur, Pune, Sangli, Satara (2021) are
+  `is_positive=True` (`rust_type="brown"`) with `label_severity=2`. **ADR-0010's levels:
+  `0 ABSENT, 1 TRACE, 2 LOW, 3 MODERATE, 4 SEVERE`** (confirmed against `docs/adr/02-data.md`
+  ADR-0010 and `SeverityLevel`/`SEVERITY_VOCAB` in `severity.py`). Severity 2 is **LOW, not
+  "moderate"** — earlier chat/notes calling these bags "moderate" were wrong; MODERATE is level 3.
+  They are real rust below the primary claim's moderate-or-above bound (ADR-0010: "the primary claim
+  is bounded to moderate-and-severe"). Any later use of them (e.g. a descriptive probe of a frozen
+  model's scores on LOW rust) is not part of any pre-registered analysis and needs its own dated
+  amendment.
+- **`is_positive` vs `label_binary` — documented, not renamed** (a rename would touch the C-02
+  contract, `regimes.py`, `peer.py`, `bagset.py`, the written parquets and ~10 tests for no new
+  information). `is_positive` = `rust_type != "none"` (any severity, TRACE/LOW included);
+  `label_binary` = `label_severity >= 3`; **models B1–B6 train and score on `label_binary`**.
+  Documented in C-02 (`docs/05-DATA-CONTRACTS.md`), `_BAG_COLUMNS`, and `label_budget_report`, which
+  now reports both explicitly (`n_is_positive`/`n_is_negative`, `n_label_binary_positive`/
+  `n_label_binary_negative`; old ambiguous `n_positive`/`n_negative`/`n_moderate_or_severe` removed).
+  `*_label_budget.json` regenerated from the existing parquets (pre-change copies in `scratch/`).
+- **Which field did the "24-bag" counts use?** The headline **24 is a bag total, independent of
+  either field.** Class splits of the 24: `is_positive` **14 / 10** (this is what the old
+  `label_budget.json` `n_positive` meant); `label_binary` **12 / 12** (what B1–B6 actually trained
+  on). The two differ by exactly two Karnataka bags — Belgaum/2020 (TRACE, sev 1) and Gadag/2021
+  (LOW, sev 2). No prior PROGRESS entry stated a positive/negative split for the 24 bags.
+- **Observed issue (flagged, not changed — split definitions are frozen, R8):** R1's stratification
+  (`regimes.py:156`) and `peer.prevalence_stratum` key on `is_positive` (14/10) while the label is
+  `label_binary` (12/12). Fold *membership* is therefore stratified on a slightly different target
+  than the one scored. Changing it would alter folds under existing B6 results; needs an explicit
+  amendment if the operator wants it aligned.
 
 **1. Season coverage report (requested before building merged splits) — real, confirmed, not
 assumed.** `configs/region/slice2_maharashtra.yaml` declares `seasons: [2021]` only — by
