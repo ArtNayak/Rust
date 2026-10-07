@@ -4707,7 +4707,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | Task | Status | Notes |
 |---|---|---|
 | T-071 Unlabelled corpus | DONE (2026-10-08) | `training/pretrain.py` `build_pretrain_corpus` → `PretrainCorpus` (TokenSequence items, no labels); train-domain districts×seasons minus val/test-bag parcels; label-column guard; floor `datasets.min_pretrain_parcel_seasons`=1e5; unanchored parcel-seasons excluded+counted. 9 tests, 3 mutations caught; 907 pass. Real-store corpus size (≥1e5) not yet measured. |
-| T-072 Structured masking | TODO | Lever L6 |
+| T-072 Structured masking | DONE (2026-10-08) | Lever L6. `training/masking.py`: `Mask` = bool [n,d_max] True=hidden; random_token (exact 60% tokens), date_block (exact 25% of distinct τ dates, runs 1–3, all modalities), modality (15% of samples, one of SAR/opt, only if both present), spectral_group (20% of opt tokens, one of bands/indices/heterogeneity/residuals; quality pair never masked), compose=OR. 11 tests, 4 mutations caught; 918 pass. |
 | T-073 Pretraining objectives | TODO | |
 | T-074 Pretraining loop | TODO | |
 | T-075 Linear probe | TODO | Gate G6 |
