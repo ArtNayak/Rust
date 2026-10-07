@@ -1,5 +1,15 @@
 # PROGRESS
 
+### AMENDMENT 2026-10-08 - PACT code may precede the B6 freeze (results may not)
+**Recorded in:** this file and `docs/06-EXPERIMENT-PROTOCOL.md` section 12 (written before any M13 code, per the operator's instruction).
+- **What changes:** the ordering rule 'build the benchmark before the proposed model' (`CLAUDE.md` section 3 constraint 2, ADR-0019) is relaxed in ONE way: PACT *code* may be written before T-070. PACT *results* may not.
+- **Reason:** time constraint (operator decision).
+- **Disclosure:** PACT's code (T-071 to T-079) is written while B6 is not frozen (the T-069 rerun with the jitter fix is running on the A40). Results observed so far: B6 pre-jitter numbers and the SC2/SC3 audit; no PACT result.
+- **Allowed until T-070 freezes:** PACT code and interfaces; unit tests on synthetic data; a parameter-count check against B6 (a structural fact, not a result).
+- **Forbidden until T-070 freezes:** running PACT on any real fold; tuning any PACT hyperparameter; any PACT-vs-B6 comparison; implementing the A12 config. Also forbidden: changing B6, its config or its tuning budget. T-070 is untouched.
+- **Enforcement:** `core.manifest.require_benchmark_locked(fold)` raises `PactError(reason_code='benchmark_not_locked')` on any real fold unless the git tag `benchmark-locked` exists; called by `pretrain` and `linear_probe` now and by every later PACT training/evaluation entry point. Synthetic fixture folds are recognised only by `data_hash` starting with `synthetic:`, a prefix `make_splits` can never produce (its hashes are hex). Limitation: it stops accidents, not someone who deliberately forges that prefix; review should treat that prefix in non-test code as a defect.
+- **Not amended:** `CLAUDE.md` itself (operator asked for PROGRESS.md and protocol section 12 only). The contract text still says 'Phase 5 completes ... before Phase 7' and now differs from this amendment for code, not results.
+
 ### T-073 — Pretraining objectives (M14, ADR-0017)
 **Status:** DONE
 **Started:** 2026-10-08   **Completed:** 2026-10-08
