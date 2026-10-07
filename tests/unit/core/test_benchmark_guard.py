@@ -86,3 +86,29 @@ def test_linear_probe_refuses_real_fold_without_tag(monkeypatch: pytest.MonkeyPa
     with pytest.raises(PactError) as e:
         linear_probe(None, fold, None, None, None, None)  # type: ignore[arg-type]
     assert e.value.reason_code == "benchmark_not_locked"
+
+
+def test_waiver_lets_a_real_fold_through_and_warns(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(manifest, "_tag_exists", lambda *a, **k: False)
+    with caplog.at_level("WARNING"):
+        require_benchmark_locked(_REAL_HASH, "2026-10-08 operator waiver")
+    assert any("WAIVED" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_waiver_is_not_a_waiver(monkeypatch: pytest.MonkeyPatch, blank: str) -> None:
+    monkeypatch.setattr(manifest, "_tag_exists", lambda *a, **k: False)
+    with pytest.raises(PactError):
+        require_benchmark_locked(_REAL_HASH, blank)
+
+
+def test_pretrain_reads_waiver_from_cfg(monkeypatch: pytest.MonkeyPatch) -> None:
+    from omegaconf import OmegaConf
+
+    from pact.training.pretrain import _waiver
+
+    assert _waiver(None) == ""
+    assert _waiver(OmegaConf.create({})) == ""
+    assert _waiver(OmegaConf.create({"protocol": {"benchmark_lock_waiver": "w"}})) == "w"

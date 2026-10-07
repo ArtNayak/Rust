@@ -257,3 +257,9 @@ pretrain:
     reconstruction: 1.0
     translation: 1.0
     contrastive: 0.1
+
+# Protocol switches. benchmark_lock_waiver: empty = PACT on real folds needs the git tag
+# `benchmark-locked` (core.manifest.require_benchmark_locked). A non-empty string names the
+# amendment that waives it; the guard then passes and logs a WARNING every time.
+protocol:
+  benchmark_lock_waiver: "2026-10-08 operator waiver, 06-EXPERIMENT-PROTOCOL.md section 12"

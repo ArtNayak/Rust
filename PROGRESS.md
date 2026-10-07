@@ -1,5 +1,13 @@
 # PROGRESS
 
+### AMENDMENT 2026-10-08 (later) - benchmark lock WAIVED by the operator
+**Recorded in:** this file and `docs/06-EXPERIMENT-PROTOCOL.md` section 12, before any PACT run on a real fold.
+- **What changed:** the operator waived the `benchmark-locked` requirement. PACT may train and evaluate on real folds before T-070. Reason: time.
+- **Mechanism:** `cfg.protocol.benchmark_lock_waiver` (non-empty, names this amendment) makes `require_benchmark_locked` pass with a logged WARNING. Without it the guard still raises. The tag is NOT created: it would falsely assert that B6 is frozen.
+- **Still binding:** B6/its rerun untouched and not re-run in response to PACT numbers; equal tuning budget (ADR-0021); tuning on validation folds only; all runs reported; primary metric, splits, threshold, seed count unchanged; every PACT-vs-B6 claim carries the MDE and the disclosure.
+- **Disclosure:** the benchmark-before-model bias control does not hold for this study; B6 numbers were visible while PACT was developed. This must appear wherever PACT is compared with B6.
+- **What I cannot promise:** a particular outcome. Results are reported as they come out, including 'unmeasurable at this n' and including PACT below B6 or below the SC3 shortcut.
+
 ### T-076 - Embeddings (M13, ADR-0015 / ADR-0008, lever L1)
 **Status:** DONE
 **Started:** 2026-10-08

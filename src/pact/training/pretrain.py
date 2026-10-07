@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
+from omegaconf import OmegaConf
 from torch.utils.data import Dataset
 
 from pact.core.exceptions import LeakageError, PactError
@@ -197,6 +198,13 @@ class PretrainResult:
 _DIRECTIONS = ((Modality.SAR, Modality.OPT), (Modality.OPT, Modality.SAR))
 
 
+def _waiver(cfg: DictConfig | None) -> str:
+    """`cfg.protocol.benchmark_lock_waiver`, or empty when absent."""
+    if cfg is None:
+        return ""
+    return str(OmegaConf.select(cfg, "protocol.benchmark_lock_waiver", default="") or "")
+
+
 def _pad_field(
     seqs: list[TokenSequence], name: str, max_len: int, dtype: torch.dtype
 ) -> torch.Tensor:
@@ -301,7 +309,7 @@ def pretrain(
     Returns:
         `PretrainResult` with per-epoch losses and cumulative wall-clock seconds.
     """
-    require_benchmark_locked(fold.data_hash)
+    require_benchmark_locked(fold.data_hash, _waiver(cfg))
     if not isinstance(corpus, PretrainCorpus):
         raise PactError(
             "pretrain: corpus must come from build_pretrain_corpus (fold-restricted, label-free).",
@@ -430,7 +438,7 @@ def linear_probe(
         PactError: no val bags (`probe_no_val_bags`) or fewer than two train
             classes (`probe_single_class`) — a probe cannot be fit or scored.
     """
-    require_benchmark_locked(fold.data_hash)
+    require_benchmark_locked(fold.data_hash, _waiver(cfg))
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
 

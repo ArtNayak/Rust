@@ -16,11 +16,13 @@ from omegaconf import DictConfig
 
 from pact.core.config import config_hash
 from pact.core.exceptions import PactError
+from pact.core.logging import get_logger
 from pact.core.paths import get_paths
 
 # src/pact/core/manifest.py -> core -> pact -> src -> repo root
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
+_LOGGER = get_logger(__name__)
 BENCHMARK_TAG = "benchmark-locked"
 # A hand-built fixture fold marks itself with this `data_hash` prefix. `make_splits`
 # hashes are 12 hex chars, so a real fold can never carry it.
@@ -121,21 +123,29 @@ def _tag_exists(repo: Path = _REPO_ROOT) -> bool:
     return out.stdout.strip() == BENCHMARK_TAG
 
 
-def require_benchmark_locked(data_hash: str) -> None:
+def require_benchmark_locked(data_hash: str, waiver: str = "") -> None:
     """Refuse PACT training/evaluation on a real fold until B6 is frozen (2026-10-08 amendment).
 
     Call first in every PACT training or evaluation entry point, passing
-    `fold.data_hash`. Synthetic fixture folds (`data_hash` starting
-    `synthetic:`) pass; a real fold passes only if the git tag
-    `benchmark-locked` exists. Protocol: `06-EXPERIMENT-PROTOCOL.md` section 12.
+    `fold.data_hash` and `cfg.protocol.benchmark_lock_waiver`. Synthetic fixture
+    folds (`data_hash` starting `synthetic:`) pass; a real fold passes if the git
+    tag `benchmark-locked` exists, or if `waiver` is a non-empty string naming
+    the protocol amendment that waives the lock (a WARNING is logged each time).
+    Protocol: `06-EXPERIMENT-PROTOCOL.md` section 12.
 
     Raises:
         PactError: `reason_code="benchmark_not_locked"`.
     """
-    if data_hash.startswith(SYNTHETIC_PREFIX) or _tag_exists():
+    if data_hash.startswith(SYNTHETIC_PREFIX):
+        return
+    if waiver.strip():
+        _LOGGER.warning("benchmark lock WAIVED on a real fold: %s", waiver.strip())
+        return
+    if _tag_exists():
         return
     raise PactError(
         f"PACT may not run on a real fold until B6 is frozen: git tag {BENCHMARK_TAG!r} is missing "
+        "and no protocol.benchmark_lock_waiver is set "
         "(06-EXPERIMENT-PROTOCOL.md section 12, amendment 2026-10-08).",
         stage="training",
         reason_code="benchmark_not_locked",
