@@ -1,3 +1,13 @@
-# Populated by T-076-T-082 (PACT architecture: embedding, attention, encoder,
-# MIL, heads). Placeholder here proves config composition only.
+# PACT architecture (T-076..T-082, M13, ADR-0015). Populated per task; keys
+# below are consumed by the module constructors' callers (tests load this file
+# so config and code cannot drift). Placeholder keys land with their task.
 name: pact
+d_model: 192
+# T-076 ThermalTimeEncoding (ADR-0008 item 2: continuous Fourier function of tau).
+# F=32 frequencies, geometric periods in GDD. First-use values, not tuned: the
+# longest period exceeds a season's thermal span (near-monotone lowest
+# frequency), the shortest is below the S1 6-day revisit (~70 GDD).
+tau_n_freq: 32
+tau_period_max_gdd: 4000.0
+tau_period_min_gdd: 20.0
+n_quality: 3 # QualityFlag: clean / partial / fallback

@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-076 - Embeddings (M13, ADR-0015 / ADR-0008, lever L1)
+**Status:** DONE
+**Started:** 2026-10-08
+**Scope note:** PACT *code* only, under the 2026-10-08 amendment (no real fold, no tuning, no comparison with B6).
+
+**Plan**
+- Files created: `src/pact/models/pact/embedding.py` (declared), `tests/unit/models/test_pact_embedding.py`
+- Files modified: `configs/model/pact.yaml` (d_model, Fourier settings), `PROGRESS.md`
+- Public API: `ModalityProjection(d_model)`: `(features[...,28], modality[...]) -> [..., d_model]`, one `Linear` per modality on that modality's own feature slots (sar 14, opt 28, met 9), zero-padded slots ignored; `ThermalTimeEncoding(d_model, n_freq, period_max_gdd, period_min_gdd)`: `tau[...] -> [..., d_model]`, fixed sin/cos at F=32 geometric frequencies then a learned `Linear(2F, d_model)`; `QualityEmbedding(d_model)`: `quality[...] -> [..., d_model]`, 3 codes (clean/partial/fallback).
+- Contracts touched: C-09 `TokenSequence` / C-10 `BagBatch` field layout (read only).
+- Tests: shapes for `[B,T]` and `[B,I,T]` leading dims; each modality uses only its own weights; junk in a token's padded feature slots does not change its embedding; Fourier encoding equals the analytic sin/cos at off-grid tau, is Lipschitz-bounded (finite differences), differentiable in tau, changes under a 0.01 GDD shift (so it is not a lookup table), and separates tau values 10 GDD apart across a season; quality embeddings are three distinct vectors; modality code order agrees with `datasets.tokenize`.
+- Risks / what could break: (1) period range of the Fourier bank is a design choice no ADR fixes; (2) `ModalityProjection` input widths must track `featurestore.schema` (asserted); (3) no modality-identity embedding is added here, the per-modality Linear plus the T-077 `ModalityPairBias` carry it.
+- Defaults assumed: `period_max_gdd=4000`, `period_min_gdd=20` (longest period exceeds a season's thermal span so the lowest frequency is near-monotonic; shortest is below the S1 6-day revisit of about 70 GDD). Not tuned, never to be tuned on test folds.
+
+**Actual (T-076)**
+- What was built: `src/pact/models/pact/embedding.py` with `ModalityProjection`, `ThermalTimeEncoding`, `QualityEmbedding`; `configs/model/pact.yaml` populated (d_model, Fourier settings, n_quality); 13 tests in `tests/unit/models/test_pact_embedding.py`, which load the YAML so config and code cannot drift.
+- Deviations from plan: none. One test tolerance was widened while writing (Lipschitz bound 1.001 -> 1.02) because the finite difference divides fp32 rounding of ~1e3 rad angles by eps; a lower-bound check (`> 0.9 * bound`) was added so the widened test cannot pass on a flat function.
+- Decisions taken: Fourier bank is fixed (buffer), only the `Linear(2F, d_model)` after it is learned; tau is cast to float32 (a float64 tau passes through unchanged in meaning); `QualityEmbedding` relies on `nn.Embedding` to raise on an out-of-range code.
+- Defaults assumed: `period_max_gdd=4000`, `period_min_gdd=20`, F=32, 3 quality codes; first-use values, not tuned.
+- Verification: universal checklist run. Leakage checklist: n/a, no data or statistic touched. Falsifiability, run in a throwaway git worktree: 6 mutations each fail at least one test (tau rounded to a grid -> 4 fail; modality ignored -> 4; SAR reads padded slots -> 4; cos block dropped -> 2; quality collapsed -> 1; periods not geometric -> 1). Two of these (modality ignored, SAR reads padded slots) fail partly through shape errors, so they show the tests notice, less cleanly than the others that fail on values.
+- DoD: 'Thermal-time encoding is a continuous function of tau, defined at arbitrary irregular times, verified at non-grid values' -> met (analytic match at 123.457 / 987.001 / 1500.3333, a 0.01 GDD shift changes the output, Lipschitz bound, differentiable in tau). 'Shapes correct' -> met for `[B,T]` and `[B,I,T]`.
+- Amendment compliance: synthetic tensors only, no real fold, no hyperparameter tuned, B6 untouched.
+
 ### GUARD - `benchmark-locked` tag guard (enforcement of the 2026-10-08 amendment)
 **Status:** IN_PROGRESS
 **Started:** 2026-10-08
@@ -4820,7 +4843,7 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 ### P7 — PACT training
 | Task | Status | Notes |
 |---|---|---|
-| T-076 Embeddings | TODO | |
+| T-076 Embeddings | DONE (2026-10-08) | `models/pact/embedding.py`: ModalityProjection, ThermalTimeEncoding (continuous Fourier, F=32), QualityEmbedding. Synthetic tensors only, under the 2026-10-08 code-before-freeze amendment. 13 tests, 6 mutations caught. |
 | T-077 Continuous-time bias | TODO | Lever L1 |
 | T-078 Multi-scale attention | TODO | Lever L2 |
 | T-079 Encoder | TODO | |
