@@ -297,3 +297,47 @@ def test_no_overlay_is_the_single_fold_opt_out() -> None:
     obs = _obs({"p0": [100.0]})
     ds = BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _CFG)  # overlay=None
     assert len(ds) == 1
+
+
+# --- bag_window (OBS-049): calendar vs tau window ---------------------------------
+
+
+def _cal_bags() -> pd.DataFrame:
+    b = _bags([("b0", ["p0"], 4)])
+    b["tau_start"], b["tau_end"] = 68.0, 98.0  # real bags hold days here, not GDD (OBS-049)
+    b["date_start"] = pd.Timestamp("2021-01-03").date()
+    b["date_end"] = pd.Timestamp("2021-01-05").date()
+    return b
+
+
+def _cal_cfg(window: str):
+    return OmegaConf.create(
+        {"seed": 42, "datasets": {"max_instances_per_bag": 64, "bag_window": window}}
+    )
+
+
+def test_calendar_window_selects_by_date_not_tau() -> None:
+    # rows on 2021-01-01 .. 01-06 (day i), tau 100..600: none inside the tau window [68, 98]
+    obs = _obs({"p0": [100.0, 200.0, 300.0, 400.0, 500.0, 600.0]})
+    fold = _fold(train=["b0"])
+    ds = BagDataset(_cal_bags(), obs, fold, "train", _norm(), _cal_cfg("calendar"))
+    sample = ds[0]
+    assert len(sample.instances[0]) == 3  # 2021-01-03, 04, 05
+    assert sorted(sample.instances[0].tau.tolist()) == [300.0, 400.0, 500.0]
+    tau_ds = BagDataset(_cal_bags(), obs, fold, "train", _norm(), _cal_cfg("tau"))
+    with pytest.raises(MissingDataError) as e:
+        tau_ds[0]
+    assert e.value.reason_code == "no_observations_in_window"  # the old behaviour is unchanged
+
+
+def test_unknown_bag_window_raises() -> None:
+    with pytest.raises(PactError) as e:
+        BagDataset(
+            _cal_bags(),
+            _obs({"p0": [1.0]}),
+            _fold(train=["b0"]),
+            "train",
+            _norm(),
+            _cal_cfg("weekly"),
+        )
+    assert e.value.reason_code == "unknown_bag_window"

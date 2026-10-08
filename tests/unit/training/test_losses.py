@@ -470,3 +470,18 @@ def test_total_loss_smoothness_only_with_an_adjacency() -> None:
     adj = torch.ones(3, 4, 4)
     _, bd = total_loss(out, batch, _FT, adjacency=adj)
     assert "smoothness" in bd
+
+
+def test_translation_valid_mask_excludes_missing_cells() -> None:
+    pred, target = torch.zeros(1, 28), torch.zeros(1, 28)
+    pred[0, _NDVI] = 3.0  # an error that must NOT count when the target cell was missing
+    pred[0, _NDVI + 1] = 1.0
+    valid = torch.ones(1, 28, dtype=torch.bool)
+    valid[0, _NDVI] = False
+    all_cells = cross_modal_translation_loss(pred, target, torch.tensor([True]), Modality.OPT)
+    masked = cross_modal_translation_loss(
+        pred, target, torch.tensor([True]), Modality.OPT, valid=valid
+    )
+    n = int(target_cell_mask(torch.tensor([OPT]))[0].sum())
+    assert all_cells.item() == pytest.approx((9.0 + 1.0) / n)
+    assert masked.item() == pytest.approx(1.0 / (n - 1))

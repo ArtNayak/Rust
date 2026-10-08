@@ -125,17 +125,29 @@ class PACT(nn.Module):
         w = mask.unsqueeze(-1).to(h.dtype)
         return (h * w).sum(1) / w.sum(1).clamp_min(1.0)
 
+    @staticmethod
+    def _flag_missing(features: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """NaN feature cells -> 0 plus an explicit boolean 'missing' flag (never a silent fill).
+
+        C-05 allows NaN in documented columns (`dpsvi`, peer/self residuals). The model is told
+        which cells are missing through the same learned embedding as hidden cells.
+        """
+        missing = features.isnan()
+        return features.nan_to_num(0.0), missing
+
     # -- fine-tuning ------------------------------------------------------------
 
     def forward(self, batch: BagBatch) -> PACTOutput:
         b, i, t, _ = batch.features.shape
         flat = lambda x: x.reshape(b * i, *x.shape[2:])  # noqa: E731
+        feats, missing = self._flag_missing(flat(batch.features))
         h, mask = self.encoder(
-            flat(batch.features),
+            feats,
             flat(batch.modality),
             flat(batch.tau),
             flat(batch.quality),
             flat(batch.token_mask),
+            extra=self.hidden_proj(missing.float()),
         )
         z = self._pool(h, mask).reshape(b, i, self.d_model)
         bag, attn = self.mil(z, batch.instance_mask)
@@ -161,6 +173,8 @@ class PACT(nn.Module):
         """The ADR-0017 pretraining contract (see `02-MODULES.md` M13)."""
         if self.recon_head is None or self.translation_head is None:
             raise RuntimeError("pretrain_forward needs cfg.recon_head = true")
+        features, missing = self._flag_missing(features)
+        hidden = hidden | missing  # a missing cell is flagged exactly like a hidden one
         resid = self.residual_cols[modality]  # [N,T,28]
 
         # 1. reconstruction on the ABSOLUTE view: residual columns zeroed, hidden cells zeroed.

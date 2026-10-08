@@ -979,8 +979,11 @@ def build_pretrain_corpus(obs, bags, fold, normalizer, cfg) -> PretrainCorpus: .
 def linear_probe(embed, fold, bags, obs, normalizer, cfg) -> dict: ...    # Gate G6 criterion; val bags only, frozen embed
 
 # finetune.py
-def finetune(cfg, fold: Fold, init: Path | None) -> FinetuneResult: ...
-def layerwise_lr_groups(model, decay: float = 0.75) -> list[dict]: ...
+def finetune(cfg, fold, model, train, val, *, lr, weight_decay, epochs, seed, device='cpu', init=None) -> FinetuneResult: ...
+    # train/val: BagSample lists; balanced bag sampler, AdamW + warm-up cosine, EMA (with warm-up) used for every evaluation,
+    # early stop on val macro-F1, best EMA weights restored, train-split-only augmentation; benchmark guard first.
+def predict_bags(model, samples, level, device='cpu', batch_size=8) -> pd.DataFrame: ...   # bag_id, label, p_ge, pred_severity
+def layerwise_lr_groups(model, head_lr, decay=0.75, weight_decay=...) -> list[dict]: ...   # every parameter exactly once
 
 # semisup.py
 def mean_teacher_refine(cfg, fold: Fold, init: Path) -> Result: ...

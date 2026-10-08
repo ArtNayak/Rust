@@ -155,6 +155,10 @@ datasets:
   # (bag_id, cfg.seed) only — never on the split — so the same parcels are
   # kept at train and at eval. Record the cap and the fraction of bags hit.
   max_instances_per_bag: 64
+  # Which window selects a bag's observations: 'tau' filters tau_gdd to [tau_start, tau_end]
+  # (T-058 behaviour, default); 'calendar' filters acquisition dates to [date_start, date_end].
+  # Real slice-1 bags need 'calendar': their tau_start/tau_end hold days since sowing, not GDD (OBS-049).
+  bag_window: tau
   # Unlabelled pretraining corpus floor (T-071, ADR-0017): >=1e5 parcel-seasons.
   # build_pretrain_corpus raises below this rather than pretraining on a toy set.
   min_pretrain_parcel_seasons: 100000
@@ -171,6 +175,8 @@ datasets:
     speckle_looks: 4.0
     # radiometric_jitter: Sentinel-1 absolute radiometric accuracy ~0.5 dB (1 sigma).
     radiometric_sigma_db: 0.5
+    # optical reflectance jitter, the same value B6 uses (configs/model/b6_benchmark.yaml)
+    radiometric_sigma_refl: 0.01
     # temporal_subsample: keep fraction of tokens -- exposure to sparse revisit.
     temporal_keep_frac: 0.7
     # tau_jitter: one shared GDD offset per parcel-season -- sowing-date error.
@@ -278,4 +284,10 @@ finetune:
     entropy: 0.0001
   consistency_ramp_epochs: 20
   focal_gamma: 2.0
+  batch_size: 8 # bags (02-MODULES M14: 8-16)
+  lr_decay: 0.75 # layer-wise learning-rate decay
+  ema_decay: 0.999 # with warm-up, see training/finetune.py
+  patience: 15 # early stop on val macro-F1
+  warmup_epochs: 3
+  augment: true # train-split augmentation (datasets.augment + radiometric jitter)
   moderate_level: 3 # 'moderate or above' = severity >= 3 (ADR-0011)

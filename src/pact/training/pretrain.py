@@ -222,14 +222,18 @@ def _batch(corpus: PretrainCorpus, idxs: list[int], epoch: int, cfg: DictConfig)
     pairs = {
         tgt: [cross_modal_pairs(s, src, tgt, tol)[1] for s in seqs] for src, tgt in _DIRECTIONS
     }
+    missing = feats.isnan()  # NaN cells: flagged to the model, never a loss target
+    feats = feats.nan_to_num(0.0)
     return {
         "features": feats * ~hidden,  # model input: hidden cells zeroed
         "target": feats,
+        "score_hidden": hidden & ~missing,  # cells the loss may score
+        "missing": missing,
         "modality": _pad_field(seqs, "modality", max_len, torch.int64),
         "quality": _pad_field(seqs, "quality", max_len, torch.int64),
         "tau": _pad_field(seqs, "tau", max_len, torch.float32),
         "token_mask": tmask,
-        "hidden": hidden,
+        "hidden": hidden | missing,  # what the model is told is unavailable
         "pairs": pairs,
     }
 
@@ -238,7 +242,7 @@ def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor
     w = cfg.pretrain.loss_weights
     target = b["target"]
     parts: dict[str, torch.Tensor] = {
-        "reconstruction": reconstruction_loss(out.recon, target, b["hidden"], b["modality"])
+        "reconstruction": reconstruction_loss(out.recon, target, b["score_hidden"], b["modality"])
     }
     per_dir = []
     for tgt, idx_list in b["pairs"].items():
@@ -247,8 +251,11 @@ def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor
             continue
         pred = torch.cat([out.translation[bi, idx] for bi, idx in rows])
         true = torch.cat([target[bi, idx] for bi, idx in rows])
+        ok = ~torch.cat([b["missing"][bi, idx] for bi, idx in rows])
         per_dir.append(
-            cross_modal_translation_loss(pred, true, torch.ones(len(pred), dtype=torch.bool), tgt)
+            cross_modal_translation_loss(
+                pred, true, torch.ones(len(pred), dtype=torch.bool), tgt, valid=ok
+            )
         )
     if per_dir:
         parts["translation"] = torch.stack(per_dir).mean()

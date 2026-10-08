@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pandas as pd
 from torch.utils.data import Dataset
 
 from pact.core.exceptions import MissingDataError, PactError
@@ -38,7 +39,6 @@ from pact.datasets.tokenize import TokenSequence, tokenize_parcel
 from pact.splits.build import merge_fold_overlay
 
 if TYPE_CHECKING:
-    import pandas as pd
     from omegaconf import DictConfig
 
     from pact.splits.normalize import Normalizer
@@ -128,6 +128,13 @@ class BagDataset(Dataset[BagSample]):
         self._cfg = cfg
         self._cap = int(cfg.datasets.max_instances_per_bag)
         self._seed = int(cfg.seed)
+        self._window = str(cfg.datasets.get("bag_window", "tau"))
+        if self._window not in ("tau", "calendar"):
+            raise PactError(
+                f"BagDataset: cfg.datasets.bag_window={self._window!r} not in ('tau', 'calendar').",
+                stage=_STAGE,
+                reason_code="unknown_bag_window",
+            )
 
         bag_ids = list(getattr(fold, _SPLITS[split]))
         indexed = bags.set_index("bag_id")
@@ -148,9 +155,18 @@ class BagDataset(Dataset[BagSample]):
     def __len__(self) -> int:
         return len(self._bag_ids)
 
-    def _instances_for(
-        self, parcel_ids: list[str], tau_start: float, tau_end: float
-    ) -> list[TokenSequence]:
+    def _in_window(self, p_obs: pd.DataFrame, row: pd.Series) -> pd.DataFrame:
+        """The bag's observations: tau window (`tau`) or calendar-date window (`calendar`)."""
+        if self._window == "tau":
+            return p_obs[p_obs["tau_gdd"].between(float(row["tau_start"]), float(row["tau_end"]))]
+        acq = pd.DatetimeIndex(p_obs["acquisition_time"])
+        if acq.tz is not None:
+            acq = acq.tz_localize(None)
+        day = acq.normalize()
+        lo, hi = pd.Timestamp(row["date_start"]), pd.Timestamp(row["date_end"])
+        return p_obs[(day >= lo) & (day <= hi)]
+
+    def _instances_for(self, parcel_ids: list[str], row: pd.Series) -> list[TokenSequence]:
         seqs: list[TokenSequence] = []
         for pid in parcel_ids:
             p_obs = self._obs_by_parcel.get(pid)
@@ -167,11 +183,11 @@ class BagDataset(Dataset[BagSample]):
                     stage=_STAGE,
                     reason_code="unanchored_observation",
                 )
-            window = p_obs[p_obs["tau_gdd"].between(tau_start, tau_end)]
+            window = self._in_window(p_obs, row)
             if window.empty:
                 raise MissingDataError(
                     f"BagDataset: parcel {pid} has no observations in the bag window "
-                    f"[{tau_start}, {tau_end}] GDD.",
+                    f"({self._window} window of bag row).",
                     stage=_STAGE,
                     reason_code="no_observations_in_window",
                 )
@@ -189,7 +205,7 @@ class BagDataset(Dataset[BagSample]):
         bag_id = self._bag_ids[i]
         row = self._bags.loc[bag_id]
         parcel_ids = self._cap_parcels(bag_id, [str(p) for p in row["parcel_ids"]])
-        instances = self._instances_for(parcel_ids, float(row["tau_start"]), float(row["tau_end"]))
+        instances = self._instances_for(parcel_ids, row)
         meta = {c: row[c] for c in _META_COLS if c in self._bags.columns}
         return BagSample(
             instances=instances,

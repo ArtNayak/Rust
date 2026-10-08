@@ -97,7 +97,11 @@ def cross_modal_pairs(
 
 
 def cross_modal_translation_loss(
-    pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor, target_modality: Modality
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    mask: torch.Tensor,
+    target_modality: Modality,
+    valid: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Translation loss — predict the other modality's features from one modality alone.
 
@@ -108,9 +112,13 @@ def cross_modal_translation_loss(
         mask: `[P]` bool — which pairs are scored (True = the target token was
             hidden from the model's input).
         target_modality: modality being predicted; selects the scored columns.
+        valid: optional `[P, d_max]` bool, False where the target cell was missing in the data
+            (NaN in C-05); such cells are never scored.
     """
     codes = torch.full((pred.shape[0],), _MOD_CODE[target_modality], dtype=torch.int64)
     cells = mask[:, None] & target_cell_mask(codes)
+    if valid is not None:
+        cells = cells & valid
     return _masked_mse(pred, target, cells)
 
 

@@ -321,3 +321,30 @@ def test_real_pact_model_runs_through_the_pretraining_loop(tmp_path: Path) -> No
     assert len(h) == 8 and all(abs(v) < 1e6 for row in h for v in row.values())
     assert set(h[0]) >= {"reconstruction", "translation", "contrastive", "total"}
     assert h[-1]["total"] < h[0]["total"]
+
+
+def test_missing_cells_are_flagged_to_the_model_and_never_scored(tmp_path: Path) -> None:
+    obs = _obs(24)
+    obs.loc[obs["modality"] == "sar", "dpsvi"] = float("nan")  # a column that is missing everywhere
+    cfg = _cfg()
+    bags = pd.DataFrame({"bag_id": [], "parcel_ids": []})
+    corpus = build_pretrain_corpus(obs, bags, _fold(), _norm(), cfg)
+    b = _batch(corpus, [0, 1, 2], epoch=0, cfg=cfg)
+    from pact.featurestore.schema import SAR_FEATURES
+
+    j = SAR_FEATURES.index("dpsvi")
+    sar = b["modality"] == 0
+    assert not torch.isnan(b["target"]).any() and not torch.isnan(b["features"]).any()
+    assert b["missing"][..., j][sar & b["token_mask"]].all()  # flagged ...
+    assert b["hidden"][..., j][sar & b["token_mask"]].all()  # ... to the model as unavailable
+    assert not b["score_hidden"][..., j][sar].any()  # ... and never a reconstruction target
+    cfg2 = _cfg(epochs=2)
+    res = pretrain(
+        cfg2,
+        _fold(),
+        build_pretrain_corpus(obs, bags, _fold(), _norm(), cfg2),
+        _Toy(),
+        tmp_path / "n",
+        tracking_uri=f"file:{tmp_path / 'm'}",
+    )
+    assert all(v == v for row in res.history for v in row.values())  # no NaN loss
