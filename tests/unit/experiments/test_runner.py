@@ -359,3 +359,18 @@ def test_each_seed_initialises_its_own_model(world, monkeypatch: pytest.MonkeyPa
     )  # fmt: skip
     assert len(firsts) == 3
     assert not torch.equal(firsts[0], firsts[1]) and not torch.equal(firsts[1], firsts[2])
+
+
+def test_predictions_carry_the_risk_map_attention(world) -> None:
+    cfg, paths, bags, obs, fold = world
+    res, _ = evaluate_pact_fold(
+        bags, obs, fold, cfg, paths, seeds=(1,),
+        best_params={"lr": 3e-3, "weight_decay": 1e-4, "epochs": 2},
+    )  # fmt: skip
+    pred = res[0].predictions
+    for _, r in pred.iterrows():
+        assert len(r["parcel_ids"]) == len(r["attention"]) == 6  # the bag's 6 parcels
+        assert sum(r["attention"]) == pytest.approx(1.0, abs=1e-5)
+    import json
+
+    json.dumps(pred.to_dict("records"))  # the runner writes these rows as JSON lines

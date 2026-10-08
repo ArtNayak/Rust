@@ -154,7 +154,7 @@ def evaluate_pact_fold(
         )  # fmt: skip
         pv = predict_bags(model, val, level, device)
         thr = select_threshold(pv["p_ge"].to_numpy(), (pv["label"].to_numpy() >= level).astype(int))
-        pe = predict_bags(model, eval_samples, level, device)
+        pe = predict_bags(model, eval_samples, level, device, with_attention=True)
         y = (pe["label"].to_numpy() >= level).astype(int)
         pred = pd.DataFrame(
             {
@@ -164,6 +164,8 @@ def evaluate_pact_fold(
                 "y_pred_t05": (pe["p_ge"].to_numpy() >= 0.5).astype(int),
                 "p_ge": pe["p_ge"].to_numpy(),
                 "block_id": block_id.loc[pe["bag_id"].astype(str).to_numpy()].to_numpy(),
+                "parcel_ids": pe["parcel_ids"].to_numpy(),  # with the MIL attention: the risk map
+                "attention": pe["attention"].to_numpy(),
             }
         )
         results.append(

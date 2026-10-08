@@ -199,15 +199,21 @@ def _to(batch: BagBatch, device: str) -> BagBatch:
 
 @torch.no_grad()
 def predict_bags(
-    model: PACT, samples: list[BagSample], level: int, device: str = "cpu", batch_size: int = 8
+    model: PACT,
+    samples: list[BagSample],
+    level: int,
+    device: str = "cpu",
+    batch_size: int = 8,
+    with_attention: bool = False,
 ) -> pd.DataFrame:
     """Per-bag `p_ge` = P(severity >= level), the bag label, and the argmax severity (CORN).
 
     Eval mode (no dropout, no modality dropout, no augmentation); whichever weights are
     currently loaded in `model` are used, so call it with the EMA weights loaded.
+    `with_attention=True` adds `parcel_ids` and the MIL `attention` over them (the risk map).
     """
     model.eval()
-    rows = []
+    rows: list[dict[str, object]] = []
     for k in range(0, len(samples), batch_size):
         batch = _to(collate_bags(samples[k : k + batch_size]), device)
         out = model(batch)
@@ -219,15 +225,21 @@ def predict_bags(
             else (p >= 0.5).astype(int) * level
         )
         for i, bid in enumerate(batch.bag_id):
-            rows.append(
-                {
-                    "bag_id": bid,
-                    "label": int(batch.label[i]),
-                    "p_ge": float(p[i]),
-                    "pred_severity": int(sev[i]),
-                }
-            )
-    return pd.DataFrame(rows, columns=["bag_id", "label", "p_ge", "pred_severity"])
+            row: dict[str, object] = {
+                "bag_id": bid,
+                "label": int(batch.label[i]),
+                "p_ge": float(p[i]),
+                "pred_severity": int(sev[i]),
+            }
+            if with_attention:
+                real = batch.instance_mask[i].cpu()
+                row["parcel_ids"] = list(batch.parcel_ids[i])
+                row["attention"] = out.instance_attention[i].cpu()[real].tolist()
+            rows.append(row)
+    cols = ["bag_id", "label", "p_ge", "pred_severity"]
+    return pd.DataFrame(
+        rows, columns=cols + (["parcel_ids", "attention"] if with_attention else [])
+    )
 
 
 def _val_macro_f1(pred: pd.DataFrame, level: int) -> float:

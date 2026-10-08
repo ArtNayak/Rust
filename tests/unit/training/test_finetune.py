@@ -383,3 +383,22 @@ def test_augmentation_follows_the_config_switch(
         seed=0,
     )
     assert bool(calls) is switch
+
+
+def test_predict_bags_can_return_the_mil_attention_over_real_parcels() -> None:
+    model = _small_model()
+    bags = [
+        BagSample(
+            [_seq(i, i % 2 == 0) for i in range(n)], 4, f"b{n}", [f"p{n}_{i}" for i in range(n)], {}
+        )
+        for n in (2, 5, 3)
+    ]
+    plain = predict_bags(model, bags, 3)
+    assert list(plain.columns) == ["bag_id", "label", "p_ge", "pred_severity"]
+    full = predict_bags(
+        model, bags, 3, with_attention=True, batch_size=3
+    )  # padded batch: 3 vs 5 parcels
+    for (_, r), n in zip(full.iterrows(), (2, 5, 3), strict=True):
+        assert r["parcel_ids"] == [f"p{n}_{i}" for i in range(n)]
+        assert len(r["attention"]) == n and sum(r["attention"]) == pytest.approx(1.0, abs=1e-5)
+    assert full["p_ge"].tolist() == pytest.approx(plain["p_ge"].tolist(), abs=1e-5)
