@@ -1,6 +1,7 @@
 # PROGRESS
 
 ### T-086 / T-087 - PACT hyper-parameter search and fold evaluation (M14 / M15 / M16, ADR-0019 / ADR-0021)
+**Amendment (same day, before any result was read): weather tokens added to the data path (OBS-052).** See that entry; every real run below was launched after this fix.
 **Status:** CODE COMPLETE (real runs pending)
 **Started:** 2026-10-08
 **Scope note:** PACT code with the benchmark lock WAIVED (amendment 2026-10-08 later). B6, its config, budget and results are untouched and only read. T-085 (semi-supervised refinement) is NOT done before this: see the deviation below.
@@ -8439,6 +8440,7 @@ Two real, previously-unhandled bugs, same root cause as R7 (fail loud, never imp
 
 > Bugs or concerns noticed outside the current task's scope. Record, do not fix opportunistically.
 
+- **OBS-052 (T-087, 2026-10-08).** `BagDataset` gave PACT instances NO weather: C-05 `met` rows carry a synthetic per-(district, season) parcel id, and the dataset only groups by the bag's parcel ids. B6 merges the district's weather into every instance (51 features incl. 9 met), so a first PACT launch was handicapped by a data-path gap, not by design. Caught from the real data BEFORE any result was read (the four validation runs were killed ~15 minutes in and their outputs deleted). Fix: `cfg.datasets.include_met` joins the bag's district-season weather rows, windowed to the bag window like B6, to every instance as `met` tokens (default off keeps T-058 behaviour; the real-run script turns it on). A missing district-season raises `no_met_observations`.
 - **OBS-049 (T-084, 2026-10-08).** Real slice-1 bags store `tau_start`/`tau_end` as 68-98 (days since sowing) although C-02 says GDD; obs `tau_gdd` runs 0-2800, so `BagDataset`'s tau window selects ~nothing on real bags (it was only ever fixture-tested). B6 windows by calendar date. `BagDataset` now takes `cfg.datasets.bag_window` (`tau` default, `calendar` for real runs). The bag builder's unit mislabel itself is NOT fixed (out of scope).
 - **OBS-050 (T-084, 2026-10-08).** Real C-05 features contain NaN: `dpsvi` 100% (not computed in this GEE pilot store), `peer_resid_*` ~5%, `self_resid_ndvi` ~34%. NaN cells are set to 0 AND flagged to the model through the hidden-cell embedding; pretraining never scores them. No value is filled in silently (R7).
 - **OBS-051 (T-084, 2026-10-08).** The Karnataka store holds observations for ~14.4k parcels only (each bag's 64 capped parcels plus top-ups). The unlabelled pretraining corpus therefore cannot reach the 1e5 parcel-seasons of G6 criterion 1 / ADR-0017; it will be reported as failed, honestly, when G6 is evaluated.

@@ -129,6 +129,7 @@ class BagDataset(Dataset[BagSample]):
         self._cap = int(cfg.datasets.max_instances_per_bag)
         self._seed = int(cfg.seed)
         self._window = str(cfg.datasets.get("bag_window", "tau"))
+        self._include_met = bool(cfg.datasets.get("include_met", False))
         if self._window not in ("tau", "calendar"):
             raise PactError(
                 f"BagDataset: cfg.datasets.bag_window={self._window!r} not in ('tau', 'calendar').",
@@ -151,6 +152,13 @@ class BagDataset(Dataset[BagSample]):
         if overlay is not None:
             obs = merge_fold_overlay(obs, overlay)
         self._obs_by_parcel = {str(pid): g for pid, g in obs.groupby("parcel_id")}
+        # District-scale weather rows (C-05 `met`, synthetic parcel id) are context shared by every
+        # parcel of a (district, season); they join each instance as `met` tokens (OBS-052).
+        self._met = (
+            {k: g for k, g in obs[obs["modality"] == "met"].groupby(["district", "season"])}
+            if self._include_met
+            else {}
+        )
 
     def __len__(self) -> int:
         return len(self._bag_ids)
@@ -190,6 +198,18 @@ class BagDataset(Dataset[BagSample]):
                     f"({self._window} window of bag row).",
                     stage=_STAGE,
                     reason_code="no_observations_in_window",
+                )
+            if self._include_met:
+                met = self._met.get((row["district"], row["season"]))
+                if met is None:
+                    raise MissingDataError(
+                        f"BagDataset: no met rows for district={row['district']!r} "
+                        f"season={row['season']!r}.",
+                        stage=_STAGE,
+                        reason_code="no_met_observations",
+                    )
+                window = pd.concat(
+                    [window, self._in_window(met, row).assign(parcel_id=pid)], ignore_index=True
                 )
             seqs.append(tokenize_parcel(window, self._cfg, self._normalizer))
         return seqs

@@ -52,6 +52,7 @@ def main() -> None:
             f"region={a.region}",
             "+splits.normalize.allow_degenerate_passthrough=true",
             "datasets.bag_window=calendar",
+            "datasets.include_met=true",
             *a.set,
         ]
     )

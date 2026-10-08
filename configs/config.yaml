@@ -159,6 +159,9 @@ datasets:
   # (T-058 behaviour, default); 'calendar' filters acquisition dates to [date_start, date_end].
   # Real slice-1 bags need 'calendar': their tau_start/tau_end hold days since sowing, not GDD (OBS-049).
   bag_window: tau
+  # Join the bag's district-scale weather rows (C-05 `met`) to every instance as `met` tokens, as B6
+  # does (OBS-052). Default off keeps T-058's parcel-only behaviour; real runs set it true.
+  include_met: false
   # Unlabelled pretraining corpus floor (T-071, ADR-0017): >=1e5 parcel-seasons.
   # build_pretrain_corpus raises below this rather than pretraining on a toy set.
   min_pretrain_parcel_seasons: 100000

@@ -341,3 +341,60 @@ def test_unknown_bag_window_raises() -> None:
             _cal_cfg("weekly"),
         )
     assert e.value.reason_code == "unknown_bag_window"
+
+
+# --- include_met (OBS-052): district weather joins every instance as met tokens -------
+
+
+def _met_world():
+    sar = pd.DataFrame(_obs_rows("p0", [100.0, 200.0, 300.0, 400.0], "sar")).assign(
+        district="A", season=2021
+    )
+    met_a = pd.DataFrame(
+        _obs_rows("A__district_met", [10.0, 20.0, 30.0, 40.0, 50.0, 60.0], "met")
+    ).assign(district="A", season=2021)
+    met_b = pd.DataFrame(_obs_rows("B__district_met", [10.0, 20.0], "met")).assign(
+        district="B", season=2021
+    )
+    met_b["obs_id"] = "b_" + met_b["obs_id"]
+    obs = pd.concat([sar, met_a, met_b], ignore_index=True)
+    b = _bags([("b0", ["p0"], 4)])
+    b["district"], b["season"] = "A", 2021
+    b["date_start"] = pd.Timestamp("2021-01-02").date()
+    b["date_end"] = pd.Timestamp("2021-01-04").date()
+    return b, obs
+
+
+def _met_cfg(include: bool):
+    return OmegaConf.create(
+        {
+            "seed": 42,
+            "datasets": {
+                "max_instances_per_bag": 64,
+                "bag_window": "calendar",
+                "include_met": include,
+            },
+        }
+    )
+
+
+def test_include_met_adds_the_districts_in_window_weather_tokens() -> None:
+    bags, obs = _met_world()
+    fold = _fold(train=["b0"])
+    on = BagDataset(bags, obs, fold, "train", _norm(), _met_cfg(True))[0].instances[0]
+    mods = on.modality.tolist()
+    assert mods.count(0) == 3 and mods.count(2) == 3  # 3 SAR + 3 met (Jan 2-4); district B excluded
+    off = BagDataset(bags, obs, fold, "train", _norm(), _met_cfg(False))[0].instances[0]
+    assert off.modality.tolist() == [0, 0, 0]  # the default is the old parcel-only behaviour
+
+
+def test_include_met_without_weather_for_the_district_raises() -> None:
+    bags, obs = _met_world()
+    obs = obs[obs["district"] != "A"].copy()  # drop district A's rows, keep a SAR-less frame...
+    sar = pd.DataFrame(_obs_rows("p0", [100.0, 200.0, 300.0], "sar")).assign(
+        district="A", season=2021
+    )
+    obs = pd.concat([sar, obs], ignore_index=True)  # ...then give p0 back its SAR but no A weather
+    with pytest.raises(MissingDataError) as e:
+        BagDataset(bags, obs, _fold(train=["b0"]), "train", _norm(), _met_cfg(True))[0]
+    assert e.value.reason_code == "no_met_observations"
