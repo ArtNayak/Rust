@@ -1,5 +1,28 @@
 # PROGRESS
 
+### T-086 / T-087 - PACT hyper-parameter search and fold evaluation (M14 / M15 / M16, ADR-0019 / ADR-0021)
+**Status:** CODE COMPLETE (real runs pending)
+**Started:** 2026-10-08
+**Scope note:** PACT code with the benchmark lock WAIVED (amendment 2026-10-08 later). B6, its config, budget and results are untouched and only read. T-085 (semi-supervised refinement) is NOT done before this: see the deviation below.
+
+**Plan**
+- Files created: `src/pact/experiments/runner.py` (declared, M16), `scripts/08_run_experiment.py` (declared, thin CLI), `tests/unit/training/test_search.py`, `tests/unit/experiments/test_runner.py`
+- Files modified: `src/pact/training/finetune.py` (`search_pact`), `configs/config.yaml` (`finetune.search`: the B6 budget), `PROGRESS.md`
+- Public API: `search_pact(cfg, fold, make_model, train, val, device) -> dict` (Optuna TPE seeded at `cfg.seed`, `finetune.search.n_trials` = 30 trials over lr [1e-4, 1e-2] log, weight_decay [1e-6, 1e-2] log, epochs [10, 100], each trial scored by balanced accuracy at threshold 0.5 on the fold's VALIDATION bags: exactly B6's search, `fit_b6`); `subsample_train_bags(train_ids, bags, fraction, seed)` (deterministic, stratified by binary label x district, never empties a class); `select_threshold(p, y)` (ADR-0011: maximise validation balanced accuracy, ties to the point nearest 0.5, 0.5 if validation holds one class); `evaluate_pact_fold(...) -> list[Result]` (per fold: frozen C-16 normalizer and C-17 overlay from disk, `bag_window=calendar`, search once, then one fine-tune per seed in `DEFAULT_SEEDS`, predictions on `eval_split`); `evaluate_pact(...)` over folds.
+- Contracts touched: C-02 bags, C-07 `Fold`, C-16 normalizer and C-17 overlay (read), `Result` (written, same shape as B6's).
+- Tests: the search budget (trial count, seed, parameter names, bounds, sampler) equals B6's config exactly (DoD: 'budget recorded and equal to T-069's'), computed from the two YAML files; the search runs, is deterministic at a seed, and scores only validation bags (spy: no test bag reaches it); an empty val split or single-class train raises (as B6); `subsample_train_bags` is deterministic, keeps both classes and every district stratum, and shrinks the set; `select_threshold` known values; evaluation on `val` never constructs the test dataset and `eval_split='test'` without `allow_test=True` raises (DoD: 'test folds remain unopened', asserted on the evaluation path); results carry the B6-compatible columns; predictions are per-seed distinct.
+- Risks: (1) **T-085 skipped.** Semi-supervised refinement needs pseudo-labelled UNLABELLED bags and this corpus has none (every bag is labelled; unlabelled parcels cannot be formed into bags); implementing it faithfully is a research design task, not a coding task. PACT here is L1-L4 (+L6 if pretraining is run). Recorded as a deviation, not hidden. (2) Validation sets hold 1-5 bags, so both the search objective and the ADR-0011 threshold rule are noisy. (3) B6's validation-fold scores are not stored, so Gate G7's validation-only comparison cannot be made; see the G7 note at the end.
+- Defaults assumed: search budget = B6's (30 trials, TPE, seed `cfg.seed`); objective BA at threshold 0.5; seeds = `DEFAULT_SEEDS` (1-5), as B6.
+
+**Actual (T-086 / T-087, code)**
+- What was built: `search_pact` (Optuna TPE, B6's budget verbatim) in `training/finetune.py`; `experiments/runner.py` (`evaluate_pact_fold`, `evaluate_pact`, `subsample_train_bags`, `select_threshold`); `scripts/08_run_experiment.py` (thin, resumable CLI); `finetune.search` in the config; 13 tests. A real-data smoke run (validation split, one trial, `r2_spatial` fold 3) completed end to end on CPU in 157 s: overlay merge, frozen normalizer, calendar window and NaN flagging all work on the real store. I read nothing into its BA (3 validation bags, one trial).
+- Deviations from plan: none in scope. **T-085 (semi-supervised refinement) was NOT done before T-086**, although the task graph lists it as a dependency: it needs pseudo-labelled UNLABELLED bags and this corpus has none (all 24 bags are labelled; unlabelled parcels cannot be turned into bags), so a faithful implementation is a design problem. PACT in this study is therefore L1-L4 (+ L6 if pretraining is run), and any 'full PACT' statement must say lever L5 / Stage 2 was not run.
+- Decisions taken: the search objective is balanced accuracy at 0.5 on validation bags (B6's objective); the ADR-0011 threshold rule (validation-chosen) is the PRIMARY `y_pred`, and the fixed-0.5 prediction is stored beside it (`y_pred_t05`, `balanced_accuracy_t05`) so the rule's effect is visible; HPO runs once at 100% labels and smaller label fractions reuse it; the same search file is reused when a fold is later scored on test, so tuning never sees test.
+- Defaults assumed: search budget = B6's (30 trials, TPE, `cfg.seed`), seeds = `DEFAULT_SEEDS` (1-5), objective at 0.5.
+- Verification: universal checklist. Falsifiability in the throwaway worktree (green baseline, 13 pass): 13 breakages. The first round left 4 survivors, all test gaps (district strata, threshold tie-break, the selected threshold actually driving `y_pred`, independent initialisation per seed); each needed its own test and two needed a second attempt (a threshold test is vacuous unless `p_ge` can fall on either side of the patched threshold, so it now patches thresholds that force all-positive and all-negative predictions). All 13 now fail at least one test.
+- DoD (T-086): 'Budget recorded and equal to T-069's' -> met and pinned by a test that diffs `finetune.search` against `configs/model/b6_benchmark.yaml`; 'search on validation folds only; no test-fold result observed' -> met by construction and by a spy test (only validation bags are scored). DoD (T-087): 'test folds remain unopened, asserted by a check on the evaluation path' -> met (`test_fold_closed`, and the test dataset is never built for `eval_split='val'`). NOT yet met: the real evaluation across folds with >= 5 seeds and the explicit Gate G7 numbers; those come from the real runs below.
+- Amendment compliance: synthetic fixtures in tests; the single real-data smoke ran on a validation split only; B6 untouched.
+
 ### T-084 - Fine-tuning loop (M14, ADR-0011 / ADR-0017 / ADR-0019)
 **Status:** DONE
 **Started:** 2026-10-08
@@ -5091,9 +5114,9 @@ Legend: `TODO` · `IN_PROGRESS` · `BLOCKED` · `DONE`
 | T-082 Auxiliary heads | DONE (2026-10-08) | InstanceHead/ForecastHead/ReconstructionHead + assembled `PACT` (forward + pretrain_forward, 4 passes; translation leakage-tested by perturbation). Forecast head off by default (no label). 15 tests + real-PACT pretrain integration test, 10 mutations caught (2 survivors found and closed). |
 | T-083 Loss composition | DONE (2026-10-08) | `corn_loss`, `focal_loss`, `consistency_loss`, `attention_smoothness`, `attention_entropy`, `total_loss` (breakdown). Reconstruction/forecast terms NOT wired (no output/target). 30 tests in file, 11 mutations caught (3 survivors found and closed). |
 | T-084 Fine-tuning loop | DONE (2026-10-08) | `finetune` (balanced sampler, layerwise LR groups, EMA w/ warm-up, early stop, train-only augmentation) + `predict_bags`; `BagDataset.bag_window=calendar` for real bags (OBS-049); NaN flagged not filled (OBS-050). 20 new tests, 14 mutations caught (3 survivors closed). |
-| T-085 Semi-supervised refinement | TODO | Pseudo-label domain restriction |
-| T-086 Hyperparameter search | TODO | Budget = B6's |
-| T-087 Validation evaluation | TODO | **Test folds stay closed** |
+| T-085 Semi-supervised refinement | DEFERRED (2026-10-08) | Not built: needs pseudo-labelled unlabelled bags; this corpus has none (all 24 bags labelled). PACT here = L1-L4 (+L6 if pretrained). Logged in the T-086/T-087 entry. |
+| T-086 Hyperparameter search | CODE COMPLETE (2026-10-08) | `search_pact`: B6's budget verbatim (30 trials TPE, same space), validation-only; budget equality pinned by a test. Real per-fold searches run with the evaluation. |
+| T-087 Validation evaluation | CODE COMPLETE (2026-10-08) | `evaluate_pact_fold`: test bags built only with `eval_split='test'` + `allow_test=True`; real >=5-seed evaluation and Gate G7 numbers pending the real runs. |
 
 ### P8 — Ablations and audit
 | Task | Status | Notes |

@@ -38,6 +38,7 @@ from pact.training.pretrain import _waiver
 from pact.training.schedulers import warmup_cosine
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from omegaconf import DictConfig
@@ -341,3 +342,74 @@ def finetune(
     return FinetuneResult(
         best_state, history, best_epoch, best_f1, stopped, time.perf_counter() - t0
     )
+
+
+# --- T-086: hyper-parameter search under B6's budget ---------------------------------
+
+
+def search_pact(
+    cfg: DictConfig,
+    fold: Fold,
+    make_model: Callable[[], PACT],
+    train: list[BagSample],
+    val: list[BagSample],
+    device: str = "cpu",
+) -> dict[str, float | int]:
+    """Optuna TPE search of `{lr, weight_decay, epochs}`, scored on VALIDATION bags only.
+
+    The budget is B6's verbatim (`cfg.finetune.search`: 30 trials, TPE seeded at `cfg.seed`,
+    the same three parameters and bounds; ADR-0019 / ADR-0021). Each trial fine-tunes a fresh
+    model and is scored by balanced accuracy at threshold 0.5 on `val`. No test bag is an
+    argument of this function.
+
+    Returns:
+        The best parameters (`lr`, `weight_decay`, `epochs`), plus `best_value` and `n_trials`.
+
+    Raises:
+        PactError: empty `val` (`empty_val_split`) or a single-class `train`
+            (`degenerate_train_labels`), as B6's `fit_b6`.
+    """
+    import optuna
+
+    from pact.evaluation.metrics import balanced_accuracy
+
+    level = int(cfg.finetune.moderate_level)
+    if not val:
+        raise PactError(
+            "search_pact: no validation bags: cannot score a search.",
+            stage=_STAGE,
+            reason_code="empty_val_split",
+        )
+    if len({int(s.label >= level) for s in train}) < 2:
+        raise PactError(
+            "search_pact: the train split has a single class.",
+            stage=_STAGE,
+            reason_code="degenerate_train_labels",
+        )
+    sp = cfg.finetune.search
+    seed = int(cfg.seed)
+    y_val = np.array([int(s.label >= level) for s in val])
+
+    def objective(trial: optuna.Trial) -> float:
+        lr = trial.suggest_float("lr", float(sp.lr[0]), float(sp.lr[1]), log=True)
+        wd = trial.suggest_float(
+            "weight_decay", float(sp.weight_decay[0]), float(sp.weight_decay[1]), log=True
+        )
+        epochs = trial.suggest_int("epochs", int(sp.epochs[0]), int(sp.epochs[1]))
+        torch.manual_seed(seed)
+        model = make_model()
+        finetune(
+            cfg, fold, model, train, val,
+            lr=lr, weight_decay=wd, epochs=epochs, seed=seed, device=device,
+        )  # fmt: skip
+        pred = predict_bags(model, val, level, device)
+        return balanced_accuracy(y_val, (pred["p_ge"].to_numpy() >= 0.5).astype(int))
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed))
+    study.optimize(objective, n_trials=int(sp.n_trials))
+    return {
+        **study.best_params,
+        "best_value": float(study.best_value),
+        "n_trials": len(study.trials),
+    }

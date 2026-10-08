@@ -284,6 +284,13 @@ finetune:
     entropy: 0.0001
   consistency_ramp_epochs: 20
   focal_gamma: 2.0
+  # T-086: the search budget is B6's, verbatim (configs/model/b6_benchmark.yaml; ADR-0019 / ADR-0021).
+  # A test asserts these equal B6's values. Objective: balanced accuracy at 0.5 on validation bags.
+  search:
+    n_trials: 30
+    lr: [0.0001, 0.01] # log-uniform
+    weight_decay: [0.000001, 0.01] # log-uniform
+    epochs: [10, 100]
   batch_size: 8 # bags (02-MODULES M14: 8-16)
   lr_decay: 0.75 # layer-wise learning-rate decay
   ema_decay: 0.999 # with warm-up, see training/finetune.py

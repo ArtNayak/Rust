@@ -1052,6 +1052,9 @@ def pool_paired_decisions(folds: list[Result]) -> pd.DataFrame: ...  # for power
 
 ```python
 # runner.py
+def evaluate_pact_fold(bags, obs, fold, cfg, paths, *, seeds, label_fraction, device, eval_split='val', allow_test=False, best_params=None, init=None, model_name='pact') -> tuple[list[Result], dict]: ...
+    # T-087: frozen C-16/C-17 from disk, calendar bag window, validation-only search (T-086, B6's budget), one fine-tune per seed;
+    # the fold's TEST bags are built only for eval_split='test' AND allow_test=True. Helpers: subsample_train_bags, select_threshold.
 def run_experiment(cfg) -> RunResult: ...              # one model × one regime × one seed
 def run_matrix(cfg) -> pd.DataFrame: ...               # full matrix, resumable
 
