@@ -38,6 +38,7 @@ from pact.training.losses import (
     cross_modal_pairs,
     cross_modal_translation_loss,
     reconstruction_loss,
+    target_cell_mask,
 )
 from pact.training.masking import (
     compose_masks,
@@ -481,3 +482,79 @@ def linear_probe(
         "n_train": len(y_tr),
         "n_val": len(y_va),
     }
+
+
+@torch.no_grad()
+def translation_report(
+    model: torch.nn.Module,
+    seqs: list[TokenSequence],
+    cfg: DictConfig,
+    device: str = "cpu",
+    batch_size: int = 64,
+) -> dict[str, float]:
+    """Held-out cross-modal translation quality: Pearson r between predicted and true features.
+
+    For each sequence the co-observed SAR->optical and optical->SAR token pairs
+    (`cross_modal_pairs`, tolerance `cfg.pretrain.translation_tau_tol_gdd`) are scored on the
+    target modality's standardized columns, with missing (NaN) target cells excluded. Returns the
+    mean per-column r for each direction (`r_sar_to_opt`, `r_opt_to_sar`), the optical NDVI r
+    (`r_ndvi`) and the number of pairs. The model must implement the pretraining contract.
+    """
+    from pact.featurestore.schema import OPT_FEATURES
+
+    fwd = getattr(model, "pretrain_forward", model)
+    model.eval()
+    max_len = int(cfg.pretrain.max_len)
+    tol = float(cfg.pretrain.translation_tau_tol_gdd)
+    ndvi = OPT_FEATURES.index("ndvi")
+    acc: dict[Modality, list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]]] = {
+        Modality.OPT: [],
+        Modality.SAR: [],
+    }
+    for k in range(0, len(seqs), batch_size):
+        chunk = seqs[k : k + batch_size]
+        feats, tmask = pad_and_mask(chunk, max_len)
+        missing = feats.isnan()
+        feats = feats.nan_to_num(0.0)
+        none_hidden = torch.zeros(len(chunk), max_len, _D_MAX, dtype=torch.bool)
+        out = fwd(
+            (feats * ~missing).to(device),
+            _pad_field(chunk, "modality", max_len, torch.int64).to(device),
+            _pad_field(chunk, "tau", max_len, torch.float32).to(device),
+            _pad_field(chunk, "quality", max_len, torch.int64).to(device),
+            tmask.to(device),
+            (none_hidden | missing).to(device),
+        )
+        pred = out.translation.cpu()
+        for i, s in enumerate(chunk):
+            for src, tgt in _DIRECTIONS:
+                _, ti = cross_modal_pairs(s, src, tgt, tol)
+                if len(ti):
+                    acc[tgt].append((pred[i, ti], feats[i, ti], ~missing[i, ti]))
+    report: dict[str, float] = {}
+    for tgt, key in ((Modality.OPT, "r_sar_to_opt"), (Modality.SAR, "r_opt_to_sar")):
+        if not acc[tgt]:
+            report[key] = float("nan")
+            continue
+        p = torch.cat([a[0] for a in acc[tgt]])
+        t = torch.cat([a[1] for a in acc[tgt]])
+        ok = torch.cat([a[2] for a in acc[tgt]])
+        codes = torch.full((len(p),), list(Modality).index(tgt), dtype=torch.int64)
+        scored = target_cell_mask(codes)
+        rs = []
+        for j in range(_D_MAX):
+            sel = scored[:, j] & ok[:, j]
+            if int(sel.sum()) > 2 and float(t[sel, j].std()) > 0 and float(p[sel, j].std()) > 0:
+                rs.append(float(torch.corrcoef(torch.stack([p[sel, j], t[sel, j]]))[0, 1]))
+        report[key] = float(np.mean(rs)) if rs else float("nan")
+        if tgt is Modality.OPT:
+            sel = ok[:, ndvi]
+            report["r_ndvi"] = (
+                float(torch.corrcoef(torch.stack([p[sel, ndvi], t[sel, ndvi]]))[0, 1])
+                if int(sel.sum()) > 2
+                else float("nan")
+            )
+            report["n_pairs_sar_to_opt"] = float(len(p))
+        else:
+            report["n_pairs_opt_to_sar"] = float(len(p))
+    return report

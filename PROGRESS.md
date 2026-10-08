@@ -1,5 +1,9 @@
 # PROGRESS
 
+### T-074 / T-075 addendum - real-data helpers for Phase 6 (2026-10-08)
+- Built: `finetune.bag_embedder` (frozen-encoder bag embedding = mean of instance embeddings, bypassing the untrained MIL), `pretrain.translation_report` (held-out SAR<->optical Pearson r on co-observed pairs, missing target cells excluded), `scripts/07_pretrain.py` (per-fold corpus -> pretrain -> translation r on VALIDATION bag parcels -> linear probe on validation bags; no test bag opened). 7 tests; 6 mutations: 5 caught. One survivor is an EQUIVALENT mutant (an embedder that keeps padded instances: a single-bag call has no padded instances), recorded rather than 'fixed'. A first round also left 2 genuine survivors (scoring missing cells): the test stub now answers 7.0 on cells flagged missing, so scoring them is visible.
+- Real-store facts that bound Gate G6 (measured, not assumed): the store holds 14,400 parcel-seasons in 4 districts x 6 seasons; the per-fold corpus is 5,099-12,566 (R4 5.1k-6.6k, R2 9.0k-12.6k, R3 10.3k-12.3k) against ADR-0017's 100,000: criterion 1 fails by about 10x on this corpus.
+
 ### T-086 / T-087 - PACT hyper-parameter search and fold evaluation (M14 / M15 / M16, ADR-0019 / ADR-0021)
 **Amendment (same day, before any result was read): weather tokens added to the data path (OBS-052).** See that entry; every real run below was launched after this fix.
 **Status:** CODE COMPLETE (real runs pending)

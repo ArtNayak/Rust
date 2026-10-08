@@ -413,3 +413,20 @@ def search_pact(
         "best_value": float(study.best_value),
         "n_trials": len(study.trials),
     }
+
+
+def bag_embedder(model: PACT, device: str = "cpu") -> Callable[[BagSample], np.ndarray]:
+    """Frozen-encoder bag embedding for `linear_probe`: the mean of the bag's instance embeddings.
+
+    Deliberately bypasses the (untrained) MIL pooling: the probe measures what the PRETRAINED
+    encoder learned, not what a randomly initialised attention head does with it.
+    """
+
+    @torch.no_grad()
+    def embed(sample: BagSample) -> np.ndarray:
+        model.eval()
+        batch = _to(collate_bags([sample]), device)
+        z = model(batch).embeddings["instance"][0][batch.instance_mask[0]]
+        return z.mean(dim=0).cpu().numpy()
+
+    return embed
