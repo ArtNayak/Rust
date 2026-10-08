@@ -282,7 +282,11 @@ def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor
         ok = ~torch.cat([b["missing"][bi, idx] for bi, idx in rows])
         per_dir.append(
             cross_modal_translation_loss(
-                pred, true, torch.ones(len(pred), dtype=torch.bool), tgt, valid=ok
+                pred,
+                true,
+                torch.ones(len(pred), dtype=torch.bool, device=pred.device),
+                tgt,
+                valid=ok,
             )
         )
     if per_dir:

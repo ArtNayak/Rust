@@ -115,10 +115,12 @@ def cross_modal_translation_loss(
         valid: optional `[P, d_max]` bool, False where the target cell was missing in the data
             (NaN in C-05); such cells are never scored.
     """
-    codes = torch.full((pred.shape[0],), _MOD_CODE[target_modality], dtype=torch.int64)
-    cells = mask[:, None] & target_cell_mask(codes)
+    codes = torch.full(
+        (pred.shape[0],), _MOD_CODE[target_modality], dtype=torch.int64, device=pred.device
+    )
+    cells = mask.to(pred.device)[:, None] & target_cell_mask(codes)
     if valid is not None:
-        cells = cells & valid
+        cells = cells & valid.to(pred.device)
     return _masked_mse(pred, target, cells)
 
 

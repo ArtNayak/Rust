@@ -485,3 +485,30 @@ def test_translation_valid_mask_excludes_missing_cells() -> None:
     n = int(target_cell_mask(torch.tensor([OPT]))[0].sum())
     assert all_cells.item() == pytest.approx((9.0 + 1.0) / n)
     assert masked.item() == pytest.approx(1.0 / (n - 1))
+
+
+def test_translation_loss_builds_its_codes_on_the_predictions_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression (real GPU pilot): the modality codes were created on the default device."""
+    import pact.training.losses as lm
+
+    seen: list[str] = []
+
+    def spy(codes):  # noqa: ANN001, ANN202
+        seen.append(codes.device.type)
+        return torch.ones(len(codes), 28, dtype=torch.bool, device=codes.device)
+
+    monkeypatch.setattr(lm, "target_cell_mask", spy)
+    monkeypatch.setattr(lm, "_masked_mse", lambda p, t, cells: cells.float().sum())
+    pred = torch.zeros(3, 28, device="meta")
+    out = lm.cross_modal_translation_loss(
+        pred,
+        pred,
+        torch.ones(3, dtype=torch.bool),
+        Modality.OPT,
+        valid=torch.ones(3, 28, dtype=torch.bool),
+    )
+    assert (
+        seen == ["meta"] and out.device.type == "meta"
+    )  # codes, mask and valid all followed `pred`
