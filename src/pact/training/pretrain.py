@@ -87,12 +87,19 @@ class PretrainCorpus(Dataset[TokenSequence]):
         self._normalizer = normalizer
         self._cfg = cfg
         self.n_unanchored = n_unanchored
+        # Pretraining sequences are static (no augmentation), so each is tokenized once, not per
+        # epoch: re-tokenizing 12k parcel-seasons from pandas every epoch left the GPU idle.
+        self._cache: dict[int, TokenSequence] = {}
 
     def __len__(self) -> int:
         return len(self.keys)
 
     def __getitem__(self, i: int) -> TokenSequence:
-        return tokenize_parcel(self._groups[self.keys[i]], self._cfg, self._normalizer)
+        seq = self._cache.get(i)
+        if seq is None:
+            seq = tokenize_parcel(self._groups[self.keys[i]], self._cfg, self._normalizer)
+            self._cache[i] = seq
+        return seq
 
 
 def build_pretrain_corpus(

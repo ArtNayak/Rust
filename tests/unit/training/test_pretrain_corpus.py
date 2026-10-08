@@ -152,3 +152,22 @@ def test_missing_key_column_raises() -> None:
     with pytest.raises(PactError) as e:
         _build(obs=_frame().drop(columns=["district"]))
     assert e.value.reason_code == "missing_obs_columns"
+
+
+def test_each_sequence_is_tokenized_once_not_per_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pact.training.pretrain as pre
+
+    calls: list[str] = []
+    orig = pre.tokenize_parcel
+
+    def counting(obs, cfg, norm):  # noqa: ANN001
+        calls.append(str(obs["parcel_id"].iloc[0]))
+        return orig(obs, cfg, norm)
+
+    monkeypatch.setattr(pre, "tokenize_parcel", counting)
+    corpus = _build()
+    for _ in range(3):  # three "epochs"
+        for i in range(len(corpus)):
+            corpus[i]
+    assert len(calls) == len(corpus)  # one tokenization per parcel-season in total
+    assert corpus[0] is corpus[0]  # the cached object is returned
