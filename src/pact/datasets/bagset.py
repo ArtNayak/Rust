@@ -36,6 +36,7 @@ from torch.utils.data import Dataset
 
 from pact.core.exceptions import MissingDataError, PactError
 from pact.datasets.tokenize import TokenSequence, tokenize_parcel
+from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
 from pact.splits.build import merge_fold_overlay
 
 if TYPE_CHECKING:
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
     from pact.splits.regimes import Fold
 
 _STAGE = "datasets"
+_FEATURE_COLS = frozenset((*SAR_FEATURES, *OPT_FEATURES, *MET_FEATURES))
 _SPLITS = {"train": "train_bag_ids", "val": "val_bag_ids", "test": "test_bag_ids"}
 _META_COLS = (
     "district",
@@ -130,6 +132,15 @@ class BagDataset(Dataset[BagSample]):
         self._seed = int(cfg.seed)
         self._window = str(cfg.datasets.get("bag_window", "tau"))
         self._include_met = bool(cfg.datasets.get("include_met", False))
+        self._tau_axis = str(cfg.datasets.get("tau_axis", "gdd"))
+        self._gdd_per_day = float(cfg.datasets.get("calendar_gdd_per_day", 12.0))
+        self._grid = bool(cfg.datasets.get("resample_grid", False))
+        if self._tau_axis not in ("gdd", "calendar"):
+            raise PactError(
+                f"BagDataset: cfg.datasets.tau_axis={self._tau_axis!r} not in ('gdd', 'calendar').",
+                stage=_STAGE,
+                reason_code="unknown_tau_axis",
+            )
         if self._window not in ("tau", "calendar"):
             raise PactError(
                 f"BagDataset: cfg.datasets.bag_window={self._window!r} not in ('tau', 'calendar').",
@@ -174,6 +185,51 @@ class BagDataset(Dataset[BagSample]):
         lo, hi = pd.Timestamp(row["date_start"]), pd.Timestamp(row["date_end"])
         return p_obs[(day >= lo) & (day <= hi)]
 
+    @staticmethod
+    def _day_offsets(window: pd.DataFrame, row: pd.Series) -> np.ndarray:
+        acq = pd.DatetimeIndex(window["acquisition_time"])
+        if acq.tz is not None:
+            acq = acq.tz_localize(None)
+        return (acq.normalize() - pd.Timestamp(row["date_start"])).days.to_numpy(dtype=float)
+
+    def _calendar_tau(self, window: pd.DataFrame, row: pd.Series) -> pd.DataFrame:
+        """Ablation A2: replace thermal time by calendar days since the window start (x GDD/day)."""
+        out = window.copy()
+        out["tau_gdd"] = self._day_offsets(window, row) * self._gdd_per_day
+        return out
+
+    def _grid_fill(self, window: pd.DataFrame, row: pd.Series) -> pd.DataFrame:
+        """Ablation A1: B6-style daily grid with linear fill, per modality, instead of real tokens.
+
+        For every modality present: one value per calendar day in `[date_start, date_end]`,
+        `np.interp` over the per-day medians of the real acquisitions (edge-constant beyond them);
+        `tau_gdd` is interpolated the same way. A column with no real value stays NaN (flagged).
+        """
+        lo, hi = pd.Timestamp(row["date_start"]), pd.Timestamp(row["date_end"])
+        n_days = (hi - lo).days + 1
+        grid = np.arange(n_days, dtype=float)
+        day = self._day_offsets(window, row)
+        pid = window["parcel_id"].iloc[0]
+        frames = []
+        for mod, g in window.assign(_day=day).groupby("modality"):
+            feats = [c for c in g.columns if c in _FEATURE_COLS]
+            per_day = g.groupby("_day")[[*feats, "tau_gdd"]].median().sort_index()
+            data: dict[str, np.ndarray] = {}
+            for c in [*feats, "tau_gdd"]:
+                valid = per_day[c].dropna()
+                data[c] = (
+                    np.interp(grid, valid.index.to_numpy(dtype=float), valid.to_numpy(dtype=float))
+                    if len(valid)
+                    else np.full(n_days, np.nan)
+                )
+            frame = pd.DataFrame(data)
+            frame["modality"] = mod
+            frame["parcel_id"] = pid
+            frame["quality_flag"] = 0
+            frame["acquisition_time"] = lo + pd.to_timedelta(grid, unit="D")
+            frames.append(frame)
+        return pd.concat(frames, ignore_index=True)
+
     def _instances_for(self, parcel_ids: list[str], row: pd.Series) -> list[TokenSequence]:
         seqs: list[TokenSequence] = []
         for pid in parcel_ids:
@@ -211,6 +267,10 @@ class BagDataset(Dataset[BagSample]):
                 window = pd.concat(
                     [window, self._in_window(met, row).assign(parcel_id=pid)], ignore_index=True
                 )
+            if self._grid:
+                window = self._grid_fill(window, row)
+            if self._tau_axis == "calendar":
+                window = self._calendar_tau(window, row)
             seqs.append(tokenize_parcel(window, self._cfg, self._normalizer))
         return seqs
 

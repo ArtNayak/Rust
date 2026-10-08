@@ -1,0 +1,3 @@
+# Ablation A10 (06-EXPERIMENT-PROTOCOL section 8): no Stage-2 semi-supervised refinement. Stage 2 (T-085) was never built (OBS in PROGRESS), so A10 == the base arm; deliberate no-op marker.
+# Overrides merged onto the base config; a config flag, never a code fork.
+{}

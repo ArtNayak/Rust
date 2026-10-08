@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+from omegaconf import OmegaConf
 
 from pact.core.config import load_config
 from pact.core.logging import get_logger
@@ -43,7 +44,8 @@ def main() -> None:
     ap.add_argument("--folds", default="", help="comma list of fold ids to run (default: all)")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--init", default="", help="pretraining checkpoint (last.pt) to start from")
-    ap.add_argument("--tag", default="pact", help="model name stem written into the results")
+    ap.add_argument("--tag", default="", help="model name stem written into the results")
+    ap.add_argument("--ablation", default="", help="A1..A12: merge configs/ablation/<id>.yaml")
     ap.add_argument("--set", action="append", default=[], help="config override, key=value")
     a = ap.parse_args()
 
@@ -56,6 +58,10 @@ def main() -> None:
             *a.set,
         ]
     )
+    if a.ablation:
+        OmegaConf.set_struct(cfg, False)
+        cfg = OmegaConf.merge(cfg, OmegaConf.load(Path("configs/ablation") / f"{a.ablation}.yaml"))
+    tag = a.tag or (f"pact_{a.ablation}" if a.ablation else "pact")
     paths = get_paths(cfg)
     bags = pd.read_parquet(paths.processed / "parcels" / f"{a.region}_bags.parquet").set_index(
         "bag_id"
@@ -87,7 +93,7 @@ def main() -> None:
                     bags, obs, fold, cfg, paths,
                     label_fraction=frac, device=a.device, eval_split=a.split,
                     allow_test=a.allow_test, best_params=best,
-                    init=Path(a.init) if a.init else None, model_name=a.tag,
+                    init=Path(a.init) if a.init else None, model_name=tag,
                 )  # fmt: skip
                 if best is None:  # the 100%-label run searched; persist it for the other fractions
                     best = meta["best_params"]

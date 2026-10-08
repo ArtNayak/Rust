@@ -1,0 +1,4 @@
+# Ablation A11 (06-EXPERIMENT-PROTOCOL section 8): no modality dropout
+# Overrides merged onto the base config; a config flag, never a code fork.
+model:
+  modality_dropout: 0.0

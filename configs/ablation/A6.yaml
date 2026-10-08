@@ -1,0 +1,4 @@
+# Ablation A6 (06-EXPERIMENT-PROTOCOL section 8): L6: structured masking -> vanilla random-token MAE (reconstruction only). NEEDS a pretrained checkpoint per fold: only meaningful if pretraining is run.
+# Overrides merged onto the base config; a config flag, never a code fork.
+pretrain:
+  masking: vanilla

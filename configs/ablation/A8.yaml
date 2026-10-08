@@ -1,0 +1,4 @@
+# Ablation A8 (06-EXPERIMENT-PROTOCOL section 8): no meteorological branch
+# Overrides merged onto the base config; a config flag, never a code fork.
+datasets:
+  include_met: false

@@ -1,0 +1,4 @@
+# Ablation A4 (06-EXPERIMENT-PROTOCOL section 8): L4: ordinal CORN head -> binary head
+# Overrides merged onto the base config; a config flag, never a code fork.
+model:
+  head: binary

@@ -42,3 +42,6 @@ n_severity_levels: 5 # ADR-0010
 instance_head: true
 forecast_head: false
 recon_head: true
+# Ablation flags (configs/ablation/*.yaml). Defaults reproduce full PACT.
+drop_columns: [] # A5: residual columns; A9: within-parcel heterogeneity columns
+pooling: attention # A3: 'mean' = hard label broadcast + mean pooling instead of gated-attention MIL

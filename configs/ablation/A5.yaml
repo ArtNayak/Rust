@@ -1,0 +1,4 @@
+# Ablation A5 (06-EXPERIMENT-PROTOCOL section 8): L5: residual features -> absolute features only
+# Overrides merged onto the base config; a config flag, never a code fork.
+model:
+  drop_columns: [peer_resid_gamma0_vv_db, peer_resid_gamma0_vh_db, peer_resid_ndvi, peer_resid_ndre, self_resid_ndvi]

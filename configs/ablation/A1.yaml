@@ -1,0 +1,4 @@
+# Ablation A1 (06-EXPERIMENT-PROTOCOL section 8): L1: continuous-time tokens -> fixed daily grid + linear fill (B6-style resampling)
+# Overrides merged onto the base config; a config flag, never a code fork.
+datasets:
+  resample_grid: true

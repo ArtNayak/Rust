@@ -184,6 +184,11 @@ class PretrainResult:
 _DIRECTIONS = ((Modality.SAR, Modality.OPT), (Modality.OPT, Modality.SAR))
 
 
+def _is_vanilla(cfg: DictConfig) -> bool:
+    """Ablation A6: `pretrain.masking: vanilla` = random-token MAE, reconstruction only."""
+    return str(cfg.pretrain.get("masking", "structured")) == "vanilla"
+
+
 def _waiver(cfg: DictConfig | None) -> str:
     """`cfg.protocol.benchmark_lock_waiver`, or empty when absent."""
     if cfg is None:
@@ -200,8 +205,12 @@ def _pad_field(
     return out
 
 
-def _structured_mask(seq: TokenSequence, rng: np.random.Generator) -> torch.Tensor:
-    """The four ADR-0017 strategies at their default rates, OR-composed."""
+def _structured_mask(
+    seq: TokenSequence, rng: np.random.Generator, vanilla: bool = False
+) -> torch.Tensor:
+    """The four ADR-0017 strategies at their default rates, OR-composed (A6: random tokens only)."""
+    if vanilla:
+        return random_token_mask(seq, rng)
     return compose_masks(
         random_token_mask(seq, rng),
         date_block_mask(seq, rng),
@@ -218,7 +227,7 @@ def _batch(corpus: PretrainCorpus, idxs: list[int], epoch: int, cfg: DictConfig)
     hidden = torch.zeros(len(seqs), max_len, _D_MAX, dtype=torch.bool)
     for b, (i, s) in enumerate(zip(idxs, seqs, strict=True)):
         rng = np.random.default_rng([int(cfg.seed), epoch, i])
-        hidden[b, : len(s)] = _structured_mask(s, rng)
+        hidden[b, : len(s)] = _structured_mask(s, rng, vanilla=_is_vanilla(cfg))
     tol = float(cfg.pretrain.translation_tau_tol_gdd)
     pairs = {
         tgt: [cross_modal_pairs(s, src, tgt, tol)[1] for s in seqs] for src, tgt in _DIRECTIONS
@@ -246,7 +255,7 @@ def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor
         "reconstruction": reconstruction_loss(out.recon, target, b["score_hidden"], b["modality"])
     }
     per_dir = []
-    for tgt, idx_list in b["pairs"].items():
+    for tgt, idx_list in b["pairs"].items() if not _is_vanilla(cfg) else ():
         rows = [(bi, idx) for bi, idx in enumerate(idx_list) if len(idx)]
         if not rows:
             continue
@@ -260,7 +269,7 @@ def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor
         )
     if per_dir:
         parts["translation"] = torch.stack(per_dir).mean()
-    if out.z_abs.shape[0] >= 2:
+    if out.z_abs.shape[0] >= 2 and not _is_vanilla(cfg):
         parts["contrastive"] = contrastive_loss(
             out.z_abs, out.z_res, float(cfg.pretrain.contrastive_temperature)
         )

@@ -1,0 +1,4 @@
+# Ablation A2 (06-EXPERIMENT-PROTOCOL section 8): L2: thermal-time axis -> calendar-day axis
+# Overrides merged onto the base config; a config flag, never a code fork.
+datasets:
+  tau_axis: calendar

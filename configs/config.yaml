@@ -162,6 +162,12 @@ datasets:
   # Join the bag's district-scale weather rows (C-05 `met`) to every instance as `met` tokens, as B6
   # does (OBS-052). Default off keeps T-058's parcel-only behaviour; real runs set it true.
   include_met: false
+  # Ablation A2: 'calendar' replaces thermal time by calendar days since the bag window start
+  # (x calendar_gdd_per_day, so the GDD-denominated attention windows keep their meaning).
+  tau_axis: gdd
+  calendar_gdd_per_day: 12.0 # same ~12 GDD/day used to size the attention windows (ADR-0008)
+  # Ablation A1: replace real tokens by a B6-style daily grid with linear fill, per modality.
+  resample_grid: false
   # Unlabelled pretraining corpus floor (T-071, ADR-0017): >=1e5 parcel-seasons.
   # build_pretrain_corpus raises below this rather than pretraining on a toy set.
   min_pretrain_parcel_seasons: 100000
@@ -250,6 +256,8 @@ gee:
 pretrain:
   # Max |dtau| for a SAR token and an optical token to count as co-observed.
   # ~2.5 days at ~12 GDD/day; S1/S2 revisits are 5-12 days, so this is strict.
+  # Ablation A6: 'vanilla' = random-token masking and reconstruction only (no translation / contrastive)
+  masking: structured
   translation_tau_tol_gdd: 30.0
   # InfoNCE temperature for the absolute-vs-residual contrastive term.
   contrastive_temperature: 0.1
@@ -300,4 +308,5 @@ finetune:
   patience: 15 # early stop on val macro-F1
   warmup_epochs: 3
   augment: true # train-split augmentation (datasets.augment + radiometric jitter)
+  augment_mode: full # 'jitter_only' = ablation A12 (B6's radiometric jitter only)
   moderate_level: 3 # 'moderate or above' = severity >= 3 (ADR-0011)

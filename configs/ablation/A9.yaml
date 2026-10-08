@@ -1,0 +1,4 @@
+# Ablation A9 (06-EXPERIMENT-PROTOCOL section 8): no within-parcel heterogeneity features
+# Overrides merged onto the base config; a config flag, never a code fork.
+model:
+  drop_columns: [gamma0_vv_std_db, gamma0_vh_std_db, gamma0_vv_p90_p10_db, ndvi_std, ndre_std, ndvi_p90_p10]

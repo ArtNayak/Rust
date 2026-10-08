@@ -170,8 +170,9 @@ def _jitter(
 def _augment_bag(sample: BagSample, cfg: DictConfig, rng: np.random.Generator) -> BagSample:
     a = cfg.datasets.augment
     insts = []
+    jitter_only = str(cfg.finetune.get("augment_mode", "full")) == "jitter_only"  # ablation A12
     for seq in sample.instances:
-        s = augment_sequence(seq, "train", cfg, rng)
+        s = seq if jitter_only else augment_sequence(seq, "train", cfg, rng)
         s = _jitter(
             s, float(a.radiometric_sigma_db), float(a.get("radiometric_sigma_refl", 0.0)), rng
         )

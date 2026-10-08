@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import torch
 from torch import nn
 
+from pact.core.exceptions import PactError
 from pact.core.types import Modality
 from pact.featurestore.schema import MET_FEATURES, OPT_FEATURES, SAR_FEATURES
 from pact.models.pact.attention import windows_from_groups
@@ -48,6 +49,25 @@ def _residual_columns() -> torch.Tensor:
     for code, cols in ((_SAR, SAR_FEATURES), (_OPT, OPT_FEATURES), (_MET, MET_FEATURES)):
         for j, name in enumerate(cols):
             out[code, j] = name.startswith(("peer_resid_", "self_resid_"))
+    return out
+
+
+def _column_mask(names: list[str]) -> torch.Tensor:
+    """`[3, d_max]` bool: True at the slots of the named feature columns (ablation A5 / A9)."""
+    out = torch.zeros(len(Modality), _D_MAX, dtype=torch.bool)
+    lookup = {_SAR: SAR_FEATURES, _OPT: OPT_FEATURES, _MET: MET_FEATURES}
+    for name in names:
+        hit = False
+        for code, cols in lookup.items():
+            if name in cols:
+                out[code, cols.index(name)] = True
+                hit = True
+        if not hit:
+            raise PactError(
+                f"PACT: drop_columns names an unknown feature column {name!r}.",
+                stage="models",
+                reason_code="unknown_drop_column",
+            )
     return out
 
 
@@ -116,6 +136,17 @@ class PACT(nn.Module):
         self.contrast_proj = nn.Linear(d, d)
         self.residual_cols: torch.Tensor
         self.register_buffer("residual_cols", _residual_columns())
+        # Ablation flags (configs/ablation/*.yaml): columns removed from the input (A5, A9) and the
+        # bag pooling (A3: 'mean' replaces gated attention: hard label broadcast + mean pooling).
+        self.drop_cols: torch.Tensor
+        self.register_buffer("drop_cols", _column_mask(list(cfg.get("drop_columns", []))))
+        self.pooling = str(cfg.get("pooling", "attention"))
+        if self.pooling not in ("attention", "mean"):
+            raise PactError(
+                f"PACT: pooling={self.pooling!r} not in ('attention', 'mean').",
+                stage="models",
+                reason_code="unknown_pooling",
+            )
 
     # -- shared -----------------------------------------------------------------
 
@@ -125,22 +156,27 @@ class PACT(nn.Module):
         w = mask.unsqueeze(-1).to(h.dtype)
         return (h * w).sum(1) / w.sum(1).clamp_min(1.0)
 
-    @staticmethod
-    def _flag_missing(features: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """NaN feature cells -> 0 plus an explicit boolean 'missing' flag (never a silent fill).
+    def _flag_missing(
+        self, features: torch.Tensor, modality: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """NaN cells -> 0 plus an explicit 'missing' flag (never silent); ablated columns -> 0.
 
         C-05 allows NaN in documented columns (`dpsvi`, peer/self residuals). The model is told
-        which cells are missing through the same learned embedding as hidden cells.
+        which cells are missing through the same learned embedding as hidden cells. Columns named
+        in `drop_columns` (ablations A5 / A9) are removed outright: zeroed and never flagged, so
+        the model cannot tell they ever existed.
         """
         missing = features.isnan()
-        return features.nan_to_num(0.0), missing
+        feats = features.nan_to_num(0.0)
+        drop = self.drop_cols[modality]
+        return feats * ~drop, missing & ~drop
 
     # -- fine-tuning ------------------------------------------------------------
 
     def forward(self, batch: BagBatch) -> PACTOutput:
         b, i, t, _ = batch.features.shape
         flat = lambda x: x.reshape(b * i, *x.shape[2:])  # noqa: E731
-        feats, missing = self._flag_missing(flat(batch.features))
+        feats, missing = self._flag_missing(flat(batch.features), flat(batch.modality))
         h, mask = self.encoder(
             feats,
             flat(batch.modality),
@@ -150,7 +186,12 @@ class PACT(nn.Module):
             extra=self.hidden_proj(missing.float()),
         )
         z = self._pool(h, mask).reshape(b, i, self.d_model)
-        bag, attn = self.mil(z, batch.instance_mask)
+        if self.pooling == "mean":  # ablation A3: no attention, every real instance weighs the same
+            w = batch.instance_mask.to(z.dtype)
+            attn = w / w.sum(dim=1, keepdim=True)
+            bag = (attn.unsqueeze(-1) * z).sum(dim=1)
+        else:
+            bag, attn = self.mil(z, batch.instance_mask)
         return PACTOutput(
             bag_logits=self.head(bag),
             instance_attention=attn,
@@ -173,7 +214,7 @@ class PACT(nn.Module):
         """The ADR-0017 pretraining contract (see `02-MODULES.md` M13)."""
         if self.recon_head is None or self.translation_head is None:
             raise RuntimeError("pretrain_forward needs cfg.recon_head = true")
-        features, missing = self._flag_missing(features)
+        features, missing = self._flag_missing(features, modality)
         hidden = hidden | missing  # a missing cell is flagged exactly like a hidden one
         resid = self.residual_cols[modality]  # [N,T,28]
 

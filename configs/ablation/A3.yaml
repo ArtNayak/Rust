@@ -1,0 +1,4 @@
+# Ablation A3 (06-EXPERIMENT-PROTOCOL section 8): L3: gated-attention MIL -> hard label broadcast + mean pooling
+# Overrides merged onto the base config; a config flag, never a code fork.
+model:
+  pooling: mean

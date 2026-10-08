@@ -1,0 +1,4 @@
+# Ablation A12 (06-EXPERIMENT-PROTOCOL section 8): confound control (H11): PACT restricted to B6's radiometric-jitter equivalent only
+# Overrides merged onto the base config; a config flag, never a code fork.
+finetune:
+  augment_mode: jitter_only

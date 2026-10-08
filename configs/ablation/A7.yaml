@@ -1,0 +1,3 @@
+# Ablation A7 (06-EXPERIMENT-PROTOCOL section 8): L6: no pretraining at all. In this study every PACT run so far is from scratch, so A7 == the base arm; this file is a deliberate no-op marker.
+# Overrides merged onto the base config; a config flag, never a code fork.
+{}
