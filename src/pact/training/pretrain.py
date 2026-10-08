@@ -334,7 +334,10 @@ def pretrain(
     out_dir.mkdir(parents=True, exist_ok=True)
     opt = torch.optim.AdamW(model.parameters(), lr=float(p.lr), weight_decay=float(p.weight_decay))
     steps_per_epoch = -(-len(corpus) // bs)
-    sched = warmup_cosine(opt, int(p.warmup_epochs) * steps_per_epoch, epochs * steps_per_epoch)
+    total_steps = epochs * steps_per_epoch
+    # a run shorter than the configured warm-up (e.g. a pilot) warms up for at most a fifth of it
+    warm = min(int(p.warmup_epochs) * steps_per_epoch, max(0, total_steps // 5))
+    sched = warmup_cosine(opt, warm, max(total_steps, warm + 1))
 
     ckpt = out_dir / "last.pt"
     history: list[dict[str, float]] = []

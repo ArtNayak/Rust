@@ -348,3 +348,28 @@ def test_missing_cells_are_flagged_to_the_model_and_never_scored(tmp_path: Path)
         tracking_uri=f"file:{tmp_path / 'm'}",
     )
     assert all(v == v for row in res.history for v in row.values())  # no NaN loss
+
+
+def test_run_shorter_than_the_configured_warmup_still_trains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (real-data pilot): epochs < warmup_epochs used to abort the schedule."""
+    import pact.training.pretrain as pre
+
+    seen: list[tuple[int, int]] = []
+    orig = pre.warmup_cosine
+
+    def spy(opt, warm, total):  # noqa: ANN001
+        seen.append((warm, total))
+        return orig(opt, warm, total)
+
+    monkeypatch.setattr(pre, "warmup_cosine", spy)
+    cfg = _cfg(epochs=2, warmup_epochs=10)
+    torch.manual_seed(0)
+    res = pretrain(
+        cfg, _fold(), _corpus(cfg=cfg), _Toy(), tmp_path / "short",
+        tracking_uri=f"file:{tmp_path / 'm'}",
+    )  # fmt: skip
+    assert res.epochs_run == 2 and all(v == v for row in res.history for v in row.values())
+    ((warm, total),) = seen
+    assert 0 <= warm <= total // 5 and warm < total  # warm-up is a fifth of the run, not 10 epochs
