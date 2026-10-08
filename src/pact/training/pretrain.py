@@ -248,6 +248,24 @@ def _batch(corpus: PretrainCorpus, idxs: list[int], epoch: int, cfg: DictConfig)
     }
 
 
+_TENSOR_KEYS = (
+    "features",
+    "target",
+    "modality",
+    "tau",
+    "quality",
+    "token_mask",
+    "hidden",
+    "score_hidden",
+    "missing",
+)
+
+
+def _move(b: dict, device: torch.device | str) -> dict:
+    """Move a batch's tensors to `device` (pair index lists stay on CPU: indexing accepts them)."""
+    return {k: (v.to(device) if k in _TENSOR_KEYS else v) for k, v in b.items()}
+
+
 def _losses(out: PretrainOutput, b: dict, cfg: DictConfig) -> tuple[torch.Tensor, dict[str, float]]:
     w = cfg.pretrain.loss_weights
     target = b["target"]
@@ -331,6 +349,7 @@ def pretrain(
     p = cfg.pretrain
     epochs, bs = int(p.epochs), int(p.batch_size)
     set_all_seeds(int(cfg.seed))
+    device = next(model.parameters()).device  # batches follow the model
     out_dir.mkdir(parents=True, exist_ok=True)
     opt = torch.optim.AdamW(model.parameters(), lr=float(p.lr), weight_decay=float(p.weight_decay))
     steps_per_epoch = -(-len(corpus) // bs)
@@ -379,7 +398,7 @@ def pretrain(
             sums: dict[str, float] = {}
             n_batches = 0
             for k in range(0, len(order), bs):
-                b = _batch(corpus, order[k : k + bs], epoch, cfg)
+                b = _move(_batch(corpus, order[k : k + bs], epoch, cfg), device)
                 out = fwd(
                     b["features"],
                     b["modality"],

@@ -373,3 +373,32 @@ def test_run_shorter_than_the_configured_warmup_still_trains(
     assert res.epochs_run == 2 and all(v == v for row in res.history for v in row.values())
     ((warm, total),) = seen
     assert 0 <= warm <= total // 5 and warm < total  # warm-up is a fifth of the run, not 10 epochs
+
+
+def test_batches_follow_the_models_device(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression (real GPU pilot): pretrain() fed CPU batches to a CUDA model."""
+    import pact.training.pretrain as pre
+
+    cfg = _cfg(epochs=1)
+    b = _batch(_corpus(cfg=cfg), [0, 1], epoch=0, cfg=cfg)
+    moved = pre._move(b, "meta")
+    assert all(moved[k].device.type == "meta" for k in pre._TENSOR_KEYS)
+    assert moved["pairs"] is b["pairs"]  # the CPU index lists are left alone
+    calls: list[object] = []
+    orig = pre._move
+
+    def spy(batch, device):  # noqa: ANN001
+        calls.append(device)
+        return orig(batch, device)
+
+    monkeypatch.setattr(pre, "_move", spy)
+    torch.manual_seed(0)
+    pretrain(
+        cfg,
+        _fold(),
+        _corpus(cfg=cfg),
+        _Toy(),
+        tmp_path / "dev",
+        tracking_uri=f"file:{tmp_path / 'm'}",
+    )
+    assert calls and all(str(d) == "cpu" for d in calls)  # one call per step, to the model's device
