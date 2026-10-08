@@ -1,5 +1,10 @@
 # PROGRESS
 
+### T-097 / T-098 - parcel scores and risk map (2026-10-08)
+- Built: `inference/predict.py` (`parcel_scores`: risk = bag P(>= moderate) x attention / max attention, ranking parcels WITHIN a bag, not a calibrated per-parcel probability; uncertainty = sd over the seed ensemble, `ensemble_uncertainty`) and `inference/riskmap.py` (`reliability_mask`, `build_risk_map`, `export_geopackage`, `export_geotiff`). Exports raise without uncertainty or the mask, assert the CRS, and write nothing on refusal; the GeoTIFF holds RELIABLE parcels only (nodata -9999; band 1 risk, band 2 uncertainty). 10 tests, 11 mutations (the only survivor, band order, closed by a per-band value check).
+- Deviation, stated plainly: there is no `predict_parcels(model, obs)` and no `mc_dropout_uncertainty`: the experiment runner does not persist trained weights, so scores come from the stored per-seed attention. Uncertainty is the seed ensemble only.
+- Real-data fact that bounds the map: 8,260 of the 14,400 observed parcels (57%) are fallback-anchored (`district_modal`) and are excluded by the reliability mask by design.
+
 ### REAL RUNS LOG - PACT on the Karnataka corpus (started 2026-10-08, benchmark lock waived)
 **Infrastructure.** Two E2E A40 nodes (node 1 `164.52.208.239` = the B6 rerun node, node 2 `164.52.216.16`, host key pinned to the fingerprint shown to the operator). Code via `git archive HEAD`; data = the 18 frozen folds (fold JSONs byte-identical to local), per-fold C-16 normalizers and C-17 overlays copied from local. B6's final rerun (T-069 rerun: 18 folds x 5 seeds, 3.13 h, no errors) was copied back to `scratch/b6_final_corpus/` before anything else touched node 1.
 **Comparator numbers (read, not changed).** B6 pooled balanced accuracy on test folds: R1 0.658, R2 0.492, R3 0.467, R4 0.625 (24 / 24 / 24 / 6 pooled bags). Shortcuts on the same folds (final corpus): SC3 date-only 0.833 / 0.792 / 0.833 / 0.875; SC4 metadata 0.708 / 0.467 / 0.550 / 0.375; SC1 weather 0.450 / 0.517 / 0.425 / 0.375; SC2 geography 0.542 / 0.417 / 0.417 / 0.375. B6 is below the date-only shortcut in every regime.
