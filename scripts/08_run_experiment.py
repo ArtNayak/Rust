@@ -33,6 +33,16 @@ from pact.splits.regimes import load_folds
 _LOGGER = get_logger(__name__)
 
 
+def _init_for(a: argparse.Namespace, regime: str, fold_id: int) -> Path | None:
+    """Pretrained start: the per-fold checkpoint under --init-dir (never another fold's)."""
+    if a.init_dir:
+        p = Path(a.init_dir) / f"{regime}_fold{fold_id}" / "last.pt"
+        if not p.exists():
+            raise SystemExit(f"no pretrained checkpoint for {regime} fold {fold_id}: {p}")
+        return p
+    return Path(a.init) if a.init else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--region", default="slice1_karnataka")
@@ -44,6 +54,9 @@ def main() -> None:
     ap.add_argument("--folds", default="", help="comma list of fold ids to run (default: all)")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--init", default="", help="pretraining checkpoint (last.pt) to start from")
+    ap.add_argument(
+        "--init-dir", default="", help="per-fold checkpoints: <dir>/<regime>_fold<k>/last.pt"
+    )
     ap.add_argument("--tag", default="", help="model name stem written into the results")
     ap.add_argument("--ablation", default="", help="A1..A12: merge configs/ablation/<id>.yaml")
     ap.add_argument("--set", action="append", default=[], help="config override, key=value")
@@ -93,7 +106,7 @@ def main() -> None:
                     bags, obs, fold, cfg, paths,
                     label_fraction=frac, device=a.device, eval_split=a.split,
                     allow_test=a.allow_test, best_params=best,
-                    init=Path(a.init) if a.init else None, model_name=tag,
+                    init=_init_for(a, regime, fold.fold_id), model_name=tag,
                 )  # fmt: skip
                 if best is None:  # the 100%-label run searched; persist it for the other fractions
                     best = meta["best_params"]
