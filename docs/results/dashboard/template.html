@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="120">
+<title>PACT vs B6 — Study Dashboard</title>
+<style>
+:root{
+  --bg:#f6f7f9;--panel:#fff;--ink:#1b1f27;--mute:#5d6676;--line:#dfe3ea;--soft:#eef1f6;
+  --acc:#2b6cb0;--pact:#1f6feb;--b6:#d98a00;--base:#8a94a6;--sc:#c2410c;--ok:#1a7f4b;--bad:#b42318;--warn:#a15c00;
+  --okbg:#e6f4ec;--badbg:#fdeceb;--warnbg:#fff3dc;--code:#f0f2f6;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12151b;--panel:#1a1f27;--ink:#e6e9ef;--mute:#9aa4b5;--line:#2c3340;--soft:#222834;
+  --acc:#6aa7f0;--pact:#5b9dff;--b6:#f0a93a;--base:#7f8a9d;--sc:#f08a5a;--ok:#4cc38a;--bad:#ff7b72;--warn:#e3a33b;
+  --okbg:#15301f;--badbg:#3a1a19;--warnbg:#3a2c10;--code:#222834;color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12151b;--panel:#1a1f27;--ink:#e6e9ef;--mute:#9aa4b5;--line:#2c3340;--soft:#222834;
+  --acc:#6aa7f0;--pact:#5b9dff;--b6:#f0a93a;--base:#7f8a9d;--sc:#f08a5a;--ok:#4cc38a;--bad:#ff7b72;--warn:#e3a33b;
+  --okbg:#15301f;--badbg:#3a1a19;--warnbg:#3a2c10;--code:#222834;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:18px 14px;border-right:1px solid var(--line);background:var(--panel)}
+nav h1{font-size:15px;margin:0 0 4px}nav .sub{font-size:12px;color:var(--mute);margin-bottom:14px}
+nav a{display:block;color:var(--ink);text-decoration:none;padding:5px 8px;border-radius:6px;font-size:13.5px}
+nav a:hover{background:var(--soft)}nav a.s{padding-left:20px;color:var(--mute);font-size:12.5px}
+main{padding:24px 32px 80px;max-width:1180px;width:100%}
+section{margin-bottom:46px}
+h2{font-size:22px;margin:0 0 6px;padding-top:6px}h3{font-size:16.5px;margin:26px 0 6px}h4{font-size:14px;margin:16px 0 4px}
+p{margin:6px 0 10px}.mute{color:var(--mute)}.small{font-size:12.5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0}
+.grid{display:grid;gap:12px}.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi .v{font-size:26px;font-weight:650;letter-spacing:-.5px}.kpi .l{font-size:12px;color:var(--mute)}.kpi .n{font-size:12px;margin-top:2px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:12.5px;color:var(--mute);background:var(--soft);position:sticky;top:0}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.ok{background:var(--okbg);color:var(--ok)}.bad{background:var(--badbg);color:var(--bad)}.warn{background:var(--warnbg);color:var(--warn)}.neu{background:var(--soft);color:var(--mute)}
+.call{border-left:4px solid var(--acc);background:var(--soft);padding:9px 13px;border-radius:0 8px 8px 0;margin:10px 0;font-size:14px}
+.call.warn{border-color:var(--warn);background:var(--warnbg);color:var(--ink)}.call.bad{border-color:var(--bad);background:var(--badbg);color:var(--ink)}.call.ok{border-color:var(--ok);background:var(--okbg);color:var(--ink)}
+.what{font-size:13px;color:var(--mute);margin:2px 0 12px}.what b{color:var(--ink)}
+code,.mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:var(--code);padding:1px 5px;border-radius:4px}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600;font-size:14px}
+svg text{fill:var(--ink);font-family:inherit}svg .m{fill:var(--mute)}svg .ax{stroke:var(--line)}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;margin:10px 0}
+.flow .b{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12.5px;max-width:230px}
+.flow .b b{display:block;font-size:12.5px}.flow .a{align-self:center;color:var(--mute)}
+.flow .b.pa{border-color:var(--pact)}.flow .b.bb{border-color:var(--b6)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin:4px 0 8px}.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.cell{display:inline-block;min-width:34px;text-align:center;padding:2px 4px;border-radius:5px;font-size:12px;font-variant-numeric:tabular-nums}
+@media(max-width:820px){.wrap{grid-template-columns:1fr}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:16px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+<script>
+const D = __DATA__;
+const $ = (s)=>document.querySelector(s);
+const f3 = (x)=> (x==null||isNaN(x))?'—':Number(x).toFixed(3);
+const f2 = (x)=> (x==null||isNaN(x))?'—':Number(x).toFixed(2);
+const REGN = {r1_random:'R1 random',r2_spatial:'R2 spatial (by district)',r3_temporal:'R3 temporal (by season)',r4_spatiotemporal:'R4 district × season'};
+const REGS = {r1_random:'R1',r2_spatial:'R2',r3_temporal:'R3',r4_spatiotemporal:'R4'};
+const MN = {b1_ndvi:'B1 NDVI',b2_redsi:'B2 REDSI',b3_xgboost:'B3 XGBoost',b4_cnn1d:'B4 1D-CNN',b5_lstm:'B5 LSTM',b6_benchmark:'B6 RustMAE-class',
+  sc1_weather:'SC1 weather',sc2_geography:'SC2 geography',sc3_date:'SC3 date-only',sc4_metadata:'SC4 metadata',pact:'PACT'};
+const lk = (m,r)=>D.locked.find(x=>x.model===m&&x.regime===r);
+const pa = (split,r,fr=1.0,model='pact')=>D.pact.find(x=>x.model===model&&x.split===split&&x.regime===r&&x.frac===fr);
+const cssv = (n)=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = (s)=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+/* ---------- tiny SVG chart helpers ---------- */
+function barChart({groups, series, w=900, h=300, ymax=1, ref=[], note}){
+  // groups: [{label, bars:[{name,v,lo,hi,color,hatch,missing}]}]
+  const m={l:40,r:10,t:14,b:60}, iw=w-m.l-m.r, ih=h-m.t-m.b;
+  let s=`<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">`;
+  for(let t=0;t<=ymax+1e-9;t+=0.25){const y=m.t+ih*(1-t/ymax);s+=`<line class="ax" x1="${m.l}" x2="${w-m.r}" y1="${y}" y2="${y}"/><text class="m" x="${m.l-6}" y="${y+4}" text-anchor="end" font-size="11">${t.toFixed(2)}</text>`}
+  const gw=iw/groups.length;
+  groups.forEach((g,gi)=>{
+    const n=g.bars.length, bw=Math.min(26,(gw-16)/n), x0=m.l+gi*gw+(gw-bw*n)/2;
+    g.bars.forEach((b,i)=>{
+      const x=x0+i*bw;
+      if(b.v==null){s+=`<text class="m" x="${x+bw/2}" y="${m.t+ih-4}" text-anchor="middle" font-size="9" transform="rotate(-90 ${x+bw/2} ${m.t+ih-4})">n/a</text>`;return}
+      const y=m.t+ih*(1-b.v/ymax);
+      s+=`<rect x="${x+1}" y="${y}" width="${bw-2}" height="${m.t+ih-y}" fill="${b.color}" rx="2"><title>${esc(b.name)}: ${f3(b.v)}${b.lo!=null?` (95% CI ${f2(b.lo)}–${f2(b.hi)})`:''}</title></rect>`;
+      if(b.lo!=null){const cx=x+bw/2,yl=m.t+ih*(1-b.lo/ymax),yh=m.t+ih*(1-b.hi/ymax);s+=`<line stroke="${cssv('--ink')}" x1="${cx}" x2="${cx}" y1="${yl}" y2="${yh}"/><line stroke="${cssv('--ink')}" x1="${cx-3}" x2="${cx+3}" y1="${yl}" y2="${yl}"/><line stroke="${cssv('--ink')}" x1="${cx-3}" x2="${cx+3}" y1="${yh}" y2="${yh}"/>`}
+    });
+    s+=`<text x="${m.l+gi*gw+gw/2}" y="${h-38}" text-anchor="middle" font-size="12.5" font-weight="600">${esc(g.label)}</text>`;
+    if(g.ref!=null){const yy=m.t+ih*(1-g.ref/ymax);s+=`<line stroke="${cssv('--sc')}" stroke-width="2" stroke-dasharray="5 3" x1="${m.l+gi*gw+4}" x2="${m.l+(gi+1)*gw-4}" y1="${yy}" y2="${yy}"/>`}
+  });
+  const yc=m.t+ih*(1-0.5/ymax);
+  s+=`<line stroke="${cssv('--mute')}" stroke-dasharray="2 4" x1="${m.l}" x2="${w-m.r}" y1="${yc}" y2="${yc}"/><text class="m" x="${w-m.r}" y="${yc-3}" text-anchor="end" font-size="10.5">chance 0.50</text>`;
+  return s+'</svg>';
+}
+function legend(items){return '<div class="legend">'+items.map(([c,t])=>`<span><i style="background:${c}"></i>${t}</span>`).join('')+'</div>'}
+function table(head, rows, cls=[]){
+  return '<div class="tw"><table><thead><tr>'+head.map((h,i)=>`<th class="${cls[i]||''}">${h}</th>`).join('')+'</tr></thead><tbody>'+
+    rows.map(r=>'<tr>'+r.map((c,i)=>`<td class="${cls[i]||''}">${c}</td>`).join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function pill(t,k){return `<span class="pill ${k}">${t}</span>`}
+function flow(items){return '<div class="flow">'+items.map((x,i)=>(i?'<span class="a">→</span>':'')+`<div class="b ${x.c||''}"><b>${x.t}</b>${x.d||''}</div>`).join('')+'</div>'}
+
+/* ---------- derived numbers ---------- */
+const mt=(r,m)=>((D.matched[r]||{}).models||{})[m]||{};
+const sc3 = r=>mt(r,'sc3_date').mean ?? +lk('sc3_date',r).pooled_ba, b6 = r=>mt(r,'b6_benchmark').mean ?? +lk('b6_benchmark',r).pooled_ba;
+const pm = r=>mt(r,'pact').mean;
+const doneTest = D.grid.reduce((a,g)=>a+(g.test>0?1:0),0), totFolds = D.grid.length;
+const doneTestFull = D.grid.reduce((a,g)=>a+(g.test>=5?1:0),0);
+const doneVal = D.grid.reduce((a,g)=>a+(g.val>=5?1:0),0);
+
+let H='';
+const sec=(id,title,body,sub)=>{H+=`<section id="${id}"><h2>${title}</h2>${sub?`<p class="mute">${sub}</p>`:''}${body}</section>`};
+
+/* ============ 1 OVERVIEW ============ */
+(function(){
+  const aud = D.audit, nPass = aud.filter(a=>a.pass).length;
+  const cards = ['r2_spatial','r3_temporal'].map(r=>{
+    const p=pa('test',r); return `<div class="kpi"><div class="l">${REGN[r]} — headline (5-seed mean)</div>
+      <div class="v"><span style="color:var(--pact)">${f3(pm(r))}</span> <span class="small mute">PACT</span></div>
+      <div class="n">B6 <b>${f3(b6(r))}</b> · date-only SC3 <b>${f3(sc3(r))}</b></div>
+      <div class="n small mute">${p?`${p.n_folds}/${D.expected[r]} folds, ${p.n_bags} pooled test bags`:'no test rows yet'}</div></div>`}).join('');
+  sec('overview','Overview',`
+  <div class="call"><b>One-line status.</b> The locked benchmark (B1–B6) and the shortcut probes are final. PACT test-split runs are <b>${doneTest}/${totFolds}</b> folds started
+  (<b>${doneTestFull}</b> with all 5 seeds). Page built <b>${D.generated}</b>; it re-reads the result files every 2 minutes while <code>build_dashboard.py --watch</code> is running.</div>
+  <div class="grid g4">${cards}
+    <div class="kpi"><div class="l">Shortcut audit (PACT vs date-only)</div><div class="v">${nPass}/${aud.length}</div>
+      <div class="n">${aud.length?aud.map(a=>`${REGS[a.regime]} ${a.pass?pill('pass','ok'):pill('fail','bad')}`).join(' '):'—'}</div><div class="n small mute">pass = date-only is ≥3 pts below PACT</div></div>
+    <div class="kpi"><div class="l">Corpus</div><div class="v">24 bags</div><div class="n">4 districts · 6 seasons · 12 pos / 12 neg</div></div>
+  </div>
+  <h3>What this project is</h3>
+  <p><b>PACT</b> (Phenology-Anchored Cross-modal Transformer) detects <b>moderate-to-severe wheat rust</b> from Sentinel-1 SAR + Sentinel-2 optical + weather time series. Ground truth is district-level
+  (ICAR-IIWBR newsletters), so a label belongs to a <i>bag</i> of thousands of parcels, not to one field. The scientific question is whether PACT, trained on a fraction of the labels, reaches the
+  balanced accuracy of <b>B6</b> — a re-implementation of the closest published model (RustMAE) trained on <i>our</i> data. B6 was built, tuned (same 30-trial budget) and locked first so it cannot be under-invested in.</p>
+  <div class="grid g2">
+    <div class="card"><h4>Primary hypothesis (H1, label efficiency)</h4><p class="small">PACT at 100 / 50 / 25 % of training labels is non-inferior (within 2 pts, one-sided paired block-bootstrap) to B6 at 100 %, shown separately under R2 (unseen districts) and R3 (unseen seasons).</p></div>
+    <div class="card"><h4>Gate added before any PACT number existed</h4><p class="small">A model only counts as “detecting rust” if its balanced accuracy beats the <b>date-only</b> shortcut (SC3) on the same pooled decisions. Newsletters report negatives in December and positives in Jan–Mar, so acquisition date alone separates the classes.</p></div>
+  </div>
+  <div class="call warn"><b>Read results with this in mind.</b> n = 24 bags (6 for R4). Per-fold test sets hold 1–9 bags. The minimum detectable effect is ≈ 0.24–0.34 pooled balanced accuracy,
+  so most differences below are <i>underpowered</i>, which the protocol says must be reported as “underpowered”, never as “no difference”.
+  Validation numbers are shown separately and are optimistic (validation bags overlap across folds).</div>`);
+})();
+
+/* ============ 2 DATA SOURCES ============ */
+sec('sources','Data sources',`
+<div class="tw"><table><thead><tr><th>Source</th><th>What it provides</th><th>How it is used</th><th>Caveat</th></tr></thead><tbody>
+<tr><td><b>ICAR-IIWBR Wheat Crop Health Newsletters</b> (PDF, monthly Dec–Mar)</td><td>Survey-unit rust reports: state/district, rust type, severity text or modified-Cobb % + host response, survey date</td><td>The <b>only label source</b>. Parsed to structured records (contract C-01), mapped to a 5-level ordinal severity.</td><td>District/village granularity — no field-level labels. Absence of a report ≠ absence of disease.</td></tr>
+<tr><td><b>Sentinel-2 L2A</b> (surface reflectance)</td><td>10 bands, 10 spectral indices, within-parcel heterogeneity</td><td>Per-acquisition parcel rows (feature store); seasonal median composite used <i>only</i> for wheat masking and parcel segmentation.</td><td>Pilot store built from Google Earth Engine <code>S2_SR_HARMONIZED</code>, not the CDSE production chain (ADR-0003 amendments).</td></tr>
+<tr><td><b>Sentinel-1 GRD</b> (IW, VV+VH)</td><td>γ⁰ backscatter, VH/VV, RVI, DpRVI, within-parcel std / p90−p10, incidence angle</td><td>Cloud-independent signal that bridges optical gaps (lever L1).</td><td>GEE <code>S1_GRD</code> approximation of the designed SNAP chain; <b>97 % of 229,694 SAR rows are descending-pass</b>. No DEM layover mask.</td></tr>
+<tr><td><b>ERA5-Land</b> reanalysis</td><td>Temperature, RH, precipitation, growing-degree-days, rust-conducive hours</td><td>Meteo tokens; GDD defines the thermal-time axis τ.</td><td>District-scale: identical values repeat for every parcel in a district.</td></tr>
+<tr><td><b>Copernicus DEM</b>, <b>geoBoundaries gbOpen India</b> (pinned git 9469f09)</td><td>Elevation/slope; state/district polygons</td><td>Terrain, geocoding of newsletter text to polygons, spatial blocks for splits.</td><td>Boundary reorganisation events handled explicitly (scoped to candidate states).</td></tr>
+<tr><td><b>ESA WorldCereal 2021</b> (Haryana) and <b>visual review of ESRI imagery</b> (Karnataka)</td><td>Wheat / not-wheat labels for the mask classifier</td><td>Train the per-fold wheat-mask classifier. Karnataka uses a 3-tier “green vs not-green” visual call.</td><td>Karnataka mask labels are not true crop-type ground truth (ADR-0006 amendment).</td></tr>
+<tr><td><b>RustTracker.org</b></td><td>Planned cross-check of newsletter records</td><td>No structured export obtainable (site redirects; iframe widget dead) — recorded, not used.</td><td>Unverified by a second source.</td></tr>
+</tbody></table></div>`,
+'Everything is retrospective, free and archived — no field campaign.');
+
+/* ============ 3 DATASET ============ */
+(function(){
+  const bags = D.bags.map(b=>({...b,tau:+b.tau_start,pos:b.label_binary==='True'}));
+  const by = {}; bags.forEach(b=>{const k=b.district;by[k]=by[k]||{pos:0,neg:0,n:0};by[k][b.pos?'pos':'neg']++;by[k].n+=1});
+  // tau_start vs label strip
+  const w=860,h=190,m={l:60,r:20,t:14,b:34};
+  const xs=bags.map(b=>b.tau), x0=Math.min(...xs)-6, x1=Math.max(...xs)+6;
+  const X=v=>m.l+(w-m.l-m.r)*(v-x0)/(x1-x0);
+  let s=`<svg viewBox="0 0 ${w} ${h}" width="100%">`;
+  [0,1].forEach(c=>{const y=m.t+(h-m.t-m.b)*(c?0.25:0.75);s+=`<line class="ax" x1="${m.l}" x2="${w-m.r}" y1="${y}" y2="${y}"/><text class="m" x="${m.l-8}" y="${y+4}" text-anchor="end" font-size="12">${c?'rust ≥ moderate':'no rust'}</text>`});
+  for(let t=Math.ceil(x0/20)*20;t<=x1;t+=20){s+=`<text class="m" x="${X(t)}" y="${h-14}" text-anchor="middle" font-size="11">${t}</text>`}
+  s+=`<text class="m" x="${(w+m.l)/2}" y="${h-1}" text-anchor="middle" font-size="11">window start (thermal time τ, °C·day since sowing)</text>`;
+  const seen={};
+  bags.forEach(b=>{const c=b.pos?1:0,key=c+'_'+Math.round(b.tau);seen[key]=(seen[key]||0)+1;const y=m.t+(h-m.t-m.b)*(c?0.25:0.75)-(seen[key]-1)*11+ (seen[key]>1?0:0);
+    s+=`<circle cx="${X(b.tau)}" cy="${y}" r="5" fill="${c?cssv('--bad'):cssv('--acc')}" fill-opacity=".8"><title>${b.district} ${b.season} τ=${b.tau} sev=${b.label_severity}</title></circle>`});
+  s+='</svg>';
+  const tbl = Object.entries(by).map(([k,v])=>[k,v.n,v.pos,v.neg]);
+  const seas = {}; bags.forEach(b=>{seas[b.season]=seas[b.season]||{pos:0,neg:0};seas[b.season][b.pos?'pos':'neg']++});
+  sec('dataset','Dataset',`
+  <div class="grid g4">
+    <div class="kpi"><div class="l">Bags (label units)</div><div class="v">24</div><div class="n small mute">12 positive · 12 negative</div></div>
+    <div class="kpi"><div class="l">Districts / seasons</div><div class="v">4 / 6</div><div class="n small mute">Dharwad, Belgaum, Gadag, Bagalkot · Rabi 2019–2024</div></div>
+    <div class="kpi"><div class="l">Parcels per bag</div><div class="v">6.9k–51k</div><div class="n small mute">capped to 64 instances / bag when training</div></div>
+    <div class="kpi"><div class="l">Observed parcels</div><div class="v">14,400</div><div class="n small mute">57 % fallback-anchored (excluded from risk map)</div></div>
+  </div>
+  <h3>Units and labels</h3>
+  <ul>
+  <li><b>Bag</b> = one survey unit (district) × one ~30-day reporting window. It carries the label. <b>Instance</b> = one parcel’s full SAR+optical+weather sequence inside that window. Parcels are wheat polygons ≥ 0.2 ha (ADR-0005).</li>
+  <li><b>Severity</b> (ADR-0010): 0 absent · 1 trace · 2 low · 3 moderate · 4 severe. The model label is <code>label_binary = severity ≥ 3</code>. <code>is_positive</code> (any severity) exists for audit only — 13 vs 12 positives.</li>
+  <li><b>Negatives</b> are only explicit “no rust observed” reports. Strict matching (same window, ±10 d sowing, same orbit) produced <b>0</b> matches (ADR-0012’s window is structurally too tight), so a <b>relaxed pool</b> is used and flagged.</li>
+  <li><b>Slice 2 (Maharashtra, 6 bags) is excluded</b>: it has no label_binary positives (its positives are severity 2), so including it would create a region shortcut.</li>
+  </ul>
+  <div class="tw"><table><thead><tr><th>District</th><th class="num">Bags</th><th class="num">Positive</th><th class="num">Negative</th></tr></thead><tbody>${tbl.map(r=>`<tr><td>${r[0]}</td><td class="num">${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td></tr>`).join('')}</tbody></table></div>
+  <h3>The date shortcut, visualised</h3>
+  ${s}
+  <p class="what"><b>What this shows.</b> Each dot is a bag, placed by when its window starts in thermal time. Negatives (blue) cluster at the early window (τ≈36–52, December reports); positives (red) at τ≥61. A model that just learns “late in the season ⇒ rust” scores well without seeing any crop. This is exactly what SC3 measures and why it is the floor to beat.</p>
+  <div class="call warn">The balance report flags the reporting-date standardised mean difference at <b>1.67</b> (threshold 0.25). 0 positive/negative pairs share a district-season within ±14 days.</div>`);
+})();
+
+/* ============ 4 CLEANING ============ */
+sec('cleaning','Data cleaning, in detail',`
+<p>Principle (ADR-0028, rule R7): <b>fail loud, quarantine with a reason code, never impute silently</b>. A silently filled value becomes a fabricated observation becomes a false result.</p>
+<h3>A. Label cleaning (newsletters → bags)</h3>
+${flow([{t:'PDF text extraction',d:'Per-issue sections by state header; multi-district prose exploded to one record per district'},{t:'Severity parse',d:'Explicit vocabulary + Cobb CI; unmapped term raises, never defaults to ABSENT'},{t:'Geocode',d:'Exact normalised names + 18 verified aliases; coarsest confirmed polygon kept & flagged'},{t:'Validity window',d:'[anchor, anchor+30 d]; anchor = survey date if near issue month'},{t:'Dated corrections',d:'10 source-quoted fixes: 489 → 444 records, 45 quarantined'},{t:'Bags + negatives',d:'Relaxed pool; balance report; 24-bag corpus'}])}
+<div class="grid g2">
+<div class="card"><h4>Severity mapping</h4><p class="small">Text: nil→0; negligible/trace/very low→1; low/mild/light→2; moderate→3; high/severe/very high/heavy→4. A range (“moderate to high”) takes the <b>more severe</b> end. Cobb form uses the Coefficient of Infection = % × host-response multiplier (R .2, MR .4, MRMS .6, MS .8, S/HS 1.0), binned 0 / &lt;5 / 5–20 / 20–40 / ≥40. Tested on 36 real strings.</p></div>
+<div class="card"><h4>Why corrections were needed</h4><p class="small">The extractor sometimes attached a paragraph to the wrong state header (e.g. a Northern-Karnataka survey sitting under “Maharashtra”) or absorbed a run-on “No report received …” line as a negation. Each fix carries the verbatim source quote. Belgaum/2020 TRACE was reclassified as an explicit negative from the text.</p></div>
+</div>
+<h4>Quarantine reason codes used in the correction file</h4>
+${table(['Reason code','Meaning'],[['spurious_negation_wrong_section','A “none” came from a run-on sentence in a trailing section, not from the district'],['cross_section_contamination','Records from one state’s survey absorbed into another’s section'],['wrong_scope_label','Label applied to a scope broader than the text supports (<code>scope_inferred</code> added to bags)'],['junk_district_token','Non-district token parsed as a district name'],['incidental_district_mention','District named in passing, not surveyed']])}
+<h3>B. Satellite and feature cleaning</h3>
+${table(['Check','Rule','Why'],[
+['SAR range','γ⁰ must lie in [−35, +5] dB else raises','Physically implausible backscatter = corrupt scene'],
+['Reflectance range','Bands in [0, 1.6]; indices in their valid range','Slightly negative BOA reflectance is real at dark pixels (OBS-018) — handled at pixel level, not by quarantining the whole scene (the early rule rejected every pilot scene)'],
+['Valid pixels','<code>valid_pixel_frac</code> and <code>cloud_proximity_px</code> carried as features','The model sees how trustworthy each optical observation is'],
+['Missing observations','Absent acquisition = absent row. <code>is_available</code> is always True in the store','No gap-fill, interpolation or zero rows anywhere in the model path (ADR-0008)'],
+['NaN policy','Allowed only in τ before anchoring, residuals with too few neighbours, DpRVI and zero-denominator indices — each with a flag','Silent NaN is a defect'],
+['Weather gap','Weather tokens were missing from PACT instances in the first real launch (OBS-052); fixed and relaunched','Found by inspecting the real run, not by a test'],
+['Fallback anchors','Parcels whose sowing date came from the district mode are <b>flagged, fed to the model as a quality input, and reported separately</b>','Never pooled silently; &gt;40 % fallback in a district-season excludes it'],
+['Frozen-store exclusions','2 corrected-label candidate bags dropped (no feature rows); Ambala/2024 excluded','Recorded, not hidden']
+])}
+<div class="call"><b>Known data limits carried into every result:</b> GEE pilot store (not CDSE/SNAP), 97 % descending SAR, relaxed negatives, reporting-date SMD 1.67, 57 % fallback-anchored parcels, per-fold wheat-mask refit exact only for the held-out district (OBS-034).</div>`);
+
+/* ============ 5 PREPROCESSING ============ */
+sec('preprocessing','Preprocessing, in detail',`
+${flow([{t:'1 Acquire',d:'S1/S2/ERA5/DEM'},{t:'2 SAR chain',d:'GEE σ⁰≈γ⁰ in pilot; designed chain below'},{t:'3 Optical chain',d:'cloud mask, indices'},{t:'4 Composite',d:'median, mask-only'},{t:'5 Wheat mask',d:'per-fold classifier'},{t:'6 Parcels',d:'≥0.2 ha, eroded'},{t:'7 Phenology',d:'double-logistic → sowing → τ'},{t:'8 Feature store',d:'C-05 rows'},{t:'9 References',d:'peer + self residuals'},{t:'10 Folds',d:'7 leakage controls'},{t:'11 Normalise',d:'train-fold only'},{t:'12 Tokenise',d:'1 token / acquisition'}])}
+<details open><summary>SAR (ADR-0004)</summary><p class="small">Designed chain: orbit file → thermal-noise → border-noise → calibrate to β⁰ → terrain-flatten to γ⁰ (DEM) → Range-Doppler geocode → dB → incidence-angle normalisation (cos-power). <b>No pixel-level speckle filter</b>, deliberately: rust is patchy, so within-parcel std and p90−p10 of backscatter are <i>features</i> and a Lee filter would erase them. Speckle is averaged by parcel-level statistics over hundreds of pixels. Pass direction and relative orbit are kept as covariates (they feed the SC4 audit). The pilot store used GEE’s S1_GRD, where σ⁰≈γ⁰ and there is no layover/shadow mask — recorded as provisional.</p></details>
+<details><summary>Optical</summary><p class="small">Cloud/shadow masking, then 10 bands + 10 indices (NDVI, EVI2, CIre, NDRE1/2, REDSI, PSRI, ARI, NDWI, NDMI), within-parcel heterogeneity (NDVI/NDRE std, NDVI p90−p10) and quality columns. Per acquisition, per parcel — never composited as model input.</p></details>
+<details><summary>Wheat mask and parcels (ADR-0005, ADR-0006)</summary><p class="small">A supervised classifier on a multi-date Sentinel-2 seasonal composite separates wheat from mustard, gram and fallow. Its labels are a fitted statistic, so it is <b>refit per fold on train-fold labels only</b>; a held-out district is segmented by a classifier trained on the other districts. Wheat-mask connected components become parcels (≥ 0.2 ha, 1–2 px erosion). Per-parcel mean/median/std/p10/p90 are computed; std and p90−p10 are kept as features.</p></details>
+<details><summary>Thermal time τ (ADR-0007, ADR-0025)</summary><p class="small">τ(t) = Σ max(0, min(T<sub>mean</sub>, 30 °C) − 0 °C) from sowing. Sowing is estimated by fitting a double-logistic curve to the S2 NDVI/EVI2 series (green-up, back-projected by an emergence-GDD requirement) with a fit-quality gate and a plausible Rabi window (Oct 1–Jan 31). Fallback ladder: optical fit → SAR (VH) fit → district modal sowing, which is recomputed <b>from train parcels only</b> per fold. <code>anchor_method</code> and <code>quality_flag</code> are carried to the model. Calendar days are what B6 uses; τ is what PACT uses.</p></details>
+<details><summary>Reference normalisation (ADR-0013, lever L5)</summary><p class="small">For each parcel: the 30 nearest parcels within 10 km whose sowing is within ±10 d form its peer group; the residual is taken against the <b>75th-percentile-healthiest</b> peers (not the median — if the whole neighbourhood is rusty the median is itself diseased and the residual collapses). A self residual compares later observations with the extrapolated early-season trajectory. Absolute features are always kept. Neighbourhoods are built from <b>train-fold parcels only</b>.</p></details>
+<details><summary>Feature normalisation, tokenisation, bags</summary><p class="small">A per-fold <code>Normalizer</code> (robust median/IQR on train parcels only) scales 42 magnitude columns; τ stays raw for the positional encoding. Every real (modality, acquisition) becomes one token; each modality’s feature vector is zero-padded to 28 dims; sequences are padded to 128 with a boolean mask. A bag keeps at most 64 instances, chosen by a hash of (bag id, seed) so train and eval see the same parcels.</p></details>
+<h3>Feature columns</h3>
+<div class="grid g3">
+<div class="card"><h4>SAR (14)</h4><p class="small">γ⁰ VV/VH (dB), VH/VV, RVI, DpRVI, VV/VH std, VV/VH p90−p10, local incidence angle, pass-direction code, relative orbit, peer residuals γ⁰ VV/VH.</p></div>
+<div class="card"><h4>Optical (28)</h4><p class="small">10 bands · 10 indices · 3 heterogeneity · 2 quality (valid-pixel fraction, cloud proximity) · 3 residuals (peer NDVI, peer NDRE, self NDVI).</p></div>
+<div class="card"><h4>Weather (9)</h4><p class="small">T min/max/mean, RH mean/max, precipitation, daily GDD, conducive hours (+ cumulative; excluded from SC1 as date-monotone).</p></div>
+</div>
+<h3>Augmentation (regulariser only)</h3>
+<p class="small">PACT can apply <code>speckle_perturb</code>, <code>radiometric_jitter</code>, <code>temporal_subsample</code>, <code>tau_jitter</code>, <code>modality_dropout</code>, train-split only. These are physically motivated regularisers; they create no new independent bags and never shrink the minimum detectable effect. B6 gets only the jitter equivalent (σ 0.5 dB SAR, 0.01 reflectance) so neither model has an augmentation advantage.</p>`);
+
+/* ============ 6 SPLITS ============ */
+sec('splits','Evaluation regimes R1–R5 and leakage controls',`
+<div class="tw"><table><thead><tr><th>ID</th><th>Construction</th><th>Question it answers</th><th>Role</th><th class="num">Folds</th><th class="num">Test bags / fold</th></tr></thead><tbody>
+<tr><td><b>R1</b></td><td>Stratified random over bags</td><td>How good does it look if neighbours of a test bag are in training?</td><td>${pill('leakage demo only','warn')} never a headline</td><td class="num">5</td><td class="num">5,5,5,5,4</td></tr>
+<tr><td><b>R2</b></td><td>GroupKFold by district</td><td>Does it work in a district it has never seen?</td><td>${pill('HEADLINE','ok')}</td><td class="num">4</td><td class="num">9,7,7,1</td></tr>
+<tr><td><b>R3</b></td><td>Leave-one-season-out</td><td>Does it work in a season it has never seen (different weather, different Sentinel-1 revisit regime)?</td><td>${pill('HEADLINE','ok')}</td><td class="num">6</td><td class="num">8,3,3,4,3,3</td></tr>
+<tr><td><b>R4</b></td><td>Unseen district <i>and</i> unseen season</td><td>The hardest honest test</td><td>${pill('exploratory','neu')} 6 pooled bags</td><td class="num">3</td><td class="num">1,4,1</td></tr>
+<tr><td><b>R5</b></td><td>Train plains → test hills / brown-rust belt</td><td>Deployment-difficulty bound</td><td>${pill('not formed','neu')} no region set</td><td class="num">0</td><td class="num">—</td></tr>
+</tbody></table></div>
+<p class="what"><b>How to read R1 vs R2/R3.</b> The gap R1 − R2 (or R3) measures how much a random split flatters a model. Published work reports ~17 points between same-year and cross-spatiotemporal tests. Folds are deterministic from seed 42; the 18 fold files are hashed (content hash <code>49ad36b7cde117ff</code>) and all 18 leakage audits pass.</p>
+<h3>Seven leakage controls (each has a test that fails on a deliberately leaking fixture)</h3>
+<ol class="small">
+<li>No parcel in more than one fold.</li><li>Overlapping windows of one parcel-season share a group id and are never split.</li><li><b>Peer neighbourhoods use train-fold parcels only</b> (the subtlest leak — invisible in metrics).</li>
+<li>Wheat-mask classifier refit on train-fold labels only.</li><li>Phenology fits use within-parcel information or within-fold calibration.</li><li>Normalisation statistics from the train fold only.</li><li>Pseudo-labels restricted to train districts/seasons.</li></ol>
+<h3>Metrics and statistics</h3>
+<ul class="small">
+<li><b>Balanced accuracy</b> (mean of sensitivity and specificity) is the headline; chance = 0.50 regardless of class balance. Bare accuracy is never a headline.</li>
+<li><b>Pooling rule.</b> Because many folds hold 1–9 bags (some single-class, where balanced accuracy is degenerate), predictions are <b>pooled across a regime’s folds</b> per seed and the metric is computed once. Headline = the first seed’s pooled predictions; seed spread is shown separately. The same rule is applied to B6 and PACT.</li>
+<li><b>Intervals:</b> bag-bootstrap 95 % CI here (indicative). The pre-registered tests resample <i>spatial blocks</i>, but with 4 districts there are only 4 blocks, so those intervals are coarse by construction. McNemar on pooled paired decisions; Holm–Bonferroni over {A1–A12, SC1–SC4, H8}.</li>
+<li><b>Minimum detectable effect</b> accompanies every test; a non-significant result at low power is “underpowered”.</li>
+<li><b>Threshold:</b> PACT’s decision threshold is chosen on validation only; the table also shows the fixed 0.5 variant.</li></ul>`);
+
+/* ============ 7 MODELS ============ */
+sec('models','Model architectures',`
+<h3>Baselines B1–B5 and shortcut probes</h3>
+${table(['ID','Model','Purpose'],[['B1','NDVI threshold','Naive floor'],['B2','REDSI threshold','Published-index floor'],['B3','XGBoost on temporal aggregates (30 Optuna trials)','Strong classical baseline'],['B4','1D-CNN on resampled series','Standard deep baseline'],['B5','LSTM/GRU on resampled series','Standard sequence baseline'],['SC1','Weather-only XGBoost (no date-monotone columns)','Is it just weather?'],['SC2','Geography-only (district + season)','Is it just place/year?'],['SC3','<b>Date-only</b> logistic regression on window start/end τ and day-of-year','<b>Is it just “late season ⇒ rust”? — the floor to beat</b>'],['SC4','Metadata-only (orbit, angle, valid pixels, observation counts)','Is the sampling design leaking?']])}
+<h3>B6 — RustMAE-class benchmark (the comparator)</h3>
+<p class="small">Built deliberately with the design choices PACT is meant to improve on. They are <b>not bugs and are never “fixed”</b>. Parameters: <b>6,836,788</b> (91 % of PACT’s 7.5 M design target, inside the ±15 % fairness band).</p>
+${flow([
+ {c:'bb',t:'Parcel observations',d:'SAR + optical + weather at their real dates'},
+ {c:'bb',t:'Fixed-grid resample',d:'daily grid, <b>linear gap-fill</b> (fabricates values where nothing was observed)'},
+ {c:'bb',t:'Embed + positional encoding',d:'sinusoidal over <b>relative day index</b> since window start (calendar, not thermal time)'},
+ {c:'bb',t:'Transformer encoder',d:'d=192, 8 blocks, 6 heads, FFN×4; multi-scale masks ±1 / ±3 / ±7 calendar days'},
+ {c:'bb',t:'Per-instance binary logit',d:'bag label <b>broadcast</b> to every parcel (hard label)'},
+ {c:'bb',t:'Mean pooling',d:'average parcel predictions → bag probability'},
+ {c:'bb',t:'Binary head',d:'threshold on validation'}])}
+<p class="small"><b>Training and tuning.</b> 30 Optuna (TPE) trials per fold over epochs 10–100, lr 1e-4…1e-2, weight decay 1e-6…1e-2 (architecture not tuned); 5 seeds; radiometric jitter on training batches only (σ 0.5 dB SAR, 0.01 reflectance); same capped instance set as PACT. Where the RustMAE description was ambiguous (grid step, positional-encoding origin, window realisation, gap-fill, scale, task window) the choice was made <b>in B6’s favour</b> and logged (ADR-0019). B6 ran on an A40 in 3.13 h. Its MAE pretraining stage is structural only; the reported B6 is supervised.</p>
+<h3>PACT — the proposed model</h3>
+<p class="small">Config: d<sub>model</sub> = <b>216</b> (not ADR-0015’s 192 — at 192 the 12-block encoder has 5.37 M params, 21 % below B6, breaking parity; 216 gives 6.78 M; chosen from parameter counts before any result), 6 heads, FFN ×4, pre-LayerNorm, dropout 0.1, stochastic depth 0.1, max 128 tokens/parcel-season.</p>
+${flow([
+ {c:'pa',t:'Real tokens',d:'one per (modality, acquisition); <b>absent = absent</b>, no fill'},
+ {c:'pa',t:'Token embedding',d:'features (28-d) + modality embedding + quality-flag embedding + <b>Fourier encoding of τ</b> (32 freqs, 20–4000 GDD)'},
+ {c:'pa',t:'Stage A: intra-modal',d:'2 blocks per branch (SAR, optical, weather)'},
+ {c:'pa',t:'Stage B: cross-modal',d:'6 blocks over one concatenated sequence; <b>continuous-time bias b(Δτ)</b> + modality-pair bias; padding masked'},
+ {c:'pa',t:'Multi-scale heads',d:'2 / 2 / 1 / 1 heads with windows 36 / 84 / 168 GDD / global'},
+ {c:'pa',t:'Instance embedding',d:'one vector per parcel (aux instance head)'},
+ {c:'pa',t:'Gated-attention MIL',d:'a<sub>p</sub> = softmax(wᵀ(tanh(Vz)⊙σ(Uz))); bag = Σ a<sub>p</sub>z<sub>p</sub>; <b>a<sub>p</sub> = the risk map</b>'},
+ {c:'pa',t:'CORN ordinal head',d:'4 conditional logits over 5 severity levels; P(sev ≥ 3) thresholded on validation'}])}
+<div class="grid g2">
+<div class="card"><h4>Training recipe</h4><p class="small">Modality dropout p = 0.15 (drops all tokens of one modality); AdamW; same Optuna budget as B6 (30 trials, 5 seeds) on <b>validation folds only</b>; auxiliary instance and reconstruction heads; MIL entropy + spatial-smoothness regularisers. Forecast head is off (no 14-day label in this corpus).</p></div>
+<div class="card"><h4>Structured MAE pretraining (L6)</h4><p class="small">Random token 60 % · whole-date blocks 25 % · whole-modality 15 % · spectral-group 20 %; reconstruction + SAR⇄optical translation + contrastive term; gate G6 drops L6 if a linear probe does not beat from-scratch. <b>Status:</b> per the run log, pretraining has only been piloted (1 fold, 2 epochs); the logged val/test rows are fine-tuning runs.</p></div>
+</div>
+<h3>Side-by-side</h3>
+${table(['Design choice','B6','PACT','Lever / ablation'],[
+['Temporal handling','Resample to daily grid, linear fill','Real acquisitions only, availability mask','L1 · A1'],
+['Time axis','Calendar (relative day index)','Thermal time τ (GDD since sowing)','L2 · A2'],
+['Label handling','Hard broadcast + mean pool','Gated-attention MIL','L3 · A3'],
+['Output','Binary','Ordinal CORN (5 levels)','L4 · A4'],
+['Reference features','Absolute only','+ peer & self residuals','L5 · A5'],
+['Pretraining','Vanilla MAE (structural only)','Structured cross-modal MAE','L6 · A6, A7'],
+['Fusion','Concatenated features','Token-level early fusion, modality dropout','—'],
+['Parameters','6.84 M','≈ 6.8 M (d=216)','parity ±15 %']])}`);
+
+/* ============ 8 ABLATIONS ============ */
+(function(){
+  const rows = [
+   ['A1','L1','Continuous-time bias → fixed-grid resample + linear fill','<code>datasets.resample_grid</code>','H2'],
+   ['A2','L2','Thermal-time axis → calendar-day axis','<code>datasets.tau_axis: calendar</code>','H3'],
+   ['A3','L3','MIL → hard label broadcast + mean pooling','<code>model.pooling: mean</code>','H4'],
+   ['A4','L4','Ordinal head → binary head','<code>model.head: binary</code>','H5'],
+   ['A5','L5','Drop peer/self residual columns','<code>model.drop_columns</code>','H6'],
+   ['A6','L6','Structured masking → vanilla random-patch MAE','<code>pretrain.masking: vanilla</code>','H7'],
+   ['A7','L6','No pretraining at all','(no pretrain stage)','H7'],
+   ['A8','—','No weather branch','<code>datasets.include_met: false</code>','—'],
+   ['A9','—','No within-parcel heterogeneity features','<code>model.drop_columns</code>','—'],
+   ['A10','—','No stage-2 semi-supervised refinement','(empty override)','—'],
+   ['A11','—','No modality dropout','<code>model.modality_dropout: 0</code>','—'],
+   ['A12','—','<b>Confound control:</b> PACT with only B6’s jitter augmentation','<code>finetune.augment_mode: jitter_only</code>','H11']];
+  const ab=D.ablation_rows||{};
+  const st = id=>{const k=Object.keys(ab).find(m=>m.toLowerCase().endsWith('_'+id.toLowerCase()));return k?pill(ab[k]+' rows','ok'):pill('not run yet','neu')};
+  sec('ablations','Levers and ablations',`
+  <p>Each of the six <b>levers</b> is a hypothesis about where PACT’s gain should come from. An <b>ablation</b> removes one lever (leave-one-out from full PACT) to measure its individual contribution. Every ablation is a config flag, never a code fork. A lever that shows no gain is a reportable negative result.</p>
+  ${table(['ID','Lever','What is removed / changed','Config flag','Hypothesis','Status'],rows.map(r=>[...r.slice(0,5),st(r[0])]))}
+  <div class="grid g2">
+  <div class="card"><h4>Additive sequence & interaction term</h4><p class="small">B6 → +L1 → +L2 → +L3 → +L4 → +L5 → +L6 → PACT, with the cumulative curve reported. The <b>interaction term</b> = Σ(individual leave-one-out deltas) − (total B6→PACT delta). L2 and L5 both attack the phenology confound, so their combined gain is less than the sum; reporting the sum would double-count.</p></div>
+  <div class="card"><h4>Why A12 is not a lever ablation</h4><p class="small">B6 carries a radiometric-jitter equivalent of RustMAE’s “sample enhancement”. A12 gives PACT exactly that and nothing more, so a PACT–B6 gain can be attributed to architecture rather than augmentation (H11). Its sibling is the shortcut audit (H9).</p></div>
+  </div>
+  <h3>Hypotheses</h3>
+  ${table(['ID','Statement','Test'],[['H1 <b>primary</b>','PACT at 100/50/25 % of labels is non-inferior (≤2 pts) to B6 at 100 %, under R2 and R3','One-sided paired block bootstrap'],['H2–H7','Each lever L1–L6 improves over its ablation','A1–A7 vs full'],['H8','PACT degrades more slowly than B6 as revisit density drops (6-day vs 12-day Sentinel-1 regimes; synthetic 12/18-day decimation)','Degradation-slope comparison'],['H9','PACT’s advantage is not attributable to shortcut features','SC1–SC4 margin test (3 pts)'],['H10','PACT beats B6 by ≥5 pts at full labels (original claim, demoted)','Bootstrap + McNemar'],['H11','Gain is not due to augmentation','A12 vs full']])}
+  <div class="call warn"><b>Status:</b> none of A1–A12 has produced results yet. This table updates automatically when ablation result files (model tag <code>pact_A*</code>) appear. With 24 bags, per-ablation differences are expected to be underpowered.</div>`);
+})();
+
+/* ============ 9 RESULTS ============ */
+(function(){
+  let body='';
+  // progress grid
+  const cell=(n,tot=5)=>`<span class="cell ${n>=tot?'ok':n>0?'warn':'neu'}">${n}/${tot}</span>`;
+  const gr = {}; D.grid.forEach(g=>{(gr[g.regime]=gr[g.regime]||[]).push(g)});
+  body+=`<h3>9.1 Run progress (seeds finished per fold, full label budget)</h3>
+  <p class="what"><b>What this shows.</b> One cell per fold: seeds completed out of 5. “val” = validation-split evaluation (used for tuning/threshold); “test” = held-out test bags. Rebuilds as soon as a node finishes a fold.</p>
+  ${table(['Regime','Fold','val','test','test @50 %','test @25 %'],D.grid.map(g=>[REGN[g.regime],g.fold,cell(g.val),cell(g.test),
+    g.regime==='r2_spatial'||g.regime==='r3_temporal'?cell(g.fr['0.5']||0):'<span class="mute small">n/a</span>',
+    g.regime==='r2_spatial'||g.regime==='r3_temporal'?cell(g.fr['0.25']||0):'<span class="mute small">n/a</span>']))}`;
+  // headline chart
+  const order=['r2_spatial','r3_temporal','r1_random','r4_spatiotemporal'];
+  const mods=['b1_ndvi','b2_redsi','b3_xgboost','b4_cnn1d','b5_lstm','b6_benchmark','pact','sc1_weather','sc2_geography','sc4_metadata'];
+  const col = m=> m==='pact'?cssv('--pact'):m==='b6_benchmark'?cssv('--b6'):m.startsWith('sc')?cssv('--sc'):cssv('--base');
+  const groups=order.map(r=>({label:REGS[r]+(r==='r4_spatiotemporal'?' (6 bags)':''),ref:sc3(r),bars:mods.map(m=>{
+    const x=mt(r,m);return {name:MN[m],v:x.mean,lo:x.mean==null?null:Math.max(0,x.mean-(x.sd||0)),hi:x.mean==null?null:Math.min(1,x.mean+(x.sd||0)),color:col(m)}})}));
+  body+=`<h3>9.2 Headline: pooled balanced accuracy by regime</h3>
+  ${legend([[cssv('--base'),'B1–B5 baselines'],[cssv('--b6'),'B6 benchmark'],[cssv('--pact'),'PACT (test, full labels, validation threshold)'],[cssv('--sc'),'SC1/SC2/SC4 shortcuts'],[cssv('--sc'),'dashed line = SC3 date-only floor']])}
+  ${barChart({groups})}
+  <p class="what"><b>What this shows.</b> Bars left→right per regime: B1, B2, B3, B4, B5, <b>B6</b>, <b>PACT</b>, SC1, SC2, SC4. Bars are the mean over 5 seeds of pooled balanced accuracy, every model scored on the same folds PACT has finished; whiskers are ±1 sd across seeds (not a confidence interval — the bag-bootstrap CIs are in 9.3). The dashed orange-red line is the date-only shortcut (SC3) for that regime. <b>A model is credited with detecting rust only if its bar clears that line</b> (by ≥3 pts to pass the audit) — and sits clearly above the 0.50 chance line. Wide whiskers that straddle 0.50 mean “not distinguishable from guessing at n = 24”. PACT bars are partial until all folds of a regime finish (n_folds shown in the table).</p>`;
+  body+=`<h3>9.2b Same-fold comparison (mean ± sd over 5 seeds)</h3>
+  <p class="what"><b>What this shows.</b> Every column is scored on exactly the folds PACT has finished, pooled per seed then averaged over seeds 1–5. “PACT (val threshold)” uses the decision threshold picked on validation; “fixed 0.5” uses 0.5. SC columns have no seed variance except SC1/SC4 (XGBoost).</p>
+  ${table(['Regime','Folds','PACT (val thr.)','PACT (fixed 0.5)','B6','SC1 weather','SC2 geography','SC3 date','SC4 metadata'],order.map(r=>{const M=D.matched[r];if(!M)return [REGN[r],'0','—','—','—','—','—','—','—'];
+    const c=(m,sd)=>{const x=M.models[m];return x&&x.mean!=null?f3(x.mean)+(sd&&x.sd?` ± ${f3(x.sd)}`:''):'—'};
+    return [REGN[r],`${M.folds.length}/${D.expected[r]}`,'<b>'+c('pact',1)+'</b>',c('pact_t05',1),c('b6_benchmark',1),c('sc1_weather',0),c('sc2_geography',0),c('sc3_date',0),c('sc4_metadata',0)]}),['','num','num','num','num','num','num','num','num'])}`;
+  // table
+  const trs=[];
+  order.forEach(r=>{
+    ['b6_benchmark','sc3_date'].forEach(m=>{const x=lk(m,r);trs.push([REGN[r],MN[m],f3(x.pooled_ba),`${f2(x.ci_lo)}–${f2(x.ci_hi)}`,`${f3(x.seedwise_mean)} ± ${f3(x.seedwise_sd)}`,`${D.expected[r]}/${D.expected[r]}`,'locked'])});
+    const p=pa('test',r);
+    trs.push([REGN[r],'<b>PACT</b>',p?f3(p.ba):'—',p?`${f2(p.lo)}–${f2(p.hi)}`:'—',p?`${f3(p.seed_mean)} ± ${f3(p.seed_sd)} (${p.n_seeds} seeds)`:'—',p?`${p.n_folds}/${D.expected[r]}`:`0/${D.expected[r]}`,p?(p.n_folds===D.expected[r]?pill('complete','ok'):pill('partial','warn')):pill('pending','neu')]);
+  });
+  body+=`<h3>9.3 Numbers</h3>${table(['Regime','Model','Pooled BA (seed 1)','95 % CI','Seed-wise mean ± sd','Folds','Status'],trs,['','','num','num','num','num',''])}`;
+  // audit
+  const au=D.audit.map(a=>({...a,pact:pm(a.regime)??a.pact,sc3:sc3(a.regime),b6:b6(a.regime),n_folds:(D.matched[a.regime]||{folds:[]}).folds.length,pass:sc3(a.regime)<(pm(a.regime)??a.pact)-0.03}));
+  body+=`<h3>9.4 Shortcut audit (H9) — does PACT beat the date-only floor?</h3>
+  ${au.length?table(['Regime','PACT','B6','SC3 date-only','PACT − SC3','Folds in','Verdict'],au.map(a=>[REGN[a.regime],f3(a.pact),f3(a.b6),f3(a.sc3),(a.pact-a.sc3>=0?'+':'')+f3(a.pact-a.sc3),`${a.n_folds}/${D.expected[a.regime]}`,a.pass?pill('pass','ok'):pill('FAIL — not distinguishable from / below date shortcut','bad')]),['','num','num','num','num','num','']):'<p class="mute">No PACT test rows yet.</p>'}
+  <p class="what"><b>What this shows.</b> Protocol §10: fail if SC3 ≥ PACT − 3 pts (one-sided: a shortcut that <i>beats</i> the model also fails). Interim rows use only the folds finished so far, so verdicts can change as folds land.</p>
+  ${(function(){const f=D.folds_locked.sc3_date||{};let n=0,lose=0;const detail=[];D.pact_folds.forEach(p=>{const s=(f[p.regime]||{})[p.fold];if(s&&s.ba!=null&&p.ba!=null){n++;if(p.ba<s.ba)lose++}});return n?`<div class="call ${lose>n/2?'bad':'warn'}">Fold-level: PACT’s balanced accuracy is below date-only SC3 in <b>${lose} of ${n}</b> folds where both are defined (per-fold values rest on 1–9 bags, so treat as direction only).</div>`:''})()}`;
+  // per fold
+  const pf=D.pact_folds, fb=D.folds_locked;
+  if(pf.length){
+    const rows=pf.map(p=>{const b=((fb.b6_benchmark||{})[p.regime]||{})[p.fold],s=((fb.sc3_date||{})[p.regime]||{})[p.fold];
+      return [REGS[p.regime],p.fold,p.n,f2(p.ba),b?f2(b.ba):'—',s?f2(s.ba):'—',p.n_train,p.epoch,p.wall_s?Math.round(p.wall_s)+' s':'—']});
+    body+=`<h3>9.5 Per-fold test balanced accuracy (seed 1, full labels)</h3>
+    <p class="what"><b>What this shows.</b> Each row is one held-out fold. Tiny test sets mean a single bag swings the score by 10–50 points; a single-class fold scores only that class’s recall. This is why headline numbers are pooled, not averaged.</p>
+    ${table(['Regime','Fold','Test bags','PACT','B6','SC3','Train bags','Best epoch','Wall time'],rows,['','num','num','num','num','num','num','num','num'])}`;
+  }
+  // label efficiency
+  const le=[];
+  ['r2_spatial','r3_temporal'].forEach(r=>{[0.25,0.5,1.0].forEach(fr=>{const p=pa('test',r,fr);le.push({r,fr,p})})});
+  if(le.some(x=>x.p)){
+    const w=420,h=250,m={l:44,r:12,t:16,b:36};
+    const chart=(r)=>{let s=`<svg viewBox="0 0 ${w} ${h}" width="100%"><text x="${m.l}" y="12" font-size="12.5" font-weight="600">${REGN[r]}</text>`;
+      const X=f=>m.l+(w-m.l-m.r)*((f-0.15)/(1.1-0.15)),Y=v=>m.t+(h-m.t-m.b)*(1-v);
+      for(let t=0;t<=1;t+=0.25)s+=`<line class="ax" x1="${m.l}" x2="${w-m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text class="m" x="${m.l-5}" y="${Y(t)+4}" text-anchor="end" font-size="10.5">${t.toFixed(2)}</text>`;
+      [0.25,0.5,1.0].forEach(f=>{s+=`<text class="m" x="${X(f)}" y="${h-16}" text-anchor="middle" font-size="11">${f*100}%</text>`});
+      s+=`<text class="m" x="${(w+m.l)/2}" y="${h-2}" text-anchor="middle" font-size="10.5">share of training bags used</text>`;
+      s+=`<line stroke="${cssv('--b6')}" stroke-width="2" x1="${X(0.15)}" x2="${X(1.1)}" y1="${Y(b6(r))}" y2="${Y(b6(r))}"/><text x="${X(1.1)}" y="${Y(b6(r))-4}" text-anchor="end" font-size="10.5" fill="${cssv('--b6')}">B6 @100 %</text>`;
+      s+=`<line stroke="${cssv('--sc')}" stroke-dasharray="5 3" stroke-width="2" x1="${X(0.15)}" x2="${X(1.1)}" y1="${Y(sc3(r))}" y2="${Y(sc3(r))}"/><text x="${X(0.15)+2}" y="${Y(sc3(r))-4}" font-size="10.5" fill="${cssv('--sc')}">SC3 floor</text>`;
+      const pts=le.filter(x=>x.r===r&&x.p&&x.p.ba!=null);
+      if(pts.length){s+=`<polyline fill="none" stroke="${cssv('--pact')}" stroke-width="2.2" points="${pts.map(x=>X(x.fr)+','+Y(x.p.ba)).join(' ')}"/>`;
+        pts.forEach(x=>{s+=`<line stroke="${cssv('--pact')}" x1="${X(x.fr)}" x2="${X(x.fr)}" y1="${Y(x.p.lo)}" y2="${Y(x.p.hi)}"/><circle cx="${X(x.fr)}" cy="${Y(x.p.ba)}" r="5" fill="${cssv('--pact')}"><title>${x.fr*100}% — ${f3(x.p.ba)} (${x.p.n_folds}/${D.expected[r]} folds)</title></circle>`})}
+      return s+'</svg>'};
+    body+=`<h3>9.6 Label-efficiency curve (the primary hypothesis H1)</h3>
+    <div class="grid g2"><div>${chart('r2_spatial')}</div><div>${chart('r3_temporal')}</div></div>
+    <p class="what"><b>What this shows.</b> PACT balanced accuracy when trained on 25 / 50 / 100 % of the training bags (blue, with CI) against B6 at 100 % (amber line). H1 is supported at fraction <i>f</i> if PACT at <i>f</i> is within 2 pts of the amber line <i>and</i> the one-sided block test agrees. A training fold holds 12–20 bags, so 25 % is only 3–5 bags — this curve is reported as measured, with its MDE. Curves are partial until the 50 % / 25 % runs finish.</p>`;
+  }
+  // val vs test
+  const vt=order.map(r=>({r,v:pa('val',r),t:pa('test',r)})).filter(x=>x.v||x.t);
+  if(vt.length){
+    body+=`<h3>9.7 Validation vs test — why validation numbers are not results</h3>
+    ${barChart({groups:vt.map(x=>({label:REGS[x.r],bars:[{name:'PACT validation',v:x.v?x.v.ba:null,color:cssv('--base')},{name:'PACT test',v:x.t?x.t.ba:null,lo:x.t?x.t.lo:null,hi:x.t?x.t.hi:null,color:cssv('--pact')},{name:'B6 test',v:b6(x.r),color:cssv('--b6')},{name:'SC3 test',v:sc3(x.r),color:cssv('--sc')}]})),h:260})}
+    ${legend([[cssv('--base'),'PACT validation (tuning split)'],[cssv('--pact'),'PACT test'],[cssv('--b6'),'B6 test'],[cssv('--sc'),'SC3 date-only test']])}
+    <p class="what"><b>What this shows.</b> Validation bags are used to pick hyperparameters and the decision threshold and overlap across folds, so near-perfect validation scores are expected and are <b>not</b> evidence of detection. The gap between the grey and blue bars is the over-optimism of the tuning split. Nothing was tuned on test.</p>`;
+  }
+  // strip
+  if(D.strips.length){
+    const w=860,h=210,m={l:70,r:16,t:12,b:44};
+    const rs=order.filter(r=>D.strips.some(s=>s.regime===r)), gw=(w-m.l-m.r)/rs.length;
+    let s=`<svg viewBox="0 0 ${w} ${h}" width="100%">`;
+    for(let t=0;t<=1;t+=0.25){const y=m.t+(h-m.t-m.b)*(1-t);s+=`<line class="ax" x1="${m.l}" x2="${w-m.r}" y1="${y}" y2="${y}"/><text class="m" x="${m.l-6}" y="${y+4}" text-anchor="end" font-size="10.5">${t.toFixed(2)}</text>`}
+    s+=`<text class="m" transform="rotate(-90 14 ${h/2})" x="14" y="${h/2}" text-anchor="middle" font-size="11">P(severity ≥ 3)</text>`;
+    const Y=v=>m.t+(h-m.t-m.b)*(1-v);
+    s+=`<line stroke="${cssv('--mute')}" stroke-dasharray="3 3" x1="${m.l}" x2="${w-m.r}" y1="${Y(0.5)}" y2="${Y(0.5)}"/>`;
+    rs.forEach((r,gi)=>{const cx=m.l+gi*gw+gw/2;
+      [0,1].forEach(c=>{const pts=D.strips.filter(x=>x.regime===r&&x.y===c);pts.forEach((p,i)=>{const jx=(c?1:-1)*(gw*0.12)+((i*37)%17-8)*1.6;
+        s+=`<circle cx="${cx+jx}" cy="${Y(p.p)}" r="4.5" fill="${c?cssv('--bad'):cssv('--acc')}" fill-opacity=".75"><title>${esc(p.bag)} fold ${p.fold}: p=${f3(p.p)}, true=${c}</title></circle>`})});
+      s+=`<text x="${cx}" y="${h-26}" text-anchor="middle" font-size="12.5" font-weight="600">${REGS[r]}</text><text class="m" x="${cx-gw*0.12}" y="${h-10}" text-anchor="middle" font-size="10">true neg</text><text class="m" x="${cx+gw*0.12}" y="${h-10}" text-anchor="middle" font-size="10">true pos</text>`});
+    body+=`<h3>9.8 PACT’s per-bag risk scores (test, seed 1)</h3>${s}</svg>
+    <p class="what"><b>What this shows.</b> Every dot is one test bag: its predicted probability of moderate-or-severe rust, split by the true label (blue = truly negative, red = truly positive). Good separation means blue dots low, red dots high, with the dashed 0.5 line between. Heavy overlap, or probabilities hugging 0.5, means the model has little confident signal on unseen districts/seasons.</p>`;
+  }
+  // locked paired tests
+  const pt=D.paired.filter(x=>x.a==='b6_benchmark'&&x.b==='sc3_date');
+  body+=`<h3>9.9 Locked benchmark facts (B6 vs the date floor, from the frozen tables)</h3>
+  ${table(['Regime','n','B6 − SC3 (BA)','95 % CI','McNemar p','Reading'],pt.map(x=>[REGN[x.regime],x.n,f3(x.diff_ba),`${f2(x.ci_lo)} … ${f2(x.ci_hi)}`,f3(x.mcnemar_p),+x.mcnemar_p<0.05?pill('B6 below shortcut','bad'):pill('not significant','neu')]),['','num','num','num','num',''])}
+  <p class="what"><b>What this shows.</b> B6 does not beat the date shortcut in any regime; under R2 and R3 it is significantly <i>worse</i> (also after Holm correction). The lock records the benchmark; it does not certify detection. Minimum detectable effect at pooled n = 24 is 0.24–0.34 (0.57–0.63 at R4’s 6 bags).</p>`;
+  // interpretation
+  const msgs=[];
+  ['r2_spatial','r3_temporal'].forEach(r=>{const p=pa('test',r); if(p) msgs.push(`<b>${REGS[r]}</b>: PACT ${f3(p.ba)} (CI ${f2(p.lo)}–${f2(p.hi)}, ${p.n_folds}/${D.expected[r]} folds) vs B6 ${f3(b6(r))} vs date-only ${f3(sc3(r))}. ${p.ba>=sc3(r)+0.03?'PACT clears the date floor.':'PACT does <b>not</b> clear the date floor, so the result cannot be read as rust detection.'} ${p.lo<=0.5?'The interval includes chance.':''}`)});
+  body+=`<h3>9.10 Plain-language reading (regenerated with each build)</h3><div class="call ${msgs.length?'warn':''}">${msgs.length?msgs.join('<br>'):'No PACT test results yet.'}<br><span class="small">Interim = folds finished so far. Per protocol R10, results are reported whatever they are; no seed, fold or threshold is chosen after the fact.</span></div>`;
+  sec('results','Results (live)',body,`Updated ${D.generated}. Sources: frozen benchmark tables + every PACT result file found on this machine and on the two GPU nodes.`);
+})();
+
+/* ============ 10 CAVEATS & GLOSSARY ============ */
+sec('caveats','Caveats, deviations and glossary',`
+<h3>Disclosures that apply to every PACT-vs-B6 statement</h3>
+<ul class="small">
+<li><b>Benchmark-lock waiver.</b> The operator waived “B6 locked before PACT runs” for time reasons (protocol §12, 2026-10-08). The <code>benchmark-locked</code> tag was later created and no PACT real-fold result predates it, but the conditions stay: B6 untouched, equal tuning budget (30 trials, 5 seeds), validation-only tuning, report every run.</li>
+<li><b>Pilot feature store</b> (GEE, 97 % descending SAR), not the CDSE/SNAP production chain; any re-lock on a production store is a new amendment.</li>
+<li><b>Tiny corpus.</b> 24 bags, 4 districts → 4 spatial blocks; block-bootstrap intervals are coarse; H1’s 25 % fraction is 3–5 training bags.</li>
+<li><b>B6 per-fold winning hyperparameters were not persisted</b> (OBS-044); the budget is enforced by trial count.</li>
+<li><b>Real-run incidents</b> (all fixed, regression-tested): missing weather tokens in the first launch (OBS-052); stale pre-fix rows in R2 fold 0 (excluded; rerun used); four GPU-only bugs found in the pretraining pilot; a duplicate R4 process.</li>
+<li>The published RustMAE 87.23 % is a 14-day <i>forecasting</i> figure on a different dataset and is <b>never</b> compared with any number here.</li>
+<li>Risk maps: parcel risk = bag probability × normalised attention; it ranks parcels <i>within</i> a bag and is not a calibrated per-parcel probability. 57 % of observed parcels are fallback-anchored and masked out as unreliable.</li></ul>
+<h3>Glossary</h3>
+${table(['Term','Meaning'],[['Bag / instance','Survey-unit × window carrying one label / one parcel’s sequence inside it'],['τ (tau), GDD','Thermal time: accumulated growing-degree-days since sowing'],['Balanced accuracy','(sensitivity + specificity)/2; 0.50 = chance whatever the class mix'],['Pooled','Predictions from all folds of a regime joined, then scored once'],['MIL','Multiple-instance learning: label on the bag, model learns which parcels matter'],['CORN','Rank-consistent ordinal head; predicts severity levels in order'],['MAE','Masked autoencoder pretraining'],['SC1–SC4','Shortcut probes: weather, geography, date, metadata'],['MDE','Minimum detectable effect at the available sample size'],['SMD','Standardised mean difference between positives and negatives on a covariate (flag at 0.25)'],['OBS-nnn','Numbered observation/defect in PROGRESS.md']],['',''])}`);
+
+/* ============ render ============ */
+const nav=[['overview','Overview'],['sources','Data sources'],['dataset','Dataset'],['cleaning','Cleaning'],['preprocessing','Preprocessing'],['splits','Regimes R1–R5 & stats'],['models','B6 & PACT architecture'],['ablations','Levers & ablations A1–A12'],['results','Results (live)'],['caveats','Caveats & glossary']];
+$('#nav').innerHTML=`<h1>PACT vs B6</h1><div class="sub">Study dashboard · built ${D.generated}</div>`+nav.map(([i,t])=>`<a href="#${i}">${t}</a>`).join('')+
+ `<a class="s" href="#results">· progress grid</a><a class="s" href="#results">· headline chart</a><a class="s" href="#results">· shortcut audit</a><a class="s" href="#results">· label efficiency</a>`;
+$('#main').innerHTML=H;
+try{const y=sessionStorage.getItem('sy');if(y)window.scrollTo(0,+y);window.addEventListener('scroll',()=>sessionStorage.setItem('sy',window.scrollY),{passive:true})}catch(e){}
+</script>
+</body>
+</html>
